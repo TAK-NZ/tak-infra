@@ -664,6 +664,64 @@ test_federation_preservation() {
 
 test_federation_preservation
 
+# Test: who signs client certificates. By default TAK Server does (CA="TAKServer" with its keystore). When the enrollment
+# signer is active (the current Enrollment CA has its key in KMS), CoreConfig.xml has CA="MicrosoftCA" with a
+# MicrosoftCAConfig for the signer on the loopback address and no TAKServerCAConfig; both validate against the XSD.
+test_certificate_signing_mode() {
+    local test_name="certificateSigning: TAKServer by default, MicrosoftCA when the enrollment signer is active"
+    TEST_COUNT=$((TEST_COUNT + 1))
+    echo "=== Test $TEST_COUNT: $test_name ==="
+    export PostgresUsername="testuser"
+    export PostgresPassword="testpass"
+    export PostgresURL="postgresql://localhost:5432/testdb"
+    local tak_version=$(grep -o '"version": "[^"]*"' "$SCRIPT_DIR/../../cdk.json" | head -1 | cut -d'"' -f4)
+    export TAK_VERSION="takserver-docker-${tak_version:-5.4-RELEASE-19}"
+    export LDAP_DN="dc=example,dc=com"
+    export LDAP_SECURE_URL="ldaps://ldap.example.com:636"
+    export LDAP_Password="ldappass"
+    export StackName="TestStack"
+    local overall_pass=true
+    TEST_DIR=$(mktemp -d)
+    cd "$TEST_DIR"
+    mkdir -p tmp/test-tak/certs/files
+    # default: no signer script
+    if ! ENROLLMENT_SIGNER_SCRIPT=/nonexistent bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1; then
+        echo "❌ FAIL: $test_name - script execution failed (default case)"; cat test_output.log; overall_pass=false
+    elif ! grep -q '<certificateSigning CA="TAKServer">' "$TEST_DIR/CoreConfig.xml" || ! grep -q '<TAKServerCAConfig' "$TEST_DIR/CoreConfig.xml" \
+         || grep -q 'MicrosoftCAConfig' "$TEST_DIR/CoreConfig.xml"; then
+        echo "❌ FAIL: $test_name - the default is not CA=\"TAKServer\" with a TAKServerCAConfig"; overall_pass=false
+    fi
+    rm -rf "$TEST_DIR"
+    # active: a stub that answers `active` (exit 0) and `password`
+    local stub
+    stub="$(mktemp)"
+    printf '#!/bin/bash\ncase "$1" in active) exit 0 ;; password) echo secret-pw ;; esac\n' > "$stub"
+    chmod +x "$stub"
+    TEST_DIR=$(mktemp -d)
+    cd "$TEST_DIR"
+    mkdir -p tmp/test-tak/certs/files
+    if ! ENROLLMENT_SIGNER_SCRIPT="$stub" bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1; then
+        echo "❌ FAIL: $test_name - script execution failed (signer case)"; cat test_output.log; overall_pass=false
+    elif ! grep -q '<certificateSigning CA="MicrosoftCA">' "$TEST_DIR/CoreConfig.xml"; then
+        echo "❌ FAIL: $test_name - CA is not MicrosoftCA"; overall_pass=false
+    elif grep -q 'TAKServerCAConfig' "$TEST_DIR/CoreConfig.xml"; then
+        echo "❌ FAIL: $test_name - a TAKServerCAConfig is still there"; overall_pass=false
+    elif ! grep -q '<MicrosoftCAConfig username="takserver" password="secret-pw" truststore="[^"]*truststore.jks" truststorePass="atakatak" svcUrl="https://localhost:8447" templateName="TAKClient" trustAllHosts="false"/>' "$TEST_DIR/CoreConfig.xml"; then
+        echo "❌ FAIL: $test_name - MicrosoftCAConfig is not as expected"; grep -n 'MicrosoftCAConfig' "$TEST_DIR/CoreConfig.xml" || true; overall_pass=false
+    elif ! (cd "$SCRIPT_DIR" && ./validateConfig.sh "$TEST_DIR/CoreConfig.xml" > "$TEST_DIR/validation.log" 2>&1); then
+        echo "❌ FAIL: $test_name - signer case XML validation failed"; cat "$TEST_DIR/validation.log"; overall_pass=false
+    fi
+    rm -rf "$TEST_DIR" "$stub"
+    if [[ "$overall_pass" == "true" ]]; then
+        echo "✅ PASS: $test_name"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+    echo ""
+}
+test_certificate_signing_mode
+
 echo "========================================"
 echo "Test Results:"
 echo "Total Tests: $TEST_COUNT"

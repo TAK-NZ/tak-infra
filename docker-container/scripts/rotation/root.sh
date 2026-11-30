@@ -54,6 +54,10 @@ root_summary() {
 # What a rotation needs to start, whatever the trigger (`pki-rotate.sh start` checks only this)
 root_preflight() {
   local n next s_left
+  if cl_current_in_kms; then
+    log "root: the current Enrollment CA has its key in KMS: this rotation does not support that yet (it rebuilds the signing keystore)"
+    return 1
+  fi
   trust_ensure_manifest || return 1
   n="$(crl_aliases | grep -c .)" || true
   if (( n != 1 )); then

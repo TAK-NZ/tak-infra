@@ -167,6 +167,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/pki-crl-lib.sh"
 # Restore: the Enrollment CA keystore from Secrets Manager into tmpfs
 # ---------------------------------------------------------------------------------------------
 restore_signing_keystore() {
+  if cl_current_in_kms; then
+    log "the current Enrollment CA ($(cl_kms_label "$(cl_current_number)")) has its key in KMS: no signing keystore to restore"
+    find "${TMPFS_DIR}/intermediate-ca-signing.p12" "${TMPFS_DIR}/intermediate-ca-signing.jks" -delete 2> /dev/null || true
+    return 0
+  fi
   log "restoring the Enrollment CA keystore from Secrets Manager into tmpfs"
   mkdir -p "${TMPFS_DIR}"
   chmod 700 "${TMPFS_DIR}"

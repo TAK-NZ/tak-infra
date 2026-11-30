@@ -154,6 +154,22 @@ describe('TakInfraStack', () => {
       expect(slots).toContain('intermediate-ca-02=');
     });
 
+    test('the Enrollment CA key in KMS: off by default, keys and PKI_ENROLLMENT_KMS when asked for', () => {
+      const envOf = (template: Template) => {
+        const defs = Object.values(template.findResources('AWS::ECS::TaskDefinition')) as any[];
+        return Object.fromEntries((defs[0].Properties.ContainerDefinitions[0].Environment as any[]).map(e => [e.Name, e.Value]));
+      };
+      const off = build({ kmsCa: { enabled: true, environmentLabel: 'Try' } });
+      expect(envOf(off).PKI_ENROLLMENT_KMS).toBeUndefined();
+      expect(JSON.stringify(envOf(off).PKI_KMS_CA_KEYS)).not.toContain('enrollment-ca');
+      const on = build({ kmsCa: { enabled: true, environmentLabel: 'Try', enrollmentCaKms: true } });
+      expect(envOf(on).PKI_ENROLLMENT_KMS).toBe('1');
+      const slots = JSON.stringify(envOf(on).PKI_KMS_CA_KEYS);
+      expect(slots).toContain('enrollment-ca-02=');
+      expect(slots).toContain('enrollment-ca-03=');
+      expect(slots).not.toContain('enrollment-ca-01=');
+      expect(kmsKeysWithSigningPolicy(on)).toHaveLength(6);
+    });
     test('creates the certificate alarms and sends the Root CA signing alert to their alert topic', () => {
       const template = build({ kmsCa: { enabled: true, environmentLabel: 'Try' } });
       template.resourceCountIs('AWS::CloudWatch::Alarm', 19);

@@ -95,6 +95,15 @@ export interface ContextEnvironmentConfig {
       rootCaNumbers?: number[];
       /** Intermediate CA key generations to create. Default `[1, 2]` (see `rootCaNumbers`). */
       intermediateCaNumbers?: number[];
+      /**
+       * Keep the key of the next Enrollment CA in KMS (default off). The Enrollment CA rotation then makes the next
+       * Enrollment CA with its key in KMS, and TAK Server asks the enrollment signer (a service in the TAK Server
+       * container) to sign client certificates instead of signing in its own process. Needs the Enrollment CA
+       * generations in `enrollmentCaNumbers`. Unset means off: the key stays a software key in Secrets Manager.
+       */
+      enrollmentCaKms?: boolean;
+      /** Enrollment CA generations that get a KMS key when `enrollmentCaKms` is on. Default `[2, 3]` (the next one and a spare). */
+      enrollmentCaNumbers?: number[];
       /** Email address that receives the alert and critical certificate messages (including every Root CA signature). */
       alertEmail?: string;
       /** Email address that receives the informational certificate messages (a rotation step happened). */

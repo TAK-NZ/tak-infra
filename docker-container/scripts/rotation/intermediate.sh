@@ -53,6 +53,10 @@ intermediate_summary() {
 # What a rotation needs to start, whatever the trigger (`pki-rotate.sh start` checks only this)
 intermediate_preflight() {
   local left n next
+  if cl_current_in_kms; then
+    log "intermediate: the current Enrollment CA has its key in KMS: this rotation does not support that yet (it rebuilds the signing keystore)"
+    return 1
+  fi
   left=$(( ($(cert_enddate "${FILES_DIR}/intermediate-ca.pem") - $(now)) / DAY ))
   trust_ensure_manifest || return 1
   n="$(crl_aliases | grep -c .)" || true

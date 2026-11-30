@@ -111,6 +111,13 @@ describe('Context Overrides', () => {
       expect(result.pki?.kmsCa?.intermediateCaNumbers).toEqual([1, 2]);
     });
 
+    test('the Enrollment CA key in KMS is off unless the config or the command line says so', () => {
+      const base = { enabled: true, environmentLabel: 'Try' };
+      expect(applyContextOverrides(appWith({}), withKmsCa(base)).pki?.kmsCa?.enrollmentCaKms).toBeUndefined();
+      const on = applyContextOverrides(appWith({ pkiEnrollmentCaKms: 'true', pkiEnrollmentCaNumbers: '2, 3' }), withKmsCa(base));
+      expect(on.pki?.kmsCa).toMatchObject({ enrollmentCaKms: true, enrollmentCaNumbers: [2, 3] });
+      expect(applyContextOverrides(appWith({ pkiEnrollmentCaKms: 'false' }), withKmsCa({ ...base, enrollmentCaKms: true })).pki?.kmsCa?.enrollmentCaKms).toBe(false);
+    });
     test('the command line can switch it off', () => {
       const base = { enabled: true, environmentLabel: 'Try' };
       expect(applyContextOverrides(appWith({ pkiKmsCaEnabled: 'false' }), withKmsCa(base)).pki?.kmsCa?.enabled).toBe(false);

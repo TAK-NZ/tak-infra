@@ -54,14 +54,14 @@
         <latestSA enable="true"/>
     </buffer>
     <dissemination/>
-    <certificateSigning CA="TAKServer">
+    <certificateSigning CA="{{CERTIFICATE_SIGNING_CA}}">
         <certificateConfig>
             <nameEntries>
                 <nameEntry name="O" value="TAK"/>
                 <nameEntry name="OU" value="TAK Unit"/>
             </nameEntries>
         </certificateConfig>
-        <TAKServerCAConfig keystore="JKS" keystoreFile="/opt/tak/certs/files/intermediate-ca-signing.jks" keystorePass="atakatak" validityDays="365" signatureAlg="SHA256WithRSA" CAkey="/opt/tak/certs/files/intermediate-ca-signing" CAcertificate="/opt/tak/certs/files/intermediate-ca-signing"/>
+        {{CERTIFICATE_SIGNING_CONFIG}}
     </certificateSigning>
     <security>
         <tls keystore="JKS" keystoreFile="/opt/tak/certs/files/takserver.jks" keystorePass="atakatak" truststore="JKS" truststoreFile="/opt/tak/certs/files/truststore-intermediate-ca.jks" truststorePass="atakatak" keymanager="SunX509">{{CRL_ELEMENTS}}</tls>

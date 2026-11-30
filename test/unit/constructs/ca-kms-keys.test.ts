@@ -93,6 +93,42 @@ describe('CaKmsKeys construct', () => {
     expect(keys.keys.map(k => k.commonName)).toContain('TAK.NZ Try Intermediate CA 03');
   });
 
+  test('Enrollment CA generations get no key unless asked for', () => {
+    const none = create();
+    expect(none.keys.some(k => k.tier === 'enrollment')).toBe(false);
+    expect(none.pkcs11SlotsValue).not.toContain('enrollment-ca');
+  });
+  test('Enrollment CA keys: label, alias, CN, key policy', () => {
+    const keys = create({ enrollmentCaNumbers: [2, 3] });
+    const template = Template.fromStack(stack);
+    template.resourceCountIs('AWS::KMS::Key', 6);
+    template.hasResourceProperties('AWS::KMS::Alias', { AliasName: 'alias/tak-nz-try-enrollment-ca-02' });
+    template.hasResourceProperties('AWS::KMS::Alias', { AliasName: 'alias/tak-nz-try-enrollment-ca-03' });
+    expect(keys.keys.filter(k => k.tier === 'enrollment').map(k => k.label)).toEqual(['enrollment-ca-02', 'enrollment-ca-03']);
+    expect(keys.keys.find(k => k.label === 'enrollment-ca-02')!.commonName).toBe('TAK.NZ Try Enrollment CA 02');
+    expect(keys.pkcs11SlotsValue).toContain('enrollment-ca-02=');
+    const policy = Object.values(template.findResources('AWS::KMS::Key')).find((r: any) => /Enrollment CA 02/.test(r.Properties.Description)) as any;
+    const byId = Object.fromEntries((policy.Properties.KeyPolicy.Statement as any[]).map(s => [s.Sid, s]));
+    expect(byId.SignerRoleCanSign.Action).toEqual(['kms:Sign', 'kms:GetPublicKey', 'kms:DescribeKey']);
+    expect(byId.DenySigningForEveryoneElse.Effect).toBe('Deny');
+    expect(policy.DeletionPolicy).toBe('Retain');
+  });
+  test('Enrollment CA keys do not raise the Root CA signing alert', () => {
+    create({ rootCaNumbers: [1], enrollmentCaNumbers: [2] });
+    const rule = Object.values(Template.fromStack(stack).findResources('AWS::Events::Rule'))[0] as any;
+    expect(JSON.stringify(rule.Properties.EventPattern.detail.resources.ARN)).toContain('RootCa01');
+    expect(JSON.stringify(rule.Properties.EventPattern.detail.resources.ARN)).not.toContain('EnrollmentCa');
+  });
+  test('Enrollment CA 1 cannot be a KMS key: the first boot makes it with a software key', () => {
+    expect(() => create({ enrollmentCaNumbers: [1, 2] })).toThrow(/Enrollment CA 1/);
+  });
+  test('the keys of the other tiers keep their logical ids', () => {
+    create({ enrollmentCaNumbers: [2] });
+    const ids = Object.keys(Template.fromStack(stack).findResources('AWS::KMS::Key'));
+    expect(ids.some(i => i.includes('RootCa01'))).toBe(true);
+    expect(ids.some(i => i.includes('IntermediateCa01'))).toBe(true);
+    expect(ids.some(i => i.includes('EnrollmentCa02'))).toBe(true);
+  });
   test('key policy: account root has no signing action, only the signer role may sign, everyone else is denied', () => {
     create();
     const template = Template.fromStack(stack);

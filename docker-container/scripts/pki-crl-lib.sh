@@ -19,7 +19,8 @@
 # admin certificate of the new CA. So `crl/00-all.crl`, a file that holds the CRL of every Enrollment CA one after the
 # other (PEM), is kept up to date, and createCoreConfig.sh lists it first (a glob sorts it before enrollment-ca-NN.crl).
 # The CRL is signed with the key of the CA that issued the certificates: the current generation from tmpfs, an
-# older one from its secret. The key exists in a temporary file in tmpfs for the time of the signing only.
+# older one from its secret. The key exists in a temporary file in tmpfs for the time of the signing only. A
+# generation whose key is in KMS has no file: kms-ca.sh crl-ca signs the CRL with kms:Sign.
 CRL_DIR="${FILES_DIR}/crl"
 CRL_DAYS="${PKI_CRL_DAYS:-365}"
 CRL_REASONS="unspecified keyCompromise CACompromise affiliationChanged superseded cessationOfOperation certificateHold"
@@ -76,6 +77,14 @@ commonName = supplied
 authorityKeyIdentifier = keyid:always
 EOF
 }
+# Signs the CRL of an `openssl ca` database: with the key file, or (the file is empty: the key is in KMS) through kms-ca.sh.
+crl_gencrl() { # alias ca.pem key cnf out
+  if [[ -s "$3" ]]; then
+    openssl ca -config "$4" -gencrl -crldays "${CRL_DAYS}" -out "$5" > /dev/null 2>&1
+  else
+    "${KMS_CA:-/opt/tak/scripts/kms-ca.sh}" crl-ca "$1" "$2" "$4" "$5" > /dev/null 2>&1
+  fi
+}
 # A new CRL database with an empty list, signed with the given key. root is a directory (the files directory's crl
 # directory, or a work directory at the first boot).
 crl_create() { # root alias ca.pem key
@@ -88,7 +97,7 @@ crl_create() { # root alias ca.pem key
   [[ -f "${db}/crlnumber" ]] || echo 01 > "${db}/crlnumber"
   cnf="$(mktemp "${TMPFS_DIR}/crl-cnf.XXXXXX")" || return 1
   crl_write_config "${root}" "${alias}" "$3" "$4" "${cnf}"
-  openssl ca -config "${cnf}" -gencrl -crldays "${CRL_DAYS}" -out "${root}/${alias}.crl.new" > /dev/null 2>&1 \
+  crl_gencrl "${alias}" "$3" "$4" "${cnf}" "${root}/${alias}.crl.new" \
     && openssl crl -in "${root}/${alias}.crl.new" -CAfile "$3" -noout -verify > /dev/null 2>&1 \
     && chmod 644 "${root}/${alias}.crl.new" && mv -f "${root}/${alias}.crl.new" "${root}/${alias}.crl"
   local rc=$?
@@ -102,6 +111,8 @@ crl_create() { # root alias ca.pem key
 crl_get_key() { # alias out
   local alias="$1" n p12 secret b64 current
   n="$(crl_number_of "${alias}")"
+  # the key is in KMS: an empty file tells crl_gencrl to sign through kms-ca.sh
+  if cl_in_kms "${n}"; then : > "$2"; return 0; fi
   current="$(jq -r '.numbers.enrollment' "${STATE_FILE}")"
   p12="$(mktemp "${TMPFS_DIR}/crl-p12.XXXXXX")" || return 1
   if (( n == current )) && [[ -s "${TMPFS_DIR}/intermediate-ca-signing.p12" ]]; then
@@ -168,7 +179,7 @@ crl_revoke_serial() { # alias serial(hex) notAfter(date) subject(/O=..) reason
   if crl_get_key "${alias}" "${key}"; then
     printf 'R\t%s\t%s,%s\t%s\tunknown\t%s\n' "${exp}" "${t}" "${reason}" "${serial}" "${subject}" >> "${db}/index.txt"
     crl_write_config "${CRL_DIR}" "${alias}" "${ca}" "${key}" "${cnf}"
-    if openssl ca -config "${cnf}" -gencrl -crldays "${CRL_DAYS}" -out "${CRL_DIR}/${alias}.crl.new" > /dev/null 2>&1 \
+    if crl_gencrl "${alias}" "${ca}" "${key}" "${cnf}" "${CRL_DIR}/${alias}.crl.new" \
        && openssl crl -in "${CRL_DIR}/${alias}.crl.new" -CAfile "${ca}" -noout -verify > /dev/null 2>&1 \
        && openssl crl -in "${CRL_DIR}/${alias}.crl.new" -noout -text | grep -q "Serial Number: ${serial}$"; then
       chmod 644 "${CRL_DIR}/${alias}.crl.new" && mv -f "${CRL_DIR}/${alias}.crl.new" "$(crl_file "${alias}")" || rc=1

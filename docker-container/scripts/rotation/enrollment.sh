@@ -18,6 +18,12 @@
 #            the truststores, its CRL is deleted, its key is destroyed (the secret is deleted with a recovery window of
 #            30 days), TAK Server restarts. Every certificate that the old Cl issued stops working.
 #
+# With PKI_ENROLLMENT_KMS=1 (pki.kmsCa.enrollmentCaKms) the new Cl has its key in KMS (the label enrollment-ca-NN in
+# PKI_KMS_CA_KEYS, made by the CDK deploy): `create` has kms-ca.sh make the CSR and S sign it, there is no secret, and
+# `switch` makes TAK Server ask the enrollment signer (docker/enrollment-signer) instead of signing in its own process.
+# The CRL of such a generation and its admin certificate are signed through kms-ca.sh. The key of a KMS generation is
+# not destroyed by `retire` (the KMS key is retired by hand, as the Root and Intermediate CA keys are).
+#
 # Starts when the certificate of the current Cl is PKI_ENROLLMENT_CA_ROTATION_DAYS (365) old, there is only one Cl in
 # the manifest, and S has more life left than the new Cl needs (the rotation of S is #172).
 # State of the rotation (old and new number) is in rotation-state.json `.active.data`. Abort undoes create and switch's
@@ -103,6 +109,10 @@ enrollment_create_in() { # workdir new
   chain="${ENROLLMENT_CHAIN:-$(enrollment_chain_file)}"
   alias="$(enrollment_alias "${new}")"
   secret="$(signing_secret_name "${new}")"
+  if [[ "${PKI_ENROLLMENT_KMS:-0}" == "1" ]]; then
+    enrollment_create_kms_in "${w}" "${new}" "${issuer_label}" "${issuer_pem}" "${chain}"
+    return
+  fi
   if aws secretsmanager describe-secret --secret-id "${secret}" > /dev/null 2>&1; then
     # an earlier run stored it and was interrupted: use that key, make no other
     log "enrollment: the secret ${secret} exists: continuing with it"
@@ -130,6 +140,39 @@ enrollment_create_in() { # workdir new
   trust_add "${alias}" "${w}/cl.pem" server || return 1
   crl_ensure "${alias}" || [[ $? == 10 ]] || return 1
   log "enrollment: ${alias} is stored and trusted by the manifest; the switch makes TAK Server use it"
+}
+# `create` for a generation whose key is in KMS. Same result as the software flow (certificate in the trust manifest, an
+# empty CRL), but the key is the KMS key enrollment-ca-NN and nothing is stored in Secrets Manager.
+enrollment_create_kms_in() { # workdir new issuer_label issuer_pem chain
+  local w="$1" new="$2" issuer_label="$3" issuer_pem="$4" chain="$5" alias days s_left
+  alias="$(enrollment_alias "${new}")"
+  if [[ ",${PKI_KMS_CA_KEYS:-}," != *",${alias}="* ]]; then
+    log "ERROR: PKI_KMS_CA_KEYS has no ${alias}: add ${new} to pki.kmsCa.enrollmentCaNumbers and deploy (a CDK deploy creates the key)"
+    return 1
+  fi
+  if cl_in_kms "${new}" && [[ -s "${FILES_DIR}/$(enrollment_copy_of "${new}")" ]]; then
+    # an earlier run made the certificate and was interrupted: use it, make no other
+    log "enrollment: ${alias} exists already: continuing with it"
+    cp "${FILES_DIR}/$(enrollment_copy_of "${new}")" "${w}/cl.pem" || return 1
+  else
+    s_left=$(( ($(cert_enddate "${issuer_pem}") - $(now)) / DAY ))
+    days="${ENROLLMENT_DAYS}"
+    (( s_left - 1 < days )) && days=$(( s_left - 1 ))
+    if (( days < CL_ROTATION_DAYS + WINDOW_DAYS )); then
+      log "ERROR: the issuer has ${s_left} days left: a new Enrollment CA would get ${days} days, less than the ${CL_ROTATION_DAYS} + ${WINDOW_DAYS} that the rotation needs"
+      return 1
+    fi
+    log "enrollment: new ${alias} (key in KMS) for ${days} days, signed by ${issuer_label}"
+    "${KMS_CA}" csr "${alias}" "${w}/cl.csr" > /dev/null || { log "ERROR: the KMS key ${alias} could not make a CSR"; return 1; }
+    "${KMS_CA}" issue-ca "${issuer_label}" "${issuer_pem}" "${w}/cl.csr" "${w}/cl.pem" "${days}" > /dev/null \
+      || { log "ERROR: ${issuer_label} could not sign the new Enrollment CA"; return 1; }
+    openssl verify -CAfile <(roots_cat) -untrusted <(chain_without_last "${chain}") "${w}/cl.pem" > /dev/null 2>&1 \
+      || { log "ERROR: the new Enrollment CA does not chain to the Root CA"; return 1; }
+    trust_state_set --argjson n "${new}" '.kmsEnrollment = (((.kmsEnrollment // []) + [$n]) | unique)' || return 1
+  fi
+  trust_add "${alias}" "${w}/cl.pem" server || return 1
+  crl_ensure "${alias}" || [[ $? == 10 ]] || return 1
+  log "enrollment: ${alias} (key in KMS) is trusted by the manifest; the switch makes TAK Server use it"
 }
 enrollment_create() {
   local old new w rc
@@ -168,16 +211,21 @@ enrollment_activate() { # old new
   fi
   trust_set_file "${old_alias}" "${copy}" || return 1
   # 3. the new Cl signs from now on
-  mkdir -p "${TMPFS_DIR}" && chmod 700 "${TMPFS_DIR}" || return 1
-  w="$(umask 077; mktemp -d "${TMPFS_DIR}/enrollment.XXXXXX")" || return 1
-  p12="${w}/cl.p12"
-  if ! signing_fetch "${new}" "${p12}"; then log "ERROR: cannot read the secret of ${new_alias}"; find "${w}" -delete; return 1; fi
-  if [[ "$(openssl pkcs12 -in "${p12}" -passin "pass:${KS_PASS}" -clcerts -nokeys 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null)" \
-        != "$(openssl x509 -in "${FILES_DIR}/$(enrollment_copy_of "${new}")" -noout -fingerprint -sha256 2> /dev/null)" ]]; then
-    log "ERROR: the secret of ${new_alias} holds another certificate than the manifest"; find "${w}" -delete; return 1
+  if cl_in_kms "${new}"; then
+    [[ -s "${FILES_DIR}/$(enrollment_copy_of "${new}")" ]] || { log "ERROR: ${FILES_DIR}/$(enrollment_copy_of "${new}") is missing"; return 1; }
+    signing_activate_kms "${new}" || return 1
+  else
+    mkdir -p "${TMPFS_DIR}" && chmod 700 "${TMPFS_DIR}" || return 1
+    w="$(umask 077; mktemp -d "${TMPFS_DIR}/enrollment.XXXXXX")" || return 1
+    p12="${w}/cl.p12"
+    if ! signing_fetch "${new}" "${p12}"; then log "ERROR: cannot read the secret of ${new_alias}"; find "${w}" -delete; return 1; fi
+    if [[ "$(openssl pkcs12 -in "${p12}" -passin "pass:${KS_PASS}" -clcerts -nokeys 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null)" \
+          != "$(openssl x509 -in "${FILES_DIR}/$(enrollment_copy_of "${new}")" -noout -fingerprint -sha256 2> /dev/null)" ]]; then
+      log "ERROR: the secret of ${new_alias} holds another certificate than the manifest"; find "${w}" -delete; return 1
+    fi
+    signing_activate "${new}" "${p12}" || { find "${w}" -delete; return 1; }
+    find "${w}" -delete
   fi
-  signing_activate "${new}" "${p12}" || { find "${w}" -delete; return 1; }
-  find "${w}" -delete
   if [[ -n "${ENROLLMENT_NEW_CHAIN:-}" ]]; then
     cp "${ENROLLMENT_NEW_CHAIN}" "${FILES_DIR}/enrollment-chain.pem.new" && chmod 644 "${FILES_DIR}/enrollment-chain.pem.new" \
       && mv -f "${FILES_DIR}/enrollment-chain.pem.new" "${FILES_DIR}/enrollment-chain.pem" || return 1
@@ -262,6 +310,7 @@ enrollment_undo_create() { # new
   crl_retire "${alias}" || return 1
   signing_destroy "${new}" || return 1
   find "${FILES_DIR}/$(enrollment_copy_of "${new}")" -delete 2> /dev/null
+  if cl_in_kms "${new}"; then trust_state_set --argjson n "${new}" '.kmsEnrollment = ((.kmsEnrollment // []) - [$n])' || return 1; fi
   # the truststore files changed back: a node that restarted in between loaded the new one
   (( rc == 10 )) && { trigger_deployment || log "WARNING: the rolling deployment could not be started"; }
   log "enrollment: the preparation of ${alias} is undone (its secret is deleted with a recovery window of ${SIGNING_RECOVERY_DAYS} days)"
