@@ -355,6 +355,14 @@ if [[ -x "$ENROLLMENT_SIGNER_SCRIPT" ]] && "$ENROLLMENT_SIGNER_SCRIPT" active; t
     CERTIFICATE_SIGNING_CONFIG="<MicrosoftCAConfig username=\"takserver\" password=\"$("$ENROLLMENT_SIGNER_SCRIPT" password)\" truststore=\"${ENROLLMENT_SIGNER_TRUSTSTORE:-/dev/shm/tak-pki/enrollment-signer/truststore.jks}\" truststorePass=\"atakatak\" svcUrl=\"https://localhost:${ENROLLMENT_SIGNER_PORT:-8447}\" templateName=\"TAKClient\" trustAllHosts=\"false\"/>"
     echo "TAK Server - client certificates are signed by the enrollment signer (key in KMS)"
 fi
+# OCSP (enrollment-signer.sh ocsp: the current Enrollment CA is a KMS generation and PKI_ENROLLMENT_OCSP is on): TAK Server
+# asks the responder in the enrollment signer for each new connection with a certificate that carries its address, so
+# a revocation is in force within a second. The CRLs above stay: TAK Server uses them when the responder does not answer.
+TLS_OCSP_ATTR=""
+if [[ -x "$ENROLLMENT_SIGNER_SCRIPT" ]] && "$ENROLLMENT_SIGNER_SCRIPT" ocsp; then
+    TLS_OCSP_ATTR=' enableOCSP="true"'
+    echo "TAK Server - OCSP is on: revocations are in force within a second"
+fi
 # Template substitution function
 substitute_template() {
     local template_file="$1"
@@ -363,6 +371,7 @@ substitute_template() {
     # Read template and substitute variables
     sed -e "s|{{SERVER_ID}}|$SERVER_ID|g" \
         -e "s|{{CRL_ELEMENTS}}|${CRL_ELEMENTS//&/\\&}|g" \
+        -e "s|{{TLS_OCSP_ATTR}}|${TLS_OCSP_ATTR//&/\\&}|g" \
         -e "s|{{CERTIFICATE_SIGNING_CA}}|$CERTIFICATE_SIGNING_CA|g" \
         -e "s|{{CERTIFICATE_SIGNING_CONFIG}}|${CERTIFICATE_SIGNING_CONFIG//&/\\&}|g" \
         -e "s|{{TAK_VERSION}}|${TAK_VERSION#takserver-docker-}|g" \

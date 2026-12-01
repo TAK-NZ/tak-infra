@@ -13,6 +13,12 @@
 # cessationOfOperation, certificateHold. For a certificate that TAK Server issued itself through enrolment, TAK
 # Server's own revocation (certadmin API) is immediate and needs no restart; this is for certificates it does not
 # know, such as the admin certificate, and for a leaked key.
+# With OCSP on (PKI_ENROLLMENT_OCSP, enrollment-signer.sh ocsp) a certificate that carries the responder address is
+# refused for new connections within a second, without waiting for the restart, because the responder reads the same
+# index; the script then also drops the live connections of that CN through the API (/Marti/api/subscriptions, admin
+# certificate), since an open connection is not checked again. A certificate without the address (issued before OCSP
+# was switched on) is in force only after the next start, as before. The rolling deployment still follows, so the
+# CRL is current for the API port and for the case that the responder is down.
 # Emits the metric CertificateRevoked (alert, #129). Takes the cluster lock `pki-rotation`.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKI_BOOTSTRAP_SOURCE_ONLY=1
@@ -29,6 +35,25 @@ list() {
     [[ -s "${CRL_DIR}/db/${a}/index.txt" ]] || echo "  (nothing revoked)"
   done < <(crl_aliases)
 }
+ENROLLMENT_SIGNER_SCRIPT="${ENROLLMENT_SIGNER_SCRIPT:-/opt/tak/scripts/enrollment-signer.sh}"
+TAK_API_URL="${TAK_API_URL:-https://localhost:8443}"
+ocsp_on() { [[ -x "${ENROLLMENT_SIGNER_SCRIPT}" ]] && "${ENROLLMENT_SIGNER_SCRIPT}" ocsp; }
+# Drops the live connections of one CN: the subscriptions of TAK Server whose DN has that CN. Another certificate of the
+# same CN that is still valid reconnects at once. Best effort: a failure is logged and does not fail the revocation.
+kick_connections() { # cn
+  local cn="$1" api="${TAK_API_URL}/Marti/api/subscriptions" p12="${FILES_DIR}/admin.p12" uids uid n=0
+  [[ -n "${cn}" ]] || return 0
+  [[ -s "${p12}" ]] || { log "no admin certificate (${p12}): the live connections of ${cn} are not dropped"; return 0; }
+  uids="$(curl -sk -m 20 --cert-type P12 --cert "${p12}:${KS_PASS}" "${api}/all" 2> /dev/null \
+    | jq -r --arg cn "${cn}" '.data[]? | select(((.dn // "") | split(",") | map(sub("^ +"; "")) | any(. == ("CN=" + $cn)))) | .subscriptionUid' 2> /dev/null)" \
+    || { log "could not list the connections of TAK Server: the live connections of ${cn} are not dropped"; return 0; }
+  while IFS= read -r uid; do
+    [[ "${uid}" =~ ^[A-Za-z0-9:._-]+$ ]] || continue
+    if curl -sk -m 20 -X DELETE --cert-type P12 --cert "${p12}:${KS_PASS}" "${api}/delete/${uid}" > /dev/null 2>&1; then n=$((n + 1)); else log "could not drop connection ${uid}"; fi
+  done <<< "${uids}"
+  log "dropped ${n} live connection(s) of ${cn}"
+}
+cn_of_subject() { sed -n 's#\(^\|.*[/,]\)CN=\([^/,]*\).*#\2#p' <<< "$1" | head -1; }
 main() {
   local pem="" serial="" ca="" subject="" notafter="" reason="unspecified" restart=1 do_list=0 rc=0
   while [[ $# -gt 0 ]]; do
@@ -58,6 +83,19 @@ main() {
   fi
   if (( rc == 10 )); then
     "${METRICS}" emit CertificateRevoked 1 || true
+    if ocsp_on; then
+      local cn=""
+      if [[ -n "${pem}" ]]; then
+        cn="$(cn_of_subject "$(openssl x509 -in "${pem}" -noout -subject -nameopt RFC2253 2> /dev/null | sed 's/^subject= *//')")"
+        openssl x509 -in "${pem}" -noout -ext authorityInfoAccess 2> /dev/null | grep -q 'OCSP' \
+          && log "OCSP: new connections with this certificate are refused from now on" \
+          || log "this certificate has no OCSP address: it is refused after the next start of TAK Server"
+      else
+        cn="$(cn_of_subject "${subject}")"
+        log "OCSP: a certificate with an OCSP address is refused from now on, one without it after the next start of TAK Server"
+      fi
+      kick_connections "${cn}"
+    fi
     if (( restart )); then
       trigger_deployment || { log "ERROR: the rolling deployment could not be started: the revocation is in force after the next start of TAK Server"; exit 1; }
     else

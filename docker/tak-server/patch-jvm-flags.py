@@ -25,6 +25,11 @@ gc = (
 # are lost, but the process stays up. Ignite's own TcpCommunicationSpi is
 # unaffected either way since it uses raw NIO, not Netty.
 api_ssl_fix = '-Dio.netty.handler.ssl.noOpenSsl=true'
+# OCSP for the API port (8443). The messaging process (8089) sets ocsp.enable itself when CoreConfig has
+# enableOCSP="true"; the API process, a Tomcat connector, never does, although its certificate path validator honours the
+# property (tested on the dev stack: feasibility-studies, folder ocsp-revocation, C9). enrollment-signer.sh writes the file
+# when OCSP is on; Java ignores a file that does not exist, so a stack without OCSP is unchanged.
+api_ocsp = '-Djava.security.properties=/opt/tak/ocsp-api.security'
 
 # Patch configureInDocker.sh - add GC flags to messaging and API JVM invocations
 with open('/opt/tak/configureInDocker.sh', 'r') as f:
@@ -35,7 +40,7 @@ content = content.replace(
 )
 content = content.replace(
     'java -jar -Xmx${API_MAX_HEAP}m',
-    'java -jar ' + gc + ' ' + api_ssl_fix + ' -Xmx${API_MAX_HEAP}m'
+    'java -jar ' + gc + ' ' + api_ssl_fix + ' ' + api_ocsp + ' -Xmx${API_MAX_HEAP}m'
 )
 with open('/opt/tak/configureInDocker.sh', 'w') as f:
     f.write(content)

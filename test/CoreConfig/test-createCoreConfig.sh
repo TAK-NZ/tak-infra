@@ -721,6 +721,51 @@ test_certificate_signing_mode() {
     echo ""
 }
 test_certificate_signing_mode
+# Test: OCSP. enableOCSP="true" goes on the main <tls> element only when the enrollment signer says `ocsp` (a KMS
+# Enrollment CA and PKI_ENROLLMENT_OCSP on); otherwise the attribute is absent. The <crl> elements stay either way.
+test_ocsp_attribute() {
+    local test_name="tls: enableOCSP only when the enrollment signer reports OCSP"
+    TEST_COUNT=$((TEST_COUNT + 1))
+    echo "=== Test $TEST_COUNT: $test_name ==="
+    export PostgresUsername="testuser" PostgresPassword="testpass" PostgresURL="postgresql://localhost:5432/testdb"
+    local tak_version=$(grep -o '"version": "[^"]*"' "$SCRIPT_DIR/../../cdk.json" | head -1 | cut -d'"' -f4)
+    export TAK_VERSION="takserver-docker-${tak_version:-5.4-RELEASE-19}"
+    export LDAP_DN="dc=example,dc=com" LDAP_SECURE_URL="ldaps://ldap.example.com:636" LDAP_Password="ldappass" StackName="TestStack"
+    local overall_pass=true stub mode
+    for mode in off active-only ocsp; do
+        stub="$(mktemp)"
+        case "$mode" in
+            off) printf '#!/bin/bash\nexit 1\n' > "$stub" ;;
+            active-only) printf '#!/bin/bash\ncase "$1" in active) exit 0 ;; password) echo pw ;; *) exit 1 ;; esac\n' > "$stub" ;;
+            ocsp) printf '#!/bin/bash\ncase "$1" in active|ocsp) exit 0 ;; password) echo pw ;; esac\n' > "$stub" ;;
+        esac
+        chmod +x "$stub"
+        TEST_DIR=$(mktemp -d); cd "$TEST_DIR"; mkdir -p tmp/test-tak/certs/files crl
+        printf 'x' > crl/enrollment-ca-01.crl
+        if ! TAK_CRL_DIR="$TEST_DIR/crl" ENROLLMENT_SIGNER_SCRIPT="$stub" bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1; then
+            echo "❌ FAIL: $test_name - script execution failed ($mode)"; cat test_output.log; overall_pass=false
+        elif [[ "$mode" == "ocsp" ]] && ! grep -q 'keymanager="SunX509" enableOCSP="true">' "$TEST_DIR/CoreConfig.xml"; then
+            echo "❌ FAIL: $test_name - no enableOCSP with OCSP on"; overall_pass=false
+        elif [[ "$mode" == "ocsp" ]] && [[ "$(grep -c 'enableOCSP' "$TEST_DIR/CoreConfig.xml")" != "1" ]]; then
+            echo "❌ FAIL: $test_name - enableOCSP must be on the main tls element only"; overall_pass=false
+        elif [[ "$mode" != "ocsp" ]] && grep -q 'enableOCSP' "$TEST_DIR/CoreConfig.xml"; then
+            echo "❌ FAIL: $test_name - enableOCSP without OCSP ($mode)"; overall_pass=false
+        elif ! grep -q '<crl _name="enrollment-ca-01"' "$TEST_DIR/CoreConfig.xml"; then
+            echo "❌ FAIL: $test_name - the CRL element is gone ($mode)"; overall_pass=false
+        elif ! (cd "$SCRIPT_DIR" && ./validateConfig.sh "$TEST_DIR/CoreConfig.xml" > "$TEST_DIR/validation.log" 2>&1); then
+            echo "❌ FAIL: $test_name - XML validation failed ($mode)"; cat "$TEST_DIR/validation.log"; overall_pass=false
+        fi
+        cd "$SCRIPT_DIR"; rm -rf "$TEST_DIR" "$stub"
+    done
+    if [[ "$overall_pass" == "true" ]]; then
+        echo "✅ PASS: $test_name"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+    echo ""
+}
+test_ocsp_attribute
 
 echo "========================================"
 echo "Test Results:"
