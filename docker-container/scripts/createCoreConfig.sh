@@ -342,6 +342,19 @@ generate_crl_elements() {
     printf '%s' "$out"
 }
 CRL_ELEMENTS="$(generate_crl_elements)"
+# Who signs client certificates (enrollment, /Marti/api/tls/signClient). Normally TAK Server, in its own process, from
+# the Enrollment CA keystore (CA="TAKServer"). When the current Enrollment CA has its key in KMS (pki-state.json
+# `.kmsEnrollment`, enrollment-signer.sh), TAK Server runs in its Microsoft CA mode and sends each CSR to the
+# enrollment signer on the loopback address of this container: no key that can sign a client certificate is in TAK
+# Server's reach. ENROLLMENT_SIGNER_SCRIPT and ENROLLMENT_SIGNER_TRUSTSTORE are for the tests.
+CERTIFICATE_SIGNING_CA="TAKServer"
+CERTIFICATE_SIGNING_CONFIG='<TAKServerCAConfig keystore="JKS" keystoreFile="/opt/tak/certs/files/intermediate-ca-signing.jks" keystorePass="atakatak" validityDays="365" signatureAlg="SHA256WithRSA" CAkey="/opt/tak/certs/files/intermediate-ca-signing" CAcertificate="/opt/tak/certs/files/intermediate-ca-signing"/>'
+ENROLLMENT_SIGNER_SCRIPT="${ENROLLMENT_SIGNER_SCRIPT:-/opt/tak/scripts/enrollment-signer.sh}"
+if [[ -x "$ENROLLMENT_SIGNER_SCRIPT" ]] && "$ENROLLMENT_SIGNER_SCRIPT" active; then
+    CERTIFICATE_SIGNING_CA="MicrosoftCA"
+    CERTIFICATE_SIGNING_CONFIG="<MicrosoftCAConfig username=\"takserver\" password=\"$("$ENROLLMENT_SIGNER_SCRIPT" password)\" truststore=\"${ENROLLMENT_SIGNER_TRUSTSTORE:-/dev/shm/tak-pki/enrollment-signer/truststore.jks}\" truststorePass=\"atakatak\" svcUrl=\"https://localhost:${ENROLLMENT_SIGNER_PORT:-8447}\" templateName=\"TAKClient\" trustAllHosts=\"false\"/>"
+    echo "TAK Server - client certificates are signed by the enrollment signer (key in KMS)"
+fi
 # Template substitution function
 substitute_template() {
     local template_file="$1"
@@ -350,6 +363,8 @@ substitute_template() {
     # Read template and substitute variables
     sed -e "s|{{SERVER_ID}}|$SERVER_ID|g" \
         -e "s|{{CRL_ELEMENTS}}|${CRL_ELEMENTS//&/\\&}|g" \
+        -e "s|{{CERTIFICATE_SIGNING_CA}}|$CERTIFICATE_SIGNING_CA|g" \
+        -e "s|{{CERTIFICATE_SIGNING_CONFIG}}|${CERTIFICATE_SIGNING_CONFIG//&/\\&}|g" \
         -e "s|{{TAK_VERSION}}|${TAK_VERSION#takserver-docker-}|g" \
         -e "s|{{CLOUDWATCH_ENABLE}}|$(get_env_value "TAKSERVER_CoreConfig_Network_CloudwatchEnable" "false" "boolean")|g" \
         -e "s|{{STACK_NAME}}|$StackName|g" \

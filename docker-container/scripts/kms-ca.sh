@@ -42,7 +42,11 @@ Usage: kms-ca.sh <command> [arguments]
   crl           <label> <cert.pem> <out.crl> <days>
                                                    CRL signed by the key behind <label>
 
-Labels look like root-ca-01 or intermediate-ca-02.
+  crl-ca        <label> <cert.pem> <openssl-ca.cnf> <out.crl>
+                                                   CRL from an openssl ca database (revoked serials), signed by the key
+                                                   behind <label>; the config names the database (pki-crl-lib.sh)
+
+Labels look like root-ca-01, intermediate-ca-02 or enrollment-ca-02 (an Enrollment CA key in KMS).
 EOF
   exit 2
 }
@@ -57,7 +61,7 @@ trap cleanup EXIT
 # Validation and naming
 # ---------------------------------------------------------------------------------------------
 validate_label() {
-  [[ "$1" =~ ^(root|intermediate)-ca-[0-9]{2}$ ]] || die "invalid key label '$1' (expected root-ca-NN or intermediate-ca-NN)"
+  [[ "$1" =~ ^(root|intermediate|enrollment)-ca-[0-9]{2}$ ]] || die "invalid key label '$1' (expected root-ca-NN, intermediate-ca-NN or enrollment-ca-NN)"
   [[ "${1: -2}" != "00" ]] || die "invalid key label '$1': the number starts at 01"
 }
 
@@ -71,10 +75,16 @@ validate_env_label() {
     || die "invalid PKI_ENV_LABEL '${PKI_ENV_LABEL}' (1-24 letters, digits, spaces or hyphens)"
 }
 
-tier_of() { [[ "$1" == root-* ]] && echo root || echo intermediate; }
+tier_of() {
+  case "$1" in
+    root-*)       echo root ;;
+    enrollment-*) echo enrollment ;;
+    *)            echo intermediate ;;
+  esac
+}
 
-# Names only (no KMS key behind them): the Enrollment Signing CA has a software key, so it has a name
-# but never a PKCS#11 token.
+# Names only. An Enrollment CA always has a name; it has a PKCS#11 token only when its key is in KMS (a stack with
+# pki.kmsCa.enrollmentCaKms): generation 02 and later, made by the Enrollment CA rotation.
 validate_name_label() {
   [[ "$1" =~ ^(root|intermediate|enrollment)-ca-[0-9]{2}$ ]] || die "invalid CA label '$1' (expected root-ca-NN, intermediate-ca-NN or enrollment-ca-NN)"
   [[ "${1: -2}" != "00" ]] || die "invalid CA label '$1': the number starts at 01"
@@ -196,6 +206,7 @@ cmd_issue_ca() {
   [[ $# -eq 5 || $# -eq 6 ]] || usage
   local issuer_label="$1" issuer_pem="$2" csr="$3" out="$4" days="$5" pathlen
   validate_label "${issuer_label}"
+  [[ "$(tier_of "${issuer_label}")" != enrollment ]] || die "'${issuer_label}' is an Enrollment CA key: it signs client certificates, not CA certificates (path length 0)"
   # Defaults leave room for the bridge of #172 (R -> S_old -> S_new(A) -> Cl -> client): the root allows
   # 3 CA certificates below it, an Intermediate CA issued by the root allows 2, a bridged one 1, an
   # Enrollment Signing CA 0. A strict validator rejects the bridged chain with smaller values.
@@ -235,6 +246,18 @@ cmd_crl() {
   openssl crl -in "${out}" -noout -verify -CAfile "${cert}" > /dev/null 2>&1 || { rm -f "${out}"; die "CRL does not verify against ${cert}"; }
 }
 
+cmd_crl_ca() {
+  [[ $# -eq 4 ]] || usage
+  local label="$1" cert="$2" cnf="$3" out="$4"
+  validate_label "${label}"
+  [[ -f "${cert}" ]] || die "certificate not found: ${cert}"
+  [[ -f "${cnf}" ]] || die "config not found: ${cnf}"
+  ensure_config
+  openssl ca -config "${cnf}" -engine pkcs11 -keyform engine -keyfile "pkcs11:token=${label}" -cert "${cert}" \
+    -gencrl -out "${out}" || { rm -f "${out}"; die "could not sign a CRL with '${label}' and ${cert}"; }
+  openssl crl -in "${out}" -noout -verify -CAfile "${cert}" > /dev/null 2>&1 || { rm -f "${out}"; die "CRL does not verify against ${cert}"; }
+}
+
 main() {
   [[ $# -ge 1 ]] || usage
   local command="$1"; shift
@@ -245,6 +268,7 @@ main() {
     issue-ca)       cmd_issue_ca "$@" ;;
     sign)           cmd_sign "$@" ;;
     crl)            cmd_crl "$@" ;;
+    crl-ca)         cmd_crl_ca "$@" ;;
     common-name)    [[ $# -eq 1 ]] || usage; common_name "$1" ;;
     *)              usage ;;
   esac

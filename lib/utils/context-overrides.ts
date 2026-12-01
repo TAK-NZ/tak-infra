@@ -98,6 +98,8 @@ function applyPkiOverrides(app: cdk.App, base: ContextEnvironmentConfig['pki'], 
   const environmentLabel = app.node.tryGetContext('pkiEnvironmentLabel');
   const rootCaNumbers = parseContextNumberList(app.node.tryGetContext('pkiRootCaNumbers'));
   const intermediateCaNumbers = parseContextNumberList(app.node.tryGetContext('pkiIntermediateCaNumbers'));
+  const enrollmentCaKms = parseContextBoolean(app.node.tryGetContext('pkiEnrollmentCaKms'));
+  const enrollmentCaNumbers = parseContextNumberList(app.node.tryGetContext('pkiEnrollmentCaNumbers'));
   const alertEmail = app.node.tryGetContext('pkiAlertEmail');
   const infoEmail = app.node.tryGetContext('pkiInfoEmail');
   const p12Profile = app.node.tryGetContext('pkiP12Profile');
@@ -119,7 +121,7 @@ function applyPkiOverrides(app: cdk.App, base: ContextEnvironmentConfig['pki'], 
     adminCertGraceDays: parseContextNumber(app.node.tryGetContext('pkiAdminCertGraceDays')),
   };
   const daysOverridden = Object.values(days).some(v => v !== undefined);
-  const overridden = [enabled, environmentLabel, rootCaNumbers, intermediateCaNumbers, alertEmail, infoEmail, p12Profile].some(v => v !== undefined) || daysOverridden || rotationOverridden;
+  const overridden = [enabled, environmentLabel, rootCaNumbers, intermediateCaNumbers, enrollmentCaKms, enrollmentCaNumbers, alertEmail, infoEmail, p12Profile].some(v => v !== undefined) || daysOverridden || rotationOverridden;
   if (!base?.kmsCa && !overridden) return base;
   const kmsCa = base?.kmsCa;
   const merged = {
@@ -127,6 +129,8 @@ function applyPkiOverrides(app: cdk.App, base: ContextEnvironmentConfig['pki'], 
     environmentLabel: environmentLabel ?? kmsCa?.environmentLabel ?? defaultEnvironmentLabel(stackName, enabled ?? kmsCa?.enabled ?? false),
     rootCaNumbers: rootCaNumbers ?? kmsCa?.rootCaNumbers,
     intermediateCaNumbers: intermediateCaNumbers ?? kmsCa?.intermediateCaNumbers,
+    enrollmentCaKms: enrollmentCaKms ?? kmsCa?.enrollmentCaKms,
+    enrollmentCaNumbers: enrollmentCaNumbers ?? kmsCa?.enrollmentCaNumbers,
     alertEmail: alertEmail ?? kmsCa?.alertEmail,
     infoEmail: infoEmail ?? kmsCa?.infoEmail,
     p12Profile: p12Profile ?? kmsCa?.p12Profile,

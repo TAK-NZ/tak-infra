@@ -81,8 +81,9 @@ pubkey_hash() { openssl x509 -in "$1" -noout -pubkey | sha256sum | cut -d' ' -f1
 # --- naming ------------------------------------------------------------------------------
 echo "naming"
 assert_eq "root CN" "$("${SCRIPT}" common-name root-ca-01)" "TAK.NZ Try Root CA 01"
-assert_eq "enrollment CA CN (a name only: its key is not in KMS)" "$("${SCRIPT}" common-name enrollment-ca-03)" "TAK.NZ Try Enrollment CA 03"
-assert_fails "an enrollment label is not a KMS key" "invalid key label" "${SCRIPT}" csr enrollment-ca-01 x.csr
+assert_eq "enrollment CA CN" "$("${SCRIPT}" common-name enrollment-ca-03)" "TAK.NZ Try Enrollment CA 03"
+assert_fails "an Enrollment CA label without a KMS key behind it cannot make a CSR" "could not create a CSR" "${SCRIPT}" csr enrollment-ca-01 x.csr
+assert_fails "an Enrollment CA key cannot issue CA certificates" "signs client certificates, not CA certificates" "${SCRIPT}" issue-ca enrollment-ca-01 /dev/null /dev/null /dev/null 10
 assert_eq "intermediate CN" "$("${SCRIPT}" common-name intermediate-ca-12)" "TAK.NZ Try Intermediate CA 12"
 assert_eq "environment label with a space" "$(PKI_ENV_LABEL='Dev Test' "${SCRIPT}" common-name root-ca-02)" "TAK.NZ Dev Test Root CA 02"
 assert_fails "rejects label root-ca-00" "invalid CA label" "${SCRIPT}" common-name root-ca-00

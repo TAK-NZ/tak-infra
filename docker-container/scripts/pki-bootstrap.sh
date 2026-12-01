@@ -4,8 +4,13 @@
 # Builds the target hierarchy on the first start of a stack and restores the part that must not live
 # on the EFS on every later start:
 #
-#   Root CA 01 (KMS) -> Intermediate CA 01 (KMS) -> Enrollment CA 01 (software key) -> admin cert
+#   Root CA 01 (KMS) -> Intermediate CA 01 (KMS) -> Enrollment CA 01 (software key, or KMS) -> admin cert
 #                                                 -> server cert
+#
+# With PKI_ENROLLMENT_KMS=1 and enrollment-ca-01 in PKI_KMS_CA_KEYS (pki.kmsCa.enrollmentCaKms) Enrollment CA 01 has its key
+# in KMS too: there is no keystore and no secret, the admin certificate and the CRL are signed through kms-ca.sh, and
+# TAK Server signs client certificates through the enrollment signer (enrollment-signer.sh). Without the key in the list
+# the Enrollment CA 01 is a software key, as before.
 #
 # R and S are signed with the KMS keys through kms-ca.sh (#136). The Enrollment CA key is kept in
 # Secrets Manager and only ever written to tmpfs; the file TAK Server reads on the EFS
@@ -21,7 +26,8 @@
 # Environment:
 #   PKI_KMS_CA_KEYS          <label>=<kms key id> pairs (set by the CDK stack); empty = not applicable
 #   PKI_ENV_LABEL            environment label in the CA names, e.g. "Try"
-#   PKI_ENROLLMENT_CA_SECRET Secrets Manager secret (name or ARN) for the Enrollment CA keystore
+#   PKI_ENROLLMENT_CA_SECRET Secrets Manager secret (name or ARN) for the Enrollment CA keystore (not written when the key is in KMS)
+#   PKI_ENROLLMENT_KMS       1: Enrollment CA 01 has its key in KMS when enrollment-ca-01 is in PKI_KMS_CA_KEYS
 #   PKI_SERVER_NAMES         comma separated DNS names of the server cert; the first one is the CN
 #                            (for example ops.try.tak.nz,tak.try.tak.nz); "takserver" is always added
 #   PKI_ROOT_DAYS (7300) PKI_INTERMEDIATE_DAYS (3650) PKI_ENROLLMENT_CA_DAYS (1095)
@@ -167,6 +173,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/pki-crl-lib.sh"
 # Restore: the Enrollment CA keystore from Secrets Manager into tmpfs
 # ---------------------------------------------------------------------------------------------
 restore_signing_keystore() {
+  if cl_current_in_kms; then
+    log "the current Enrollment CA ($(cl_kms_label "$(cl_current_number)")) has its key in KMS: no signing keystore to restore"
+    find "${TMPFS_DIR}/intermediate-ca-signing.p12" "${TMPFS_DIR}/intermediate-ca-signing.jks" -delete 2> /dev/null || true
+    return 0
+  fi
   log "restoring the Enrollment CA keystore from Secrets Manager into tmpfs"
   mkdir -p "${TMPFS_DIR}"
   chmod 700 "${TMPFS_DIR}"
@@ -199,9 +210,18 @@ bootstrap() {
   "${KMS_CA}" csr intermediate-ca-01 intermediate-ca.csr > /dev/null
   "${KMS_CA}" issue-ca root-ca-01 root-ca.pem intermediate-ca.csr intermediate-ca.pem "${INTERMEDIATE_DAYS}" > /dev/null
 
-  log "Enrollment CA 01 (software key, kept in Secrets Manager and tmpfs only)"
-  openssl genrsa -out enrollment-ca.key 2048 2> /dev/null
-  openssl req -new -key enrollment-ca.key -subj "/O=TAK.NZ/CN=${ENROLLMENT_CN}" -out enrollment-ca.csr
+  # Enrollment CA 01 with its key in KMS: only when asked for and the CDK made the key
+  local kms_cl=0
+  [[ "${PKI_ENROLLMENT_KMS:-0}" == "1" && ",${PKI_KMS_CA_KEYS}," == *",enrollment-ca-01="* ]] && kms_cl=1
+  if (( kms_cl )); then
+    log "Enrollment CA 01 (key in KMS)"
+    "${KMS_CA}" csr enrollment-ca-01 enrollment-ca.csr > /dev/null
+    : > enrollment-ca.nokey   # an empty key file tells the CRL code to sign through kms-ca.sh
+  else
+    log "Enrollment CA 01 (software key, kept in Secrets Manager and tmpfs only)"
+    openssl genrsa -out enrollment-ca.key 2048 2> /dev/null
+    openssl req -new -key enrollment-ca.key -subj "/O=TAK.NZ/CN=${ENROLLMENT_CN}" -out enrollment-ca.csr
+  fi
   "${KMS_CA}" issue-ca intermediate-ca-01 intermediate-ca.pem enrollment-ca.csr enrollment-ca.pem "${ENROLLMENT_DAYS}" > /dev/null
 
   log "server certificate ${SERVER_CN} (${SAN})"
@@ -212,9 +232,14 @@ bootstrap() {
   log "admin certificate, signed by Enrollment CA 01"
   openssl genrsa -out admin.key.plain 2048 2> /dev/null
   openssl req -new -key admin.key.plain -subj "/O=TAK.NZ/CN=admin" -out admin.csr
-  openssl x509 -req -sha256 -days "${ADMIN_DAYS}" -in admin.csr -CA enrollment-ca.pem -CAkey enrollment-ca.key \
-    -set_serial "$(positive_serial)" -extensions client -extfile ext.cfg -out admin.cert.pem > /dev/null 2>&1 \
-    || die "could not sign the admin certificate"
+  if (( kms_cl )); then
+    "${KMS_CA}" sign enrollment-ca-01 enrollment-ca.pem admin.csr admin.cert.pem "${ADMIN_DAYS}" client ext.cfg > /dev/null 2>&1 \
+      || die "could not sign the admin certificate with the Enrollment CA key in KMS"
+  else
+    openssl x509 -req -sha256 -days "${ADMIN_DAYS}" -in admin.csr -CA enrollment-ca.pem -CAkey enrollment-ca.key \
+      -set_serial "$(positive_serial)" -extensions client -extfile ext.cfg -out admin.cert.pem > /dev/null 2>&1 \
+      || die "could not sign the admin certificate"
+  fi
 
   log "checking the chains"
   openssl verify -CAfile root-ca.pem -untrusted <(cat intermediate-ca.pem) enrollment-ca.pem > /dev/null || die "Enrollment CA does not chain to the Root CA"
@@ -224,10 +249,12 @@ bootstrap() {
   log "keystores"
   cat intermediate-ca.pem root-ca.pem > s-r.pem
   cat enrollment-ca.pem intermediate-ca.pem root-ca.pem > cl-s-r.pem
-  # Enrollment CA: p12 (AES, read by keytool) -> JKS; the p12 is what goes to Secrets Manager
-  openssl pkcs12 -export -in enrollment-ca.pem -inkey enrollment-ca.key -certfile s-r.pem -name "${SIGNING_ALIAS}" \
-    -out intermediate-ca-signing.p12 -passout "pass:${KS_PASS}"
-  jks_from_p12 intermediate-ca-signing.p12 intermediate-ca-signing.jks "${SIGNING_ALIAS}"
+  # Enrollment CA: p12 (AES, read by keytool) -> JKS; the p12 is what goes to Secrets Manager. Not with the key in KMS.
+  if (( ! kms_cl )); then
+    openssl pkcs12 -export -in enrollment-ca.pem -inkey enrollment-ca.key -certfile s-r.pem -name "${SIGNING_ALIAS}" \
+      -out intermediate-ca-signing.p12 -passout "pass:${KS_PASS}"
+    jks_from_p12 intermediate-ca-signing.p12 intermediate-ca-signing.jks "${SIGNING_ALIAS}"
+  fi
   # Server: p12 in the configured profile, JKS for TAK Server
   openssl pkcs12 "${P12_OPTS[@]}" -export -in takserver.pem -inkey takserver.key -certfile s-r.pem -name takserver \
     -out takserver.p12 -passout "pass:${KS_PASS}"
@@ -243,10 +270,13 @@ bootstrap() {
   trust_default_manifest > trust-manifest.json
   trust_build trust-manifest.json "$(pwd)" "$(pwd)" || die "could not build the truststores"
   # An empty CRL for Enrollment CA 01 (#204): CoreConfig.xml lists it, and a revocation only has to add to it
-  crl_create "$(pwd)/crl" enrollment-ca-01 "$(pwd)/enrollment-ca.pem" "$(pwd)/enrollment-ca.key" || die "could not create the CRL of Enrollment CA 01"
-  log "storing the Enrollment CA keystore in Secrets Manager"
-  aws secretsmanager put-secret-value --secret-id "${PKI_ENROLLMENT_CA_SECRET}" --secret-binary fileb://intermediate-ca-signing.p12 > /dev/null \
-    || die "cannot write secret ${PKI_ENROLLMENT_CA_SECRET}; nothing was installed"
+  crl_create "$(pwd)/crl" enrollment-ca-01 "$(pwd)/enrollment-ca.pem" "$(pwd)/$( (( kms_cl )) && echo enrollment-ca.nokey || echo enrollment-ca.key)" \
+    || die "could not create the CRL of Enrollment CA 01"
+  if (( ! kms_cl )); then
+    log "storing the Enrollment CA keystore in Secrets Manager"
+    aws secretsmanager put-secret-value --secret-id "${PKI_ENROLLMENT_CA_SECRET}" --secret-binary fileb://intermediate-ca-signing.p12 > /dev/null \
+      || die "cannot write secret ${PKI_ENROLLMENT_CA_SECRET}; nothing was installed"
+  fi
 
   log "installing the files"
   umask 022
@@ -270,12 +300,14 @@ bootstrap() {
     chmod 644 "${FILES_DIR}/${pub}"
   done
   chmod 600 "${FILES_DIR}/takserver.key" "${FILES_DIR}/admin.key" "${FILES_DIR}/admin.p12" "${FILES_DIR}/takserver.p12"
-  # Signing keystore: tmpfs only, the EFS name is a symlink
+  # Signing keystore: tmpfs only, the EFS name is a symlink. None when the key is in KMS.
   umask 077
-  cp intermediate-ca-signing.p12 "${TMPFS_DIR}/intermediate-ca-signing.p12"
-  cp intermediate-ca-signing.jks "${TMPFS_DIR}/intermediate-ca-signing.jks"
-  chmod 644 "${TMPFS_DIR}/intermediate-ca-signing.jks"
-  link_signing_keystore
+  if (( ! kms_cl )); then
+    cp intermediate-ca-signing.p12 "${TMPFS_DIR}/intermediate-ca-signing.p12"
+    cp intermediate-ca-signing.jks "${TMPFS_DIR}/intermediate-ca-signing.jks"
+    chmod 644 "${TMPFS_DIR}/intermediate-ca-signing.jks"
+    link_signing_keystore
+  fi
 
   log "writing ${STATE_FILE}"
   nb() { openssl x509 -in "$1" -noout -enddate | cut -d= -f2; }
@@ -285,10 +317,12 @@ bootstrap() {
     --arg rootEnd "$(nb root-ca.pem)" --arg interEnd "$(nb intermediate-ca.pem)" --arg enrEnd "$(nb enrollment-ca.pem)" \
     --arg serverEnd "$(nb takserver.pem)" --arg adminEnd "$(nb admin.cert.pem)" --arg profile "${P12_PROFILE:-compat3des}" \
     --argjson trust "$(jq -c '{entries: .entries}' trust-manifest.json)" \
+    --argjson kms "$( (( kms_cl )) && echo '[1]' || echo null)" \
     '{version: 1, created: $created, environmentLabel: $envLabel, p12Profile: $profile,
       names: {root: $root, intermediate: $inter, enrollment: $enr, serverCn: $server, serverSan: $san},
       numbers: {root: 1, intermediate: 1, enrollment: 1}, trust: $trust,
-      notAfter: {root: $rootEnd, intermediate: $interEnd, enrollment: $enrEnd, server: $serverEnd, admin: $adminEnd}}' \
+      notAfter: {root: $rootEnd, intermediate: $interEnd, enrollment: $enrEnd, server: $serverEnd, admin: $adminEnd}}
+     | if $kms != null then .kmsEnrollment = $kms else . end' \
     > "${STATE_FILE}.new"
   mv "${STATE_FILE}.new" "${STATE_FILE}"
   chmod 644 "${STATE_FILE}"

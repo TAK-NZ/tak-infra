@@ -1,5 +1,5 @@
 /**
- * CA KMS Keys Construct - Root CA and Intermediate CA signing keys in AWS KMS (issue #136)
+ * CA KMS Keys Construct - Root CA, Intermediate CA and (optionally) Enrollment CA signing keys in AWS KMS (issue #136)
  *
  * Creates one asymmetric RSA-4096 KMS key per Root CA and Intermediate CA generation, so the
  * private keys never exist as files on EFS, in container memory or in Secrets Manager. TAK
@@ -39,6 +39,9 @@ import {
 } from 'aws-cdk-lib';
 import { CaTier, caCommonName, caKeyLabel, caSlug, validateCaNumber, validateEnvironmentLabel } from '../utils/pki-names';
 
+/** Construct id prefix of a tier's keys (the CloudFormation logical ids of the root and intermediate keys must not change). */
+const TIER_ID: Record<CaTier, string> = { root: 'RootCa', intermediate: 'IntermediateCa', enrollment: 'EnrollmentCa' };
+
 export interface CaKmsKeysProps {
   /** Environment label used in CA names and aliases, e.g. `Try` -> `TAK.NZ Try Root CA 01`. */
   environmentLabel: string;
@@ -52,6 +55,13 @@ export interface CaKmsKeysProps {
   rootCaNumbers?: number[];
   /** Intermediate CA generations to create keys for. Default `[1, 2]` (see `rootCaNumbers`). */
   intermediateCaNumbers?: number[];
+  /**
+   * Enrollment CA generations that get a KMS key. Default none: the Enrollment CA key is a software key in a
+   * secret. With keys here, the first boot makes Enrollment CA 01 with its key in KMS (when generation 1 is listed),
+   * and the Enrollment CA rotation makes the next ones the same way (`PKI_ENROLLMENT_KMS`; the enrollment signer
+   * signs client certificates with `kms:Sign`).
+   */
+  enrollmentCaNumbers?: number[];
   /**
    * Topic that receives the alert on every Root CA signature. Default: the construct creates its own
    * topic. The TAK Server stack passes the alert topic of `CertificateAlarms` so that every alert
@@ -92,9 +102,12 @@ export class CaKmsKeys extends Construct {
     const rootNumbers = this.uniqueNumbers(props.rootCaNumbers ?? [1, 2], 'rootCaNumbers');
     const intermediateNumbers = this.uniqueNumbers(props.intermediateCaNumbers ?? [1, 2], 'intermediateCaNumbers');
 
+    const enrollmentNumbers = props.enrollmentCaNumbers ? this.uniqueNumbers(props.enrollmentCaNumbers, 'enrollmentCaNumbers') : [];
+
     this.keys = [
       ...rootNumbers.map(n => this.createKey(props, 'root', n)),
       ...intermediateNumbers.map(n => this.createKey(props, 'intermediate', n)),
+      ...enrollmentNumbers.map(n => this.createKey(props, 'enrollment', n)),
     ];
 
     this.enrollmentCaSecret = new secretsmanager.Secret(this, 'EnrollmentCaSecret', {
@@ -173,7 +186,7 @@ export class CaKmsKeys extends Construct {
 
     // Outputs for operators and scripts
     for (const k of this.keys) {
-      const suffix = `${k.tier === 'root' ? 'RootCa' : 'IntermediateCa'}${String(k.number).padStart(2, '0')}`;
+      const suffix = `${TIER_ID[k.tier]}${String(k.number).padStart(2, '0')}`;
       new CfnOutput(this, `${suffix}KeyId`, {
         value: k.key.keyId,
         description: `KMS key id of ${k.commonName}`,
@@ -240,7 +253,7 @@ export class CaKmsKeys extends Construct {
       ],
     });
 
-    const key = new kms.Key(this, `${tier === 'root' ? 'RootCa' : 'IntermediateCa'}${String(n).padStart(2, '0')}`, {
+    const key = new kms.Key(this, `${TIER_ID[tier]}${String(n).padStart(2, '0')}`, {
       alias: slug,
       description: `${commonName} signing key (${stack.stackName})`,
       keySpec: kms.KeySpec.RSA_4096,

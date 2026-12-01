@@ -209,6 +209,16 @@ trust_apply() {
 # ---------------------------------------------------------------------------------------------
 signing_current_secret() { local s; s="$(jq -r '.enrollmentSecret // empty' "${STATE_FILE}" 2> /dev/null)"; echo "${s:-${PKI_ENROLLMENT_CA_SECRET:-}}"; }
 signing_secret_name() { printf '%s/TAK-Server/Enrollment-CA-%02d' "${StackName:?StackName is not set}" "$1"; }
+# An Enrollment CA whose key is in KMS (pki.kmsCa.enrollmentCaKms; generation 02 and later, made by the Enrollment CA
+# rotation). TAK Server does not sign with it: TAK Server's Microsoft CA mode sends each CSR to the enrollment signer
+# (docker/enrollment-signer), which signs with kms:Sign. There is no keystore and no secret for such a generation.
+# pki-state.json `.kmsEnrollment` lists the generations.
+cl_in_kms() { # number
+  jq -e --argjson n "$1" '(.kmsEnrollment // []) | index($n) != null' "${STATE_FILE}" > /dev/null 2>&1
+}
+cl_kms_label() { printf 'enrollment-ca-%02d' "$1"; }
+cl_current_number() { jq -r '.numbers.enrollment' "${STATE_FILE}"; }
+cl_current_in_kms() { cl_in_kms "$(cl_current_number)"; }
 # The chain above the Enrollment CA (Cl): the certificates up to and including R, in order, in
 # ${FILES_DIR}/enrollment-chain.pem. Normally [S, R]; during the bridge of an Intermediate CA rotation (#172) [A, S_old, R].
 # The signing keystore, the admin certificate and a new Enrollment CA are built from it. A PKI that was built before
@@ -322,6 +332,15 @@ signing_activate() { # number p12
   link_signing_keystore
   trust_state_set --arg s "${name}" --argjson n "${n}" '.enrollmentSecret = $s | .numbers.enrollment = $n' || return 1
   log "Enrollment CA ${n}: the secret ${name} is the current signing keystore (TAK Server loads it at its next start)"
+}
+# Makes generation N, whose key is in KMS, the current one: no keystore. The keystore of the generation before stays in
+# its secret (the CRL of that generation is signed with it until it is retired).
+signing_activate_kms() { # number
+  local n="$1"
+  cl_in_kms "${n}" || { log "ERROR: Enrollment CA ${n} is not a KMS generation (pki-state.json .kmsEnrollment)"; return 1; }
+  find "${TMPFS_DIR}/intermediate-ca-signing.p12" "${TMPFS_DIR}/intermediate-ca-signing.jks" -delete 2> /dev/null || true
+  trust_state_set --argjson n "${n}" 'del(.enrollmentSecret) | .numbers.enrollment = $n' || return 1
+  log "Enrollment CA ${n}: its key is in KMS and signs through the enrollment signer from the next start of TAK Server"
 }
 signing_install() { # number p12
   signing_store "$1" "$2" && signing_activate "$1" "$2"

@@ -95,6 +95,21 @@ export interface ContextEnvironmentConfig {
       rootCaNumbers?: number[];
       /** Intermediate CA key generations to create. Default `[1, 2]` (see `rootCaNumbers`). */
       intermediateCaNumbers?: number[];
+      /**
+       * Keep the Enrollment CA key in KMS like the Root CA and Intermediate CA keys (default: on whenever `enabled` is
+       * on; set `false` to keep a software key in Secrets Manager). The first boot of a new PKI makes Enrollment CA 01
+       * with its key in KMS, the Enrollment CA rotation makes the next ones the same way, and TAK Server asks the
+       * enrollment signer (a service in the TAK Server container) to sign client certificates instead of signing in
+       * its own process. Needs the generations in `enrollmentCaNumbers`. A stack whose Enrollment CA 01 is a software
+       * key keeps it until the Enrollment CA rotation replaces it (or the PKI is built again).
+       */
+      enrollmentCaKms?: boolean;
+      /**
+       * Enrollment CA generations that get a KMS key (unless `enrollmentCaKms` is false). Default `[1, 2, 3]`: the first boot
+       * of a new PKI makes Enrollment CA 01 with its key in KMS, 02 is the next one and 03 a spare. A stack that has
+       * its Enrollment CA 01 already keeps it (a software key) until the Enrollment CA rotation replaces it.
+       */
+      enrollmentCaNumbers?: number[];
       /** Email address that receives the alert and critical certificate messages (including every Root CA signature). */
       alertEmail?: string;
       /** Email address that receives the informational certificate messages (a rotation step happened). */

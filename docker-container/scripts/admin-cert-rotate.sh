@@ -28,6 +28,8 @@
 #  6. pki-state.json is updated and AdminCertRotated is emitted. No restart is needed: the health check reads
 #     the files on every call, and TAK Server looks the user up when a request arrives.
 # Every failure emits AdminCertRotationFailed (alarm and SNS alert from #129); a rotation emits AdminCertRotated.
+# Revoking the superseded certificate after the grace period (below) emits no metric: it is routine, and CertificateRevoked
+# is the alert for a revocation that somebody did on purpose (revoke-cert.sh, #204).
 #
 # pki-state.json keeps a list `adminPrevious` (serial, SHA-256 fingerprint, notAfter, issuer, replacedAt) of the
 # certificates that were replaced, so that they can be revoked later (a CRL for the Enrollment CA, #204).
@@ -110,11 +112,15 @@ check_set() { # dir
 }
 
 build_new() {
-  local signer="${TMPFS_DIR}/intermediate-ca-signing.p12"
+  local signer="${TMPFS_DIR}/intermediate-ca-signing.p12" in_kms=0
   umask 077
-  [[ -s "${signer}" ]] || { log "the Enrollment CA keystore ${signer} is not there (it is restored from Secrets Manager at start)"; return 1; }
-  openssl pkcs12 -in "${signer}" -passin "pass:${KS_PASS}" -nodes -nocerts -out enrollment-ca.key 2> /dev/null || { log "cannot read the Enrollment CA key"; return 1; }
-  [[ "$(pub_of_key enrollment-ca.key)" == "$(pub_of_cert "${FILES_DIR}/enrollment-ca.pem")" ]] || { log "the Enrollment CA key does not match ${FILES_DIR}/enrollment-ca.pem"; return 1; }
+  if cl_current_in_kms; then
+    in_kms=1   # the key is in KMS: kms-ca.sh signs, there is no key file
+  else
+    [[ -s "${signer}" ]] || { log "the Enrollment CA keystore ${signer} is not there (it is restored from Secrets Manager at start)"; return 1; }
+    openssl pkcs12 -in "${signer}" -passin "pass:${KS_PASS}" -nodes -nocerts -out enrollment-ca.key 2> /dev/null || { log "cannot read the Enrollment CA key"; return 1; }
+    [[ "$(pub_of_key enrollment-ca.key)" == "$(pub_of_cert "${FILES_DIR}/enrollment-ca.pem")" ]] || { log "the Enrollment CA key does not match ${FILES_DIR}/enrollment-ca.pem"; return 1; }
+  fi
   write_ext_file ext.cfg
   log "new admin certificate, signed by the Enrollment CA"
   openssl genrsa -out admin.key.plain 2048 2> /dev/null || { log "could not generate the key"; return 1; }
@@ -127,8 +133,13 @@ build_new() {
     log "the Enrollment CA has ${cl_left} days left: the new certificate gets ${days} days, not ${ADMIN_DAYS}"
   fi
   (( days > RENEW_DAYS )) || { log "check: the Enrollment CA has only ${cl_left} days left, not enough for a certificate that outlasts the renewal threshold of ${RENEW_DAYS} days: rotate the Enrollment CA first (#135)"; return 1; }
-  openssl x509 -req -sha256 -days "${days}" -in admin.csr -CA "${FILES_DIR}/enrollment-ca.pem" -CAkey enrollment-ca.key \
-    -set_serial "$(positive_serial)" -extensions client -extfile ext.cfg -out admin.cert.pem > /dev/null 2>&1 || { log "could not sign the new certificate"; return 1; }
+  if (( in_kms )); then
+    "${KMS_CA}" sign "$(cl_kms_label "$(cl_current_number)")" "${FILES_DIR}/enrollment-ca.pem" admin.csr admin.cert.pem "${days}" client ext.cfg > /dev/null 2>&1 \
+      || { log "could not sign the new certificate with the Enrollment CA key in KMS"; return 1; }
+  else
+    openssl x509 -req -sha256 -days "${days}" -in admin.csr -CA "${FILES_DIR}/enrollment-ca.pem" -CAkey enrollment-ca.key \
+      -set_serial "$(positive_serial)" -extensions client -extfile ext.cfg -out admin.cert.pem > /dev/null 2>&1 || { log "could not sign the new certificate"; return 1; }
+  fi
   # the chain above Cl: [S, R] normally, [A, S_old, R] during the bridge of an Intermediate CA rotation (#172)
   cat "${FILES_DIR}/enrollment-ca.pem" "$(enrollment_chain_file)" > cl-s-r.pem
   { cat admin.cert.pem "${FILES_DIR}/enrollment-ca.pem"; chain_without_last "$(enrollment_chain_file)"; } > admin.pem
@@ -259,7 +270,7 @@ maintenance() {
       state_set 'del(.adminPreviousRemoveAfter)' || log "WARNING: could not update ${STATE_FILE}"
       log "the previous admin certificates are revoked and their copies (grace period over) are deleted"
       if (( REVOKED_RESTART )); then
-        "${METRICS}" emit CertificateRevoked 1 || true
+        # No CertificateRevoked here: that alert is for a revocation somebody did (revoke-cert.sh); this one is routine.
         trigger_deployment || { log "ERROR: the rolling deployment could not be started: the revocation is in force after the next start of TAK Server"; emit_failed; }
       fi
     else

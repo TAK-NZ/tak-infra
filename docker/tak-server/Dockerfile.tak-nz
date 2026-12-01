@@ -1,3 +1,10 @@
+# The enrollment signer (docker/enrollment-signer): signs client certificates with an Enrollment CA key in AWS KMS when
+# TAK Server runs in its Microsoft CA mode. Static Go binary, built from the source in this repository.
+FROM golang:1.26.4-bookworm AS enrollment-signer
+WORKDIR /src
+COPY ./docker/enrollment-signer/ ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /enrollment-signer ./cmd/enrollment-signer
+
 FROM eclipse-temurin:17-jammy
 LABEL org.opencontainers.image.source=https://github.com/tak-nz/takserver
 LABEL org.opencontainers.image.description="TAK server for deployment with AWS ECS"
@@ -46,6 +53,7 @@ RUN unzip "./${TAK_VERSION}.zip" \
     && rmdir "${EXTRACTED_DIR}"
 
 COPY ./docker-container/ $HOME/
+COPY --from=enrollment-signer /enrollment-signer /opt/tak/bin/enrollment-signer
 
 # Patch JVM flags into configureInDocker.sh (merged into same RUN as chmod so that
 # Docker layer caching cannot skip the patch when docker-container/ is unchanged):
@@ -59,6 +67,8 @@ COPY ./docker/tak-server/patch-jvm-flags.py /tmp/
 RUN chmod +x /opt/tak/scripts/start-tak.sh \
     && chmod +x /opt/tak/scripts/download-plugin-config.sh \
     && chmod +x /opt/tak/scripts/kms-ca.sh \
+    && chmod +x /opt/tak/scripts/enrollment-signer.sh \
+    && chmod 755 /opt/tak/bin/enrollment-signer \
     && chmod +x /opt/tak/scripts/pki-bootstrap.sh \
     && chmod +x /opt/tak/scripts/cert-metrics.sh \
     && chmod +x /opt/tak/scripts/cluster-lock.sh \

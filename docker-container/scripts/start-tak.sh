@@ -274,6 +274,12 @@ else
     echo "TAK Server - No existing configuration found, creating new one"
 fi
 
+# The enrollment signer: when the current Enrollment CA has its key in KMS, TAK Server's Microsoft CA mode sends each
+# CSR to it (enrollment-signer.sh; createCoreConfig.sh writes the settings). It does nothing otherwise.
+if ! /opt/tak/scripts/enrollment-signer.sh start; then
+    echo "Error: the enrollment signer did not start"
+    exit 1
+fi
 # Generate CoreConfig.xml in the persistent directory with merging
 if ! /opt/tak/scripts/createCoreConfig.sh /opt/tak/persistent-config/CoreConfig.xml; then
     echo "Error: Failed to generate CoreConfig.xml"
