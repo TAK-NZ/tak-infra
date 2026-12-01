@@ -105,6 +105,16 @@ export interface ContextEnvironmentConfig {
        */
       enrollmentCaKms?: boolean;
       /**
+       * OCSP for the client certificates of an Enrollment CA with its key in KMS (default: off, needs `enrollmentCaKms`).
+       * The enrollment signer puts the address of its OCSP responder (127.0.0.1:2560 in the TAK Server container) into
+       * every client certificate it issues and answers requests from the revocation index of `revoke-cert.sh`, signing
+       * with the KMS key. TAK Server asks it for each new connection (`enableOCSP`, also for the API port), so a
+       * revoked certificate is refused within a second and without a restart. Only certificates issued after it is
+       * switched on carry the address; the others, and every certificate while the responder is down, are checked
+       * against the CRL, which `revoke-cert.sh` keeps writing (docs/KMS_CA_KEYS.md, "OCSP").
+       */
+      enrollmentOcsp?: boolean;
+      /**
        * Enrollment CA generations that get a KMS key (unless `enrollmentCaKms` is false). Default `[1, 2, 3]`: the first boot
        * of a new PKI makes Enrollment CA 01 with its key in KMS, 02 is the next one and 03 a spare. A stack that has
        * its Enrollment CA 01 already keeps it (a software key) until the Enrollment CA rotation replaces it.

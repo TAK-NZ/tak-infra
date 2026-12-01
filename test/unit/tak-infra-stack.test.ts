@@ -154,6 +154,15 @@ describe('TakInfraStack', () => {
       expect(slots).toContain('intermediate-ca-02=');
     });
 
+    test('OCSP for the Enrollment CA is off unless enrollmentOcsp is set, and needs the key in KMS', () => {
+      const envOf = (template: Template) => {
+        const defs = Object.values(template.findResources('AWS::ECS::TaskDefinition')) as any[];
+        return Object.fromEntries((defs[0].Properties.ContainerDefinitions[0].Environment as any[]).map(e => [e.Name, e.Value]));
+      };
+      expect(envOf(build({ kmsCa: { enabled: true, environmentLabel: 'Try' } })).PKI_ENROLLMENT_OCSP).toBeUndefined();
+      expect(envOf(build({ kmsCa: { enabled: true, environmentLabel: 'Try', enrollmentOcsp: true } })).PKI_ENROLLMENT_OCSP).toBe('1');
+      expect(envOf(build({ kmsCa: { enabled: true, environmentLabel: 'Try', enrollmentOcsp: true, enrollmentCaKms: false } })).PKI_ENROLLMENT_OCSP).toBeUndefined();
+    });
     test('the Enrollment CA key in KMS follows the PKI: on by default, off with enrollmentCaKms false', () => {
       const envOf = (template: Template) => {
         const defs = Object.values(template.findResources('AWS::ECS::TaskDefinition')) as any[];
@@ -173,7 +182,7 @@ describe('TakInfraStack', () => {
     });
     test('creates the certificate alarms and sends the Root CA signing alert to their alert topic', () => {
       const template = build({ kmsCa: { enabled: true, environmentLabel: 'Try' } });
-      template.resourceCountIs('AWS::CloudWatch::Alarm', 19);
+      template.resourceCountIs('AWS::CloudWatch::Alarm', 20);
       template.resourceCountIs('AWS::SNS::Topic', 3);
       template.hasResourceProperties('AWS::CloudWatch::Alarm', { Namespace: 'TAK/Certificates', MetricName: 'RootCAExpiryWarning',
         Dimensions: [{ Name: 'Stack', Value: 'TAK-Try-TakInfra' }] });

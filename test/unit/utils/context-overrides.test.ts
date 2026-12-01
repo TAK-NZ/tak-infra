@@ -119,6 +119,12 @@ describe('Context Overrides', () => {
       expect(applyContextOverrides(appWith({ pkiEnrollmentCaKms: 'false' }), withKmsCa(base)).pki?.kmsCa?.enrollmentCaKms).toBe(false);
       expect(applyContextOverrides(appWith({ pkiEnrollmentCaKms: 'true' }), withKmsCa({ ...base, enrollmentCaKms: false })).pki?.kmsCa?.enrollmentCaKms).toBe(true);
     });
+    test('OCSP for the Enrollment CA is off unless the config or the command line turns it on', () => {
+      const base = { enabled: true, environmentLabel: 'Try' };
+      expect(applyContextOverrides(appWith({}), withKmsCa(base)).pki?.kmsCa?.enrollmentOcsp).toBeUndefined();
+      expect(applyContextOverrides(appWith({ pkiEnrollmentOcsp: 'true' }), withKmsCa(base)).pki?.kmsCa?.enrollmentOcsp).toBe(true);
+      expect(applyContextOverrides(appWith({ pkiEnrollmentOcsp: 'false' }), withKmsCa({ ...base, enrollmentOcsp: true })).pki?.kmsCa?.enrollmentOcsp).toBe(false);
+    });
     test('the command line can switch it off', () => {
       const base = { enabled: true, environmentLabel: 'Try' };
       expect(applyContextOverrides(appWith({ pkiKmsCaEnabled: 'false' }), withKmsCa(base)).pki?.kmsCa?.enabled).toBe(false);
