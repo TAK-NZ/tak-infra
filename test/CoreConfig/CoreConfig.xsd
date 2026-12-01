@@ -219,21 +219,6 @@
           </xs:documentation>
         </xs:annotation>
       </xs:attribute>
-      <xs:attribute name="disableBroadcastDataPackages" type="xs:boolean" default="false">
-        <xs:annotation>
-          <xs:documentation>
-            Adds a filter in messaging submission pipeline to prevent broadcasting of file download requests.
-            The filter will drop any file download requests from being broadcast to all connected users.
-          </xs:documentation>
-        </xs:annotation>
-      </xs:attribute>
-      <xs:attribute name="setServerTime" type="xs:boolean" default="true">
-        <xs:annotation>
-          <xs:documentation>
-            Controls whether TAK server will set the time on incoming messages to the local system clock
-          </xs:documentation>
-        </xs:annotation>
-      </xs:attribute>
       <xs:attribute name="geoidResource" type="xs:string" default="WW15MGH.DAC"/>
     </xs:complexType>
   </xs:element>
@@ -344,17 +329,6 @@
             <xs:attribute name="nameAttr" type="xs:string" default="cn"/>
             <xs:attribute name="nameAttrAD" type="xs:string" default="sAMAccountName"/>
             <xs:attribute name="adminGroup" type="xs:string"/>
-            <xs:attribute name="bulkImportEnabled" type="xs:boolean" default="false"/>
-            <xs:attribute name="userObjectClasses" type="xs:string" default="inetOrgPerson,organizationalPerson,person,top">
-              <xs:annotation>
-                <xs:documentation>Comma-separated objectClass chain used when creating a user via the LDAP user management API.</xs:documentation>
-              </xs:annotation>
-            </xs:attribute>
-            <xs:attribute name="groupObjectClasses" type="xs:string" default="groupOfNames">
-              <xs:annotation>
-                <xs:documentation>Comma-separated objectClass chain used when creating a group via the LDAP user management API.</xs:documentation>
-              </xs:annotation>
-            </xs:attribute>
           </xs:complexType>
         </xs:element>
         <xs:element name="File" minOccurs="0" maxOccurs="1">
@@ -779,11 +753,6 @@
             <xs:attribute name="tokenEndpoint" type="xs:string" use="required"/>
             <xs:attribute name="accessTokenName" type="xs:string" default="access_token"/>
             <xs:attribute name="refreshTokenName" type="xs:string" default="refresh_token"/>
-            <xs:attribute name="truststore" type="xs:string" use="optional"/>
-            <xs:attribute name="truststoreFile" type="xs:string" use="optional"/>
-            <xs:attribute name="truststorePass" type="xs:string" use="optional"/>
-            <xs:attribute name="context" type="xs:string" default="TLSv1.2"/>
-            <xs:attribute name="hostnameVerification" type="xs:boolean" default="false"/>
             <xs:attribute name="trustAllCerts" type="xs:boolean" default="false"/>
             <xs:attribute name="openIdConfiguration" type="xs:string" default="false"/>
           </xs:complexType>
@@ -800,11 +769,6 @@
               <xs:attribute name="configurationUri" type="xs:string" use="required"/>
               <xs:attribute name="accessTokenName" type="xs:string" default="access_token"/>
               <xs:attribute name="refreshTokenName" type="xs:string" default="refresh_token"/>
-              <xs:attribute name="truststore" type="xs:string" use="optional"/>
-              <xs:attribute name="truststoreFile" type="xs:string" use="optional"/>
-              <xs:attribute name="truststorePass" type="xs:string" use="optional"/>
-              <xs:attribute name="context" type="xs:string" default="TLSv1.2"/>
-              <xs:attribute name="hostnameVerification" type="xs:boolean" default="false"/>
               <xs:attribute name="trustAllCerts" type="xs:boolean" default="false"/>
           </xs:complexType>
         </xs:element>
@@ -826,9 +790,8 @@
       <xs:attribute name="allowAccessTokenRetrieval" type="xs:boolean" default="false"/>
       <xs:attribute name="adminTokenClaimName" type="xs:string"/>
       <xs:attribute name="adminTokenClaimValue" type="xs:string"/>
-      <xs:attribute name="adminGroup" type="xs:string"/>
       <xs:attribute name="callsignClaimAttribute" type="xs:string" default=""/>
-
+      
     </xs:complexType>
   </xs:element>
 
@@ -1441,19 +1404,19 @@
       <xs:attribute name="interceptorParallelismLevel" type="xs:int" default="-1">
       	<xs:annotation>
     		<xs:documentation>
-    			Default level of parallelism for Interceptor pluggins. Default (-1) will autodetect based on the number of available cores (processors).
+    			Default level of parallelism for Interceptor pluggins. Default (-1) will autodetect based on the number of available cores (processors). 
     		</xs:documentation>
   		</xs:annotation>
       </xs:attribute>
       <xs:attribute name="interceptorThreadPoolMaxSize" type="xs:int" default="-1">
       	<xs:annotation>
     		<xs:documentation>
-    			Default max size of thread pool used by Interceptor plugins. Default (-1) will autodetect based on the number of available cores (processors).
+    			Default max size of thread pool used by Interceptor plugins. Default (-1) will autodetect based on the number of available cores (processors). 
     		</xs:documentation>
   		</xs:annotation>
       </xs:attribute>
-
-
+      
+      
     </xs:complexType>
   </xs:element>
 
