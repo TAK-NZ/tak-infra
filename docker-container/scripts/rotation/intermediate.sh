@@ -53,10 +53,6 @@ intermediate_summary() {
 # What a rotation needs to start, whatever the trigger (`pki-rotate.sh start` checks only this)
 intermediate_preflight() {
   local left n next
-  if cl_current_in_kms; then
-    log "intermediate: the current Enrollment CA has its key in KMS: this rotation does not support that yet (it rebuilds the signing keystore)"
-    return 1
-  fi
   left=$(( ($(cert_enddate "${FILES_DIR}/intermediate-ca.pem") - $(now)) / DAY ))
   trust_ensure_manifest || return 1
   n="$(crl_aliases | grep -c .)" || true
@@ -244,9 +240,14 @@ intermediate_cut_in() { # workdir
   # 4. the chain above Cl_new is [B, R]: new keystore (same key and certificate) in the secret and in tmpfs
   cat "${FILES_DIR}/${b_file}" "${FILES_DIR}/root-ca.pem" > "${w}/chain-cut.pem" || return 1
   if [[ "$(jq -r '.numbers.enrollment' "${STATE_FILE}")" != "${cl}" ]]; then log "ERROR: Enrollment CA ${cl} is not the current one"; return 1; fi
-  openssl pkcs12 -in "${TMPFS_DIR}/intermediate-ca-signing.p12" -passin "pass:${KS_PASS}" -nodes -nocerts -out "${w}/cl.key" 2> /dev/null || { log "ERROR: cannot read the signing key"; return 1; }
-  signing_keystore_build "${FILES_DIR}/enrollment-ca.pem" "${w}/cl.key" "${w}/chain-cut.pem" "${w}/cl-cut.p12" || { log "ERROR: could not build the keystore"; return 1; }
-  signing_rechain "${cl}" "${w}/cl-cut.p12" || return 1
+  if cl_in_kms "${cl}"; then
+    # the key is in KMS: there is no keystore to rebuild, the enrollment signer reads the chain file at its next start
+    log "intermediate: Enrollment CA ${cl} has its key in KMS: only the chain file changes"
+  else
+    openssl pkcs12 -in "${TMPFS_DIR}/intermediate-ca-signing.p12" -passin "pass:${KS_PASS}" -nodes -nocerts -out "${w}/cl.key" 2> /dev/null || { log "ERROR: cannot read the signing key"; return 1; }
+    signing_keystore_build "${FILES_DIR}/enrollment-ca.pem" "${w}/cl.key" "${w}/chain-cut.pem" "${w}/cl-cut.p12" || { log "ERROR: could not build the keystore"; return 1; }
+    signing_rechain "${cl}" "${w}/cl-cut.p12" || return 1
+  fi
   intermediate_install "${w}/chain-cut.pem" enrollment-chain.pem || return 1
   # 5. the server certificate from S_new (no restart of its own: the orchestrator starts one) and the admin certificate
   if [[ "$(intermediate_data cutLeaf)" != "true" ]]; then

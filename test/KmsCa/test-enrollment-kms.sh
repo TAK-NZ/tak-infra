@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests for an Enrollment CA whose key is in KMS (PKI_ENROLLMENT_KMS=1, set by pki.kmsCa.enrollmentCaKms, which is on with the PKI): rotation/enrollment.sh `create` and
-# `switch` with PKI_ENROLLMENT_KMS=1, the CRL, the admin certificate and the revocation through kms-ca.sh, the guards in
-# the other rotations, and enrollment-signer.sh.
+# `switch` with PKI_ENROLLMENT_KMS=1, the CRL, the admin certificate and the revocation through kms-ca.sh, and
+# enrollment-signer.sh. The Intermediate CA and Root CA rotations are in test-rotation-kms-cl.sh.
 #
 # Same set-up as test-rotation-enrollment.sh: SoftHSM2 tokens stand in for the KMS keys (enrollment-ca-02 is one more),
 # a stub `aws` for Secrets Manager and the rest, stubs for java and curl (TAK Server). The scenario runs inside
@@ -118,12 +118,7 @@ assert_eq "pki-bootstrap.sh on a later start: exit 0" "$("${BOOTSTRAP}" > "${WOR
 assert_contains "it says the key is in KMS" "$(cat "${WORK}/bootstrap.log")" "has its key in KMS"
 assert_no_file "no signing keystore was restored" "${TMPFS}/intermediate-ca-signing.p12"
 
-echo "other rotations refuse while the Enrollment CA key is in KMS"
-jq 'del(.active)' "${FILES}/rotation-state.json" > "${FILES}/rotation-state.json.new" && mv "${FILES}/rotation-state.json.new" "${FILES}/rotation-state.json"
-assert_eq "intermediate: not startable" "$(env PKI_ROTATION_NOW="$(at 20)" "${ROT}" start intermediate > "${WORK}/run.log" 2>&1; echo $?)" "1"
-assert_contains "intermediate: the reason" "$(cat "${WORK}/run.log")" "has its key in KMS"
-assert_eq "root: not startable" "$(env PKI_ROTATION_NOW="$(at 20)" "${ROT}" start root > "${WORK}/run.log" 2>&1; echo $?)" "1"
-assert_contains "root: the reason" "$(cat "${WORK}/run.log")" "has its key in KMS"
+# The Intermediate CA and Root CA rotations on a stack with an Enrollment CA key in KMS: test-rotation-kms-cl.sh
 
 echo "a KMS key that is not configured"
 new_stack nokey

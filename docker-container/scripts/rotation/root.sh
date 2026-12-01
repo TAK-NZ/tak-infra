@@ -54,10 +54,6 @@ root_summary() {
 # What a rotation needs to start, whatever the trigger (`pki-rotate.sh start` checks only this)
 root_preflight() {
   local n next s_left
-  if cl_current_in_kms; then
-    log "root: the current Enrollment CA has its key in KMS: this rotation does not support that yet (it rebuilds the signing keystore)"
-    return 1
-  fi
   trust_ensure_manifest || return 1
   n="$(crl_aliases | grep -c .)" || true
   if (( n != 1 )); then
@@ -205,10 +201,15 @@ root_switch() {
     mkdir -p "${TMPFS_DIR}" && chmod 700 "${TMPFS_DIR}" || return 1
     w="$(umask 077; mktemp -d "${TMPFS_DIR}/root.XXXXXX")" || return 1
     cat "${FILES_DIR}/${c_file}" "${FILES_DIR}/${r_file}" > "${w}/chain.pem"
-    openssl pkcs12 -in "${TMPFS_DIR}/intermediate-ca-signing.p12" -passin "pass:${KS_PASS}" -nodes -nocerts -out "${w}/cl.key" 2> /dev/null \
-      || { log "ERROR: cannot read the signing key"; find "${w}" -delete; return 1; }
-    signing_keystore_build "${FILES_DIR}/enrollment-ca.pem" "${w}/cl.key" "${w}/chain.pem" "${w}/cl.p12" || { log "ERROR: could not build the keystore"; find "${w}" -delete; return 1; }
-    signing_rechain "${cl}" "${w}/cl.p12" || { find "${w}" -delete; return 1; }
+    if cl_in_kms "${cl}"; then
+      # the key is in KMS: no keystore to rebuild, the enrollment signer reads the chain file at its next start
+      log "root: Enrollment CA ${cl} has its key in KMS: only the chain file changes"
+    else
+      openssl pkcs12 -in "${TMPFS_DIR}/intermediate-ca-signing.p12" -passin "pass:${KS_PASS}" -nodes -nocerts -out "${w}/cl.key" 2> /dev/null \
+        || { log "ERROR: cannot read the signing key"; find "${w}" -delete; return 1; }
+      signing_keystore_build "${FILES_DIR}/enrollment-ca.pem" "${w}/cl.key" "${w}/chain.pem" "${w}/cl.p12" || { log "ERROR: could not build the keystore"; find "${w}" -delete; return 1; }
+      signing_rechain "${cl}" "${w}/cl.p12" || { find "${w}" -delete; return 1; }
+    fi
     root_install "${w}/chain.pem" enrollment-chain.pem || { find "${w}" -delete; return 1; }
     find "${w}" -delete
     st_set '.active.data.rechained = true' || return 1
