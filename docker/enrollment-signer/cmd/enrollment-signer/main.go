@@ -53,6 +53,7 @@ func main() {
 	keyID := flag.String("kms-key", "", "KMS key id of the Enrollment CA key")
 	chainFile := flag.String("ca-chain", "", "PEM file: the Enrollment CA certificate first, then the certificates above it up to the Root CA")
 	validityDays := flag.Int("validity-days", 365, "lifetime of a client certificate in days (cut to what the Enrollment CA has left)")
+	channels := flag.Bool("channels", true, "add the channels-enabled key usage to every client certificate (what TAK Server's own CA does for clients that ask)")
 	flag.Parse()
 
 	user, pass := os.Getenv("ENROLLMENT_SIGNER_USER"), os.Getenv("ENROLLMENT_SIGNER_PASSWORD")
@@ -78,7 +79,7 @@ func main() {
 	for _, c := range chain[1:] {
 		rest = append(rest, c.Raw)
 	}
-	signer, err := kms.New(context.Background(), awskms.NewFromConfig(cfg), *keyID, chain[0], rest, time.Duration(*validityDays)*24*time.Hour)
+	signer, err := kms.New(context.Background(), awskms.NewFromConfig(cfg), *keyID, chain[0], rest, time.Duration(*validityDays)*24*time.Hour, *channels)
 	if err != nil {
 		log.Fatal(err)
 	}

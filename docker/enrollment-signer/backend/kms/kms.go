@@ -92,12 +92,14 @@ type Signer struct {
 	issuer   *x509.Certificate
 	chainRaw [][]byte
 	validity time.Duration
+	channels bool
 	now      func() time.Time
 }
 
 // New returns a Signer. issuer is the certificate of the KMS key, chain the DER certificates above it (root last).
-// validity is the lifetime of a client certificate; it is cut to what the issuer has left.
-func New(ctx context.Context, api API, keyID string, issuer *x509.Certificate, chain [][]byte, validity time.Duration) (*Signer, error) {
+// validity is the lifetime of a client certificate; it is cut to what the issuer has left. channels adds the "channels
+// enabled" key usage to every certificate (see channelsEKU).
+func New(ctx context.Context, api API, keyID string, issuer *x509.Certificate, chain [][]byte, validity time.Duration, channels bool) (*Signer, error) {
 	ks, err := newKeySigner(ctx, api, keyID)
 	if err != nil {
 		return nil, err
@@ -111,7 +113,7 @@ func New(ctx context.Context, api API, keyID string, issuer *x509.Certificate, c
 	if validity < 24*time.Hour {
 		return nil, errors.New("kms: the validity of a client certificate must be at least one day")
 	}
-	return &Signer{key: ks, issuer: issuer, chainRaw: append([][]byte{issuer.Raw}, chain...), validity: validity, now: time.Now}, nil
+	return &Signer{key: ks, issuer: issuer, chainRaw: append([][]byte{issuer.Raw}, chain...), validity: validity, channels: channels, now: time.Now}, nil
 }
 
 func publicKeysEqual(a, b crypto.PublicKey) bool {
@@ -157,15 +159,11 @@ func keyID(pub crypto.PublicKey) ([]byte, error) {
 	return sum[:], nil
 }
 
-// criticalClientAuth is the extended key usage extension with clientAuth, marked critical as in the templates of
-// pki-bootstrap.sh (extendedKeyUsage=critical,clientAuth).
-func criticalClientAuth() (pkix.Extension, error) {
-	der, err := asn1.Marshal([]asn1.ObjectIdentifier{{1, 3, 6, 1, 5, 5, 7, 3, 2}})
-	if err != nil {
-		return pkix.Extension{}, err
-	}
-	return pkix.Extension{Id: asn1.ObjectIdentifier{2, 5, 29, 37}, Critical: true, Value: der}, nil
-}
+// channelsEKU is the extended key usage with which TAK Server marks a client certificate as "channels enabled"
+// (CertManager.getClientExtKeyUsage adds KnownOIDs.ChallengePassword next to clientAuth). TAK Server's own CA adds it when the
+// client calls signClient with a version; in the Microsoft CA mode that flag does not reach this service, so it is added to
+// every certificate (the channels setting). CloudTAK shows it as "Channels Enabled" and its ETL connections need it.
+var channelsEKU = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 7}
 
 // Enroll signs the CSR. The template name is accepted and ignored: TAK Server sends one fixed value.
 func (s *Signer) Enroll(_ context.Context, csr *x509.CertificateRequest, _ string) (*backend.EnrollmentResult, error) {
@@ -181,10 +179,6 @@ func (s *Signer) Enroll(_ context.Context, csr *x509.CertificateRequest, _ strin
 	}
 	serial.Add(serial, big.NewInt(1))
 	ski, err := keyID(csr.PublicKey)
-	if err != nil {
-		return nil, err
-	}
-	eku, err := criticalClientAuth()
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +199,11 @@ func (s *Signer) Enroll(_ context.Context, csr *x509.CertificateRequest, _ strin
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		BasicConstraintsValid: true,
 		SubjectKeyId:          ski,
-		ExtraExtensions:       []pkix.Extension{eku},
+		// as TAK Server's own CA: one extended key usage extension, not critical
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	if s.channels {
+		tmpl.UnknownExtKeyUsage = []asn1.ObjectIdentifier{channelsEKU}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, s.issuer, csr.PublicKey, s.key)
 	if err != nil {

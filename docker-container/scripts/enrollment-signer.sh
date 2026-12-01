@@ -17,6 +17,7 @@
 # Environment:
 #   PKI_KMS_CA_KEYS   <label>=<kms key id> pairs (set by the CDK stack)
 #   PKI_CLIENT_CERT_DAYS (365)   lifetime of a client certificate (cut to what the Enrollment CA has left)
+#   ENROLLMENT_SIGNER_CHANNELS (true)   add the "channels enabled" key usage to every client certificate
 #   PKI_FILES_DIR (/opt/tak/certs/files) PKI_TMPFS_DIR (/dev/shm/tak-pki) ENROLLMENT_SIGNER_BIN (/opt/tak/bin/enrollment-signer)
 #   ENROLLMENT_SIGNER_PORT (8447)
 set -euo pipefail
@@ -88,7 +89,7 @@ cmd_start() {
   (
     while true; do
       "${BIN}" -addr "127.0.0.1:${PORT}" -tls-cert "${RUN_DIR}/tls.pem" -tls-key "${RUN_DIR}/tls.key" -kms-key "${key_id}" \
-        -ca-chain "${RUN_DIR}/ca-chain.pem" -validity-days "${PKI_CLIENT_CERT_DAYS:-365}" || true
+        -ca-chain "${RUN_DIR}/ca-chain.pem" -validity-days "${PKI_CLIENT_CERT_DAYS:-365}" -channels="${ENROLLMENT_SIGNER_CHANNELS:-true}" || true
       echo "TAK Server - enrollment signer: the service exited, starting it again in 3 seconds" >&2
       sleep 3
     done

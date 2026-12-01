@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"math/big"
 	"testing"
 	"time"
@@ -72,7 +73,7 @@ func newSigner(t *testing.T, caNotAfter time.Time) (*Signer, *x509.Certificate, 
 	t.Helper()
 	caKey, ca := newCA(t, caNotAfter)
 	calls := 0
-	s, err := New(context.Background(), fakeKMS{caKey, &calls}, "k", ca, [][]byte{[]byte("root")}, 365*24*time.Hour)
+	s, err := New(context.Background(), fakeKMS{caKey, &calls}, "k", ca, [][]byte{[]byte("root")}, 365*24*time.Hour, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,16 @@ func TestEnrollIssuesClientCertificateSignedThroughKMS(t *testing.T) {
 		t.Fatal("a client certificate is not a CA and takes no names from the CSR")
 	}
 	if len(c.ExtKeyUsage) != 1 || c.ExtKeyUsage[0] != x509.ExtKeyUsageClientAuth {
-		t.Fatalf("want clientAuth only, got %v", c.ExtKeyUsage)
+		t.Fatalf("want clientAuth, got %v", c.ExtKeyUsage)
+	}
+	// "channels enabled": the same extended key usage list as TAK Server's own CA, one extension, not critical
+	if len(c.UnknownExtKeyUsage) != 1 || !c.UnknownExtKeyUsage[0].Equal(channelsEKU) {
+		t.Fatalf("want the channels key usage, got %v", c.UnknownExtKeyUsage)
+	}
+	for _, e := range c.Extensions {
+		if e.Id.Equal(asn1.ObjectIdentifier{2, 5, 29, 37}) && e.Critical {
+			t.Fatal("TAK Server's own CA does not mark the extended key usage critical")
+		}
 	}
 	if len(c.SubjectKeyId) != 20 || len(c.AuthorityKeyId) == 0 {
 		t.Fatal("key identifiers are missing")
@@ -145,6 +155,23 @@ func TestEnrollRefusesWeakOrUnusualRequests(t *testing.T) {
 	}
 }
 
+func TestEnrollWithoutChannels(t *testing.T) {
+	caKey, ca := newCA(t, time.Now().AddDate(3, 0, 0))
+	calls := 0
+	s, err := New(context.Background(), fakeKMS{caKey, &calls}, "k", ca, nil, 48*time.Hour, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, _ := rsa.GenerateKey(rand.Reader, 2048)
+	res, err := s.Enroll(context.Background(), csrFor(t, "u", k), "")
+	if err != nil || res.Status != backend.Issued {
+		t.Fatalf("status %v err %v", res.Status, err)
+	}
+	if len(res.Certificate.UnknownExtKeyUsage) != 0 {
+		t.Fatal("channels switched off: no channels key usage")
+	}
+}
+
 func TestEnrollAcceptsP256(t *testing.T) {
 	s, _, _ := newSigner(t, time.Now().AddDate(3, 0, 0))
 	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -158,7 +185,7 @@ func TestNewRejectsAMismatchedIssuer(t *testing.T) {
 	a, _ := rsa.GenerateKey(rand.Reader, 2048)
 	_, otherCA := newCA(t, time.Now().AddDate(1, 0, 0))
 	calls := 0
-	if _, err := New(context.Background(), fakeKMS{a, &calls}, "k", otherCA, nil, 48*time.Hour); err == nil {
+	if _, err := New(context.Background(), fakeKMS{a, &calls}, "k", otherCA, nil, 48*time.Hour, true); err == nil {
 		t.Fatal("expected an error: the certificate belongs to another key")
 	}
 }
