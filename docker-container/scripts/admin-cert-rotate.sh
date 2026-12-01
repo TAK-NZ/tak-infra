@@ -28,6 +28,8 @@
 #  6. pki-state.json is updated and AdminCertRotated is emitted. No restart is needed: the health check reads
 #     the files on every call, and TAK Server looks the user up when a request arrives.
 # Every failure emits AdminCertRotationFailed (alarm and SNS alert from #129); a rotation emits AdminCertRotated.
+# Revoking the superseded certificate after the grace period (below) emits no metric: it is routine, and CertificateRevoked
+# is the alert for a revocation that somebody did on purpose (revoke-cert.sh, #204).
 #
 # pki-state.json keeps a list `adminPrevious` (serial, SHA-256 fingerprint, notAfter, issuer, replacedAt) of the
 # certificates that were replaced, so that they can be revoked later (a CRL for the Enrollment CA, #204).
@@ -268,7 +270,7 @@ maintenance() {
       state_set 'del(.adminPreviousRemoveAfter)' || log "WARNING: could not update ${STATE_FILE}"
       log "the previous admin certificates are revoked and their copies (grace period over) are deleted"
       if (( REVOKED_RESTART )); then
-        "${METRICS}" emit CertificateRevoked 1 || true
+        # No CertificateRevoked here: that alert is for a revocation somebody did (revoke-cert.sh); this one is routine.
         trigger_deployment || { log "ERROR: the rolling deployment could not be started: the revocation is in force after the next start of TAK Server"; emit_failed; }
       fi
     else

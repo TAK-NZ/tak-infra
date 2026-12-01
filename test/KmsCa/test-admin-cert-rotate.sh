@@ -152,7 +152,7 @@ assert_eq "the CRL lists the previous admin certificate (serial ${old_serial}), 
 assert_contains "...with the reason superseded" "$(openssl crl -in "${crl}" -noout -text)" "Superseded"
 assert_eq "...signed by Enrollment CA 01" "$(openssl crl -in "${crl}" -CAfile "${FILES}/enrollment-ca.pem" -noout -verify 2>&1 | tail -1)" "verify OK"
 assert_eq "the state file records the revocation" "$(jq -r '.adminPrevious[0].revokedAt | length > 0' "${FILES}/pki-state.json")" "true"
-assert_eq "TAK Server reads the CRL at start: one rolling deployment, CertificateRevoked emitted" "$(grep -c 'ecs update-service' "${STUB_LOG}/aws.log")/$(metric_count CertificateRevoked)/$(metric_count AdminCertRotationFailed)" "1/1/0"
+assert_eq "TAK Server reads the CRL at start: one rolling deployment, no CertificateRevoked (routine, no alert)" "$(grep -c 'ecs update-service' "${STUB_LOG}/aws.log")/$(metric_count CertificateRevoked)/$(metric_count AdminCertRotationFailed)" "1/0/0"
 assert_eq "the current admin certificate is not in the CRL" "$(openssl crl -in "${crl}" -noout -text | grep -c "$(openssl x509 -in "${FILES}/admin.pem" -noout -serial | cut -d= -f2)")" "0"
 reset_log
 assert_eq "check again: exit 0, nothing more happens" "$(rotate check)/$(grep -c 'ecs update-service' "${STUB_LOG}/aws.log")/$(metric_count CertificateRevoked)" "0/0/0"
