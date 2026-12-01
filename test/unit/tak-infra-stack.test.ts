@@ -140,7 +140,7 @@ describe('TakInfraStack', () => {
 
     test('creates the keys and passes them to the container when enabled', () => {
       const template = build({ kmsCa: { enabled: true, environmentLabel: 'Try' } });
-      expect(kmsKeysWithSigningPolicy(template)).toHaveLength(4); // generation 1 and the spare generation 2 of both tiers
+      expect(kmsKeysWithSigningPolicy(template)).toHaveLength(7); // generation 1 and the spare generation 2 of both tiers, and Enrollment CA 01 to 03
       template.hasResourceProperties('AWS::KMS::Alias', { AliasName: 'alias/tak-nz-try-root-ca-01' });
       const defs = Object.values(template.findResources('AWS::ECS::TaskDefinition')) as any[];
       const env = defs[0].Properties.ContainerDefinitions[0].Environment as any[];
@@ -154,15 +154,16 @@ describe('TakInfraStack', () => {
       expect(slots).toContain('intermediate-ca-02=');
     });
 
-    test('the Enrollment CA key in KMS: off by default, keys and PKI_ENROLLMENT_KMS when asked for', () => {
+    test('the Enrollment CA key in KMS follows the PKI: on by default, off with enrollmentCaKms false', () => {
       const envOf = (template: Template) => {
         const defs = Object.values(template.findResources('AWS::ECS::TaskDefinition')) as any[];
         return Object.fromEntries((defs[0].Properties.ContainerDefinitions[0].Environment as any[]).map(e => [e.Name, e.Value]));
       };
-      const off = build({ kmsCa: { enabled: true, environmentLabel: 'Try' } });
+      const off = build({ kmsCa: { enabled: true, environmentLabel: 'Try', enrollmentCaKms: false } });
       expect(envOf(off).PKI_ENROLLMENT_KMS).toBeUndefined();
       expect(JSON.stringify(envOf(off).PKI_KMS_CA_KEYS)).not.toContain('enrollment-ca');
-      const on = build({ kmsCa: { enabled: true, environmentLabel: 'Try', enrollmentCaKms: true } });
+      expect(kmsKeysWithSigningPolicy(off)).toHaveLength(4);
+      const on = build({ kmsCa: { enabled: true, environmentLabel: 'Try' } });
       expect(envOf(on).PKI_ENROLLMENT_KMS).toBe('1');
       const slots = JSON.stringify(envOf(on).PKI_KMS_CA_KEYS);
       expect(slots).toContain('enrollment-ca-01=');

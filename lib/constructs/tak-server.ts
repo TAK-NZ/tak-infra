@@ -340,7 +340,8 @@ export class TakServer extends Construct {
         signerRole: taskRole,
         rootCaNumbers: kmsCa.rootCaNumbers,
         intermediateCaNumbers: kmsCa.intermediateCaNumbers,
-        enrollmentCaNumbers: kmsCa.enrollmentCaKms ? (kmsCa.enrollmentCaNumbers ?? [1, 2, 3]) : undefined,
+        // The Enrollment CA key is in KMS like the other two, unless pki.kmsCa.enrollmentCaKms is false
+        enrollmentCaNumbers: kmsCa.enrollmentCaKms !== false ? (kmsCa.enrollmentCaNumbers ?? [1, 2, 3]) : undefined,
         alertTopic: this.certificateAlarms.alertTopic,
         secretEncryptionKey: props.infrastructure.kmsKey,
       });
@@ -476,8 +477,8 @@ export class TakServer extends Construct {
           // First-boot PKI (pki-bootstrap.sh, #189). The server cert CN is the first name: the public
           // service name, then the TAK host name; both come from the config and the hosted zone.
           PKI_ENROLLMENT_CA_SECRET: this.caKmsKeys.enrollmentCaSecret.secretArn,
-          // The next Enrollment CA has its key in KMS (docker/enrollment-signer signs client certificates); unset: software key
-          ...(props.contextConfig.pki!.kmsCa!.enrollmentCaKms ? { PKI_ENROLLMENT_KMS: '1' } : {}),
+          // The Enrollment CA has its key in KMS (docker/enrollment-signer signs client certificates); pkiEnrollmentCaKms=false: software key
+          ...(props.contextConfig.pki!.kmsCa!.enrollmentCaKms !== false ? { PKI_ENROLLMENT_KMS: '1' } : {}),
           PKI_SERVER_NAMES: [
             props.contextConfig.takserver.servicename,
             props.contextConfig.takserver.hostname,

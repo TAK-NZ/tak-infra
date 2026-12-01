@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests for an Enrollment CA whose key is in KMS (pki.kmsCa.enrollmentCaKms): rotation/enrollment.sh `create` and
+# Tests for an Enrollment CA whose key is in KMS (PKI_ENROLLMENT_KMS=1, set by pki.kmsCa.enrollmentCaKms, which is on with the PKI): rotation/enrollment.sh `create` and
 # `switch` with PKI_ENROLLMENT_KMS=1, the CRL, the admin certificate and the revocation through kms-ca.sh, the guards in
 # the other rotations, and enrollment-signer.sh.
 #

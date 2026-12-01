@@ -2,7 +2,7 @@
 
 Tracked in [#136](https://github.com/TAK-NZ/tak-infra/issues/136), part of the certificate rotation epic [#128](https://github.com/TAK-NZ/tak-infra/issues/128). The target PKI is described in [#171](https://github.com/TAK-NZ/tak-infra/issues/171).
 
-New stacks keep the private keys of the Root CA (R) and the Intermediate CA (S) in AWS KMS. They never exist as files on EFS, in container memory or in Secrets Manager. The Enrollment Signing CA (Cl) is not in KMS by default: TAK Server signs client certificates in-process from a keystore. With `pki.kmsCa.enrollmentCaKms` the next Enrollment CA has its key in KMS too ([below](#enrollment-ca-key-in-kms)).
+New stacks keep the private keys of the Root CA (R) and the Intermediate CA (S) in AWS KMS. They never exist as files on EFS, in container memory or in Secrets Manager. The Enrollment Signing CA (Cl) is in KMS too, unless `pki.kmsCa.enrollmentCaKms` is `false` ([below](#enrollment-ca-key-in-kms)); with a software key, TAK Server signs client certificates in-process from a keystore.
 
 This page is the reference for the scripts behind [CERT_ROTATION.md](CERT_ROTATION.md) (start there for what an operator does): the keys, how the container signs with them, the first-boot PKI, and each rotation. The CDK settings are in [PARAMETERS.md](PARAMETERS.md#kms-ca-keys).
 
@@ -252,7 +252,7 @@ The task role has no permission to do this. Afterwards remove the number from `r
 
 ## Enrollment CA key in KMS
 
-Off by default (`pki.kmsCa.enrollmentCaKms`). The Enrollment CA (Cl) signs the client certificates of the phones. With the software key, TAK Server holds that key in its own process (a keystore restored from Secrets Manager into tmpfs). With the key in KMS, TAK Server cannot sign by itself:
+On by default with the PKI (`pki.kmsCa.enrollmentCaKms`; `false` keeps a software key). The Enrollment CA (Cl) signs the client certificates of the phones. With the software key, TAK Server holds that key in its own process (a keystore restored from Secrets Manager into tmpfs). With the key in KMS, TAK Server cannot sign by itself:
 
 - **Keys.** The CDK deploy creates one RSA-4096 KMS key per number in `enrollmentCaNumbers` (default 1, 2 and 3: the first boot, the next generation and a spare), alias `alias/tak-nz-<env>-enrollment-ca-02`, the same key policy as the other CA keys (only the task role may `kms:Sign`, everyone else is denied). The container gets them in `PKI_KMS_CA_KEYS` as `enrollment-ca-02=...` and `PKI_ENROLLMENT_KMS=1`. Nothing else changes at the deploy.
 - **First boot.** On a new PKI, `pki-bootstrap.sh` makes Enrollment CA 01 with `kms-ca.sh csr enrollment-ca-01`, the Intermediate CA signs it, the admin certificate and the CRL are signed through `kms-ca.sh`, and `pki-state.json` has `.kmsEnrollment: [1]`. No keystore, no secret (the secret `PKI_ENROLLMENT_CA_SECRET` stays empty). If `enrollment-ca-01` is not in `PKI_KMS_CA_KEYS`, Enrollment CA 01 is a software key as before. A stack that has its PKI already keeps its Enrollment CA 01: either adopt KMS by rotation (next paragraph), or build the PKI again with `pki-legacy-reset.sh reset --rebuild` (flag day: every phone enrols again, see CERT_ROTATION.md).
