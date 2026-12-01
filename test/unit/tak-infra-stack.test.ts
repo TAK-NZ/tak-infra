@@ -165,10 +165,10 @@ describe('TakInfraStack', () => {
       const on = build({ kmsCa: { enabled: true, environmentLabel: 'Try', enrollmentCaKms: true } });
       expect(envOf(on).PKI_ENROLLMENT_KMS).toBe('1');
       const slots = JSON.stringify(envOf(on).PKI_KMS_CA_KEYS);
+      expect(slots).toContain('enrollment-ca-01=');
       expect(slots).toContain('enrollment-ca-02=');
       expect(slots).toContain('enrollment-ca-03=');
-      expect(slots).not.toContain('enrollment-ca-01=');
-      expect(kmsKeysWithSigningPolicy(on)).toHaveLength(6);
+      expect(kmsKeysWithSigningPolicy(on)).toHaveLength(7);
     });
     test('creates the certificate alarms and sends the Root CA signing alert to their alert topic', () => {
       const template = build({ kmsCa: { enabled: true, environmentLabel: 'Try' } });

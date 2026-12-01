@@ -102,7 +102,11 @@ export interface ContextEnvironmentConfig {
        * generations in `enrollmentCaNumbers`. Unset means off: the key stays a software key in Secrets Manager.
        */
       enrollmentCaKms?: boolean;
-      /** Enrollment CA generations that get a KMS key when `enrollmentCaKms` is on. Default `[2, 3]` (the next one and a spare). */
+      /**
+       * Enrollment CA generations that get a KMS key when `enrollmentCaKms` is on. Default `[1, 2, 3]`: the first boot
+       * of a new PKI makes Enrollment CA 01 with its key in KMS, 02 is the next one and 03 a spare. A stack that has
+       * its Enrollment CA 01 already keeps it (a software key) until the Enrollment CA rotation replaces it.
+       */
       enrollmentCaNumbers?: number[];
       /** Email address that receives the alert and critical certificate messages (including every Root CA signature). */
       alertEmail?: string;

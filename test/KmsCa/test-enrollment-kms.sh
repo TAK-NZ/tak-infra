@@ -164,6 +164,67 @@ pkill -f "openssl s_server -accept 127.0.0.1:18447" 2> /dev/null
 pkill -f "fake-signer.sh" 2> /dev/null
 pkill -f "enrollment-signer.sh start" 2> /dev/null
 
+echo "first boot with the Enrollment CA key in KMS"
+RESET="${REPO_ROOT}/docker-container/scripts/pki-legacy-reset.sh"
+export PKI_KMS_CA_KEYS="${SAVED_KEYS},enrollment-ca-01=44444444-4444-4444-8444-444444444444"
+unset PKI_ROTATE_TASK_STARTED PKI_ROTATION_NOW
+echo placeholder > "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")"   # the secret of the stack: a CDK resource, empty
+new_stack boot
+assert_eq "Enrollment CA 01 is a KMS generation" "$(state '.kmsEnrollment | join(",")')" "1"
+assert_eq "the current number is 1" "$(state .numbers.enrollment)" "1"
+assert_eq "no signing secret is current" "$(state '.enrollmentSecret // "none"')" "none"
+assert_no_file "no signing keystore in tmpfs" "${TMPFS}/intermediate-ca-signing.p12"
+assert_no_file "no signing keystore name on the files directory" "${FILES}/intermediate-ca-signing.jks"
+assert_eq "the secret of the stack was not written" "$(cat "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")")" "placeholder"
+assert_eq "it chains to S and R" "$(openssl verify -CAfile "${FILES}/root-ca.pem" -untrusted "${FILES}/intermediate-ca.pem" "${FILES}/enrollment-ca.pem" > /dev/null 2>&1 && echo yes)" "yes"
+assert_contains "it is a CA with pathlen 0" "$(openssl x509 -in "${FILES}/enrollment-ca.pem" -noout -ext basicConstraints)" "pathlen:0"
+assert_eq "its public key is the one of the KMS token" "$(openssl x509 -in "${FILES}/enrollment-ca.pem" -noout -pubkey | openssl sha256)" \
+  "$(pkcs11-tool --module "${SOFTHSM_LIB}" --token-label enrollment-ca-01 --login --pin 1234 --read-object --type pubkey --label enrollment-ca-01 2> /dev/null | openssl pkey -pubin -inform DER -pubout 2> /dev/null | openssl sha256)"
+assert_eq "the admin certificate is signed by it" "$(issuer_ok "${FILES}/admin.pem" "${FILES}/enrollment-ca.pem")" "yes"
+assert_eq "the chain in admin.p12 has Enrollment CA, S and R" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -nokeys 2> /dev/null | grep -c 'BEGIN CERTIFICATE')" "4"
+assert_eq "its CRL verifies against it" "$(openssl crl -in "${FILES}/crl/enrollment-ca-01.crl" -CAfile "${FILES}/enrollment-ca.pem" -noout -verify 2>&1 | head -1)" "verify OK"
+assert_eq "the server truststore has it" "$(keytool -list -keystore "${FILES}/truststore-intermediate-ca.jks" -storepass atakatak 2> /dev/null | grep -c 'enrollment-ca-01')" "1"
+assert_eq "the enrollment signer is active for this stack" "$("${SIGNER_SH}" active && echo yes || echo no)" "yes"
+find "${TMPFS}" -mindepth 1 -delete 2> /dev/null
+assert_eq "a later start restores nothing and exits 0" "$("${BOOTSTRAP}" > "${WORK}/bootstrap.log" 2>&1; echo $?)" "0"
+assert_contains "it says the key is in KMS" "$(cat "${WORK}/bootstrap.log")" "has its key in KMS"
+assert_eq "the first Enrollment CA rotation makes generation 2, also in KMS" "$(env PKI_ROTATION_NOW="$(at 11)" PKI_ROTATE_TASK_STARTED="$(at 0)" "${ROT}" start enrollment > "${WORK}/run.log" 2>&1; env PKI_ROTATION_NOW="$(at 11)" PKI_ROTATE_TASK_STARTED="$(at 0)" "${ROT}" run >> "${WORK}/run.log" 2>&1; state '.kmsEnrollment | join(",")')/$(state .numbers.enrollment)" "1,2/2"
+
+echo "Enrollment CA 01 stays a software key when its KMS key is not configured"
+SAVED2="${PKI_KMS_CA_KEYS}"
+export PKI_KMS_CA_KEYS="${SAVED_KEYS}"
+new_stack softboot
+assert_eq "no KMS generation" "$(state '.kmsEnrollment // "none"')" "none"
+assert_file "the signing keystore is there" "${TMPFS}/intermediate-ca-signing.p12"
+export PKI_KMS_CA_KEYS="${SAVED2}"
+
+echo "pki-legacy-reset.sh reset --rebuild"
+echo placeholder > "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")"
+new_stack rebuild
+OLD_ROOT_FP="$(fp "${FILES}/root-ca.pem")"
+assert_eq "reset without --rebuild refuses a stack with the first-boot PKI" "$("${RESET}" reset > "${WORK}/run.log" 2>&1; echo $?)" "1"
+assert_contains "it says so" "$(cat "${WORK}/run.log")" "reset --rebuild builds it again"
+assert_eq "--rebuild --dry-run: exit 0" "$("${RESET}" reset --rebuild --dry-run > "${WORK}/run.log" 2>&1; echo $?)" "0"
+assert_contains "it lists pki-state.json" "$(cat "${WORK}/run.log")" "pki-state.json"
+assert_contains "it lists the CRLs" "$(cat "${WORK}/run.log")" "    crl"
+assert_file "nothing moved" "${FILES}/pki-state.json"
+assert_eq "--rebuild: exit 0" "$("${RESET}" reset --rebuild > "${WORK}/run.log" 2>&1; echo $?)" "0"
+LEGACY="$(ls -d "${FILES}"/legacy-pki-* | head -1)"
+assert_no_file "the state file moved" "${FILES}/pki-state.json"
+assert_no_file "ca.pem moved" "${FILES}/ca.pem"
+assert_no_file "the CRLs moved" "${FILES}/crl"
+assert_file "the state file is in the legacy directory" "${LEGACY}/pki-state.json"
+assert_file "the CRLs are in the legacy directory" "${LEGACY}/crl/enrollment-ca-01.crl"
+assert_file "the admin certificate is too" "${LEGACY}/admin.p12"
+assert_eq "restore puts the first-boot PKI back" "$("${RESET}" restore "$(basename "${LEGACY}")" > "${WORK}/run.log" 2>&1; echo $?)/$(state .names.enrollment | grep -c 'Enrollment CA 01')/$([[ -f "${FILES}/ca.pem" && -d "${FILES}/crl" ]] && echo back)" "0/1/back"
+assert_eq "reset --rebuild again: exit 0" "$("${RESET}" reset --rebuild > "${WORK}/run.log" 2>&1; echo $?)" "0"
+assert_eq "the next start builds a new PKI: exit 0" "$("${BOOTSTRAP}" > "${WORK}/bootstrap.log" 2>&1; echo $?)" "0"
+assert_contains "it says it bootstraps" "$(cat "${WORK}/bootstrap.log")" "bootstrapping"
+assert_eq "the new PKI is a new one (another Root CA certificate)" "$([[ "$(fp "${FILES}/root-ca.pem")" != "${OLD_ROOT_FP}" ]] && echo new)" "new"
+assert_eq "Enrollment CA 01 of the new PKI is in KMS, as the settings say" "$(state '.kmsEnrollment | join(",")')" "1"
+LEGACY2="$(ls -d "${FILES}"/legacy-pki-* | head -1)"
+assert_eq "purge deletes the old PKI" "$("${RESET}" purge "$(basename "${LEGACY2}")" > "${WORK}/run.log" 2>&1; echo $?)/$([[ -d "${LEGACY2}" ]] && echo there || echo gone)" "0/gone"
+
 echo
 echo "${PASS} passed, ${FAIL} failed"
 [[ "${FAIL}" -eq 0 ]]

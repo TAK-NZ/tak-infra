@@ -1,7 +1,7 @@
 #!/bin/bash
 # pki-legacy-reset.sh - move a stack from the PKI of the TAK Server scripts to the first-boot PKI (#136, #189).
 #
-#   pki-legacy-reset.sh reset [--dry-run] [--restart]   move the old PKI files aside; the next start builds the new PKI
+#   pki-legacy-reset.sh reset [--rebuild] [--dry-run] [--restart]   move the old PKI files aside; the next start builds the new PKI
 #   pki-legacy-reset.sh restore <dir>                   put them back (only before the new PKI was built)
 #   pki-legacy-reset.sh purge <dir>                     delete the moved files for good (after the new PKI works)
 #
@@ -21,6 +21,13 @@
 #  3. With --restart it starts the rolling deployment; otherwise it says what to run. The next start of a node builds the
 #     new PKI (pki-bootstrap.sh), uploads the new admin.p12 and FederateCA to Secrets Manager, and registers the admin.
 # `--dry-run` checks everything and lists what would move.
+#
+# `--rebuild` is for a stack that has the first-boot PKI already (pki-state.json exists) and must build it again: the same
+# flag day, the same files (the CA certificates, the keys on the EFS, the server and admin certificates, the truststores)
+# plus pki-state.json, rotation-state.json, the CRLs, trust-certs and the approvals. Used to move a stack to another first-boot
+# PKI (for example with the Enrollment CA key in KMS, pki.kmsCa.enrollmentCaKms) or to start a test stack again. KMS keys and the
+# Secrets Manager secrets stay: the secrets of Enrollment CA generations 02 and later (<stack>/TAK-Server/Enrollment-CA-NN)
+# belong to the old PKI and have to be deleted by hand before a later Enrollment CA rotation makes a generation with that number.
 #
 # After the new stack works: `purge <dir>` deletes the moved files (they hold the old CA keys). `restore <dir>` is for the
 # case that the stack did not start with the new PKI and nothing was built: it refuses when pki-state.json exists.
@@ -44,8 +51,13 @@ LEGACY_FILES=(
   truststore-intermediate-ca.jks truststore-intermediate-ca.p12 truststore-root.jks truststore-root.p12 fed-truststore.jks
   ca.pem
 )
+# what a stack with the first-boot PKI has besides the files above (names relative to the files directory)
+REBUILD_ITEMS=(
+  pki-state.json rotation-state.json enrollment-ca.pem enrollment-chain.pem truststore-phone.jks truststore-phone.p12
+  crl trust-certs .rotation-approvals
+)
 usage() {
-  echo "usage: ${0##*/} reset [--dry-run] [--restart] | restore <dir> | purge <dir>" >&2
+  echo "usage: ${0##*/} reset [--rebuild] [--dry-run] [--restart] | restore <dir> | purge <dir>" >&2
   exit 64
 }
 # a legacy directory name, given as a name or a path: only legacy-pki-<time> under the files directory
@@ -56,20 +68,43 @@ legacy_dir() { # arg -> path, or nothing
 }
 # What `pki-bootstrap.sh` needs, checked before anything moves
 preflight() {
+  local rebuild="${1:-0}"
   [[ -n "${PKI_KMS_CA_KEYS:-}" ]] || { log "refused: PKI_KMS_CA_KEYS is not set: this stack is not set up for the new PKI (pki.kmsCa.enabled, then deploy). Without it the next start would only build the old PKI again"; return 1; }
-  [[ ! -f "${STATE_FILE}" ]] || { log "refused: ${STATE_FILE} exists: this stack has the new PKI already"; return 1; }
+  if (( rebuild )); then
+    [[ -f "${STATE_FILE}" || -f "${MARKER}" ]] || { log "refused: there is no ${STATE_FILE}: this stack has no first-boot PKI to rebuild (reset without --rebuild)"; return 1; }
+  else
+    [[ ! -f "${STATE_FILE}" ]] || { log "refused: ${STATE_FILE} exists: this stack has the new PKI already (reset --rebuild builds it again)"; return 1; }
+  fi
   if [[ ! -f "${FILES_DIR}/ca.pem" && ! -f "${MARKER}" ]]; then
     log "there is no ca.pem: nothing to reset (the next start builds the new PKI)"
     return 2
+  fi
+  if (( rebuild )); then
+    # the new PKI starts at generation 01 again: its keys must be configured, whatever generation the old one was at
+    local slot
+    for slot in root-ca-01 intermediate-ca-01; do
+      [[ ",${PKI_KMS_CA_KEYS}," == *",${slot}="* ]] || { log "refused: PKI_KMS_CA_KEYS has no ${slot}, which the rebuilt PKI starts with"; return 1; }
+    done
   fi
   ( load_settings ) > /dev/null 2>&1 || { log "refused: the settings of the new PKI do not pass the checks of pki-bootstrap.sh:"; ( load_settings ) 2>&1 | sed 's/^/    /' >&2; return 1; }
   aws secretsmanager describe-secret --secret-id "${PKI_ENROLLMENT_CA_SECRET}" > /dev/null 2>&1 \
     || { log "refused: the secret ${PKI_ENROLLMENT_CA_SECRET} of the Enrollment CA cannot be read (is the stack deployed with pki.kmsCa?)"; return 1; }
   return 0
 }
+# the names to move, relative to the files directory, ca.pem last
+move_list() { # rebuild
+  local f
+  if (( $1 )); then
+    for f in "${REBUILD_ITEMS[@]}"; do echo "${f}"; done
+    # the copies of a previous admin certificate (rotation)
+    for f in "${FILES_DIR}"/*.prev; do [[ -e "${f}" ]] && basename "${f}"; done
+  fi
+  for f in "${LEGACY_FILES[@]}"; do echo "${f}"; done
+}
+present() { [[ -e "${FILES_DIR}/$1" || -L "${FILES_DIR}/$1" ]]; }
 reset_locked() {
-  local dry="$1" dir f n=0 stamp rc=0
-  preflight || return $?
+  local dry="$1" rebuild="${2:-0}" dir f n=0 stamp rc=0
+  preflight "${rebuild}" || return $?
   if [[ -f "${MARKER}" ]]; then
     dir="${FILES_DIR}/$(cat "${MARKER}")"
     [[ -d "${dir}" ]] || { log "refused: ${MARKER} names ${dir}, which is not there"; return 1; }
@@ -78,10 +113,10 @@ reset_locked() {
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     dir="${FILES_DIR}/legacy-pki-${stamp}"
   fi
-  for f in "${LEGACY_FILES[@]}"; do [[ -e "${FILES_DIR}/${f}" ]] && n=$(( n + 1 )); done
+  while IFS= read -r f; do present "${f}" && n=$(( n + 1 )); done < <(move_list "${rebuild}")
   if (( dry )); then
     log "dry run: ${n} file(s) would move into ${dir}:"
-    for f in "${LEGACY_FILES[@]}"; do [[ -e "${FILES_DIR}/${f}" ]] && echo "    ${f}"; done
+    while IFS= read -r f; do present "${f}" && echo "    ${f}"; done < <(move_list "${rebuild}")
     log "dry run: nothing was changed. The checks of the new PKI passed"
     return 0
   fi
@@ -89,10 +124,10 @@ reset_locked() {
     ( umask 077; mkdir -p "${dir}" ) || { log "ERROR: cannot create ${dir}"; return 1; }
     basename "${dir}" > "${MARKER}.new" && mv -f "${MARKER}.new" "${MARKER}" || { log "ERROR: cannot write ${MARKER}"; return 1; }
   fi
-  for f in "${LEGACY_FILES[@]}"; do
-    [[ -e "${FILES_DIR}/${f}" ]] || continue
+  while IFS= read -r f; do
+    present "${f}" || continue
     mv "${FILES_DIR}/${f}" "${dir}/${f}" || { log "ERROR: cannot move ${f}; run it again (it continues with ${dir})"; return 1; }
-  done
+  done < <(move_list "${rebuild}")
   find "${MARKER}" -delete
   log "the old PKI (${n} files, with the CA keys) is in ${dir}"
   log "the next start of TAK Server builds the new PKI. Every phone has to enrol again; federation peers need the new FederateCA"
@@ -100,13 +135,13 @@ reset_locked() {
   return "${rc}"
 }
 cmd_reset() {
-  local dry=0 restart=0 rc=0
+  local dry=0 restart=0 rebuild=0 rc=0
   while [[ $# -gt 0 ]]; do
-    case "$1" in --dry-run) dry=1 ;; --restart) restart=1 ;; *) usage ;; esac
+    case "$1" in --dry-run) dry=1 ;; --restart) restart=1 ;; --rebuild) rebuild=1 ;; *) usage ;; esac
     shift
   done
   CLUSTER_LOCK_WAIT="${CLUSTER_LOCK_WAIT:-120}"
-  with_cluster_lock "${LOCK_NAME}" reset_locked "${dry}" || rc=$?
+  with_cluster_lock "${LOCK_NAME}" reset_locked "${dry}" "${rebuild}" || rc=$?
   (( rc == 2 )) && exit 0
   (( rc == 0 )) || exit "${rc}"
   (( dry )) && exit 0
@@ -117,13 +152,13 @@ cmd_reset() {
   fi
 }
 restore_locked() {
-  local dir="$1" f n=0
+  local dir="$1" f n=0 e
   [[ ! -f "${STATE_FILE}" ]] || { log "refused: ${STATE_FILE} exists: the new PKI was built. Restoring the old files now would mix two PKIs"; return 1; }
   [[ ! -e "${FILES_DIR}/ca.pem" ]] || { log "refused: ${FILES_DIR}/ca.pem exists: there is a PKI in the files directory"; return 1; }
-  for f in "${LEGACY_FILES[@]}"; do [[ -e "${dir}/${f}" ]] && n=$(( n + 1 )); done
-  # ca.pem first: with it back the old flow is complete again
-  for f in ca.pem "${LEGACY_FILES[@]}"; do
-    [[ -e "${dir}/${f}" ]] || continue
+  # everything that is in the directory goes back (the old flow, or the first-boot PKI of a --rebuild), ca.pem first
+  for e in "${dir}"/* "${dir}"/.[!.]*; do [[ -e "${e}" || -L "${e}" ]] && n=$(( n + 1 )); done
+  for f in ca.pem $(cd "${dir}" && ls -A); do
+    [[ -e "${dir}/${f}" || -L "${dir}/${f}" ]] || continue
     mv "${dir}/${f}" "${FILES_DIR}/${f}" || { log "ERROR: cannot move ${f} back"; return 1; }
   done
   find "${MARKER}" -delete 2> /dev/null

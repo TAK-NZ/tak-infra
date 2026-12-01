@@ -57,9 +57,9 @@ export interface CaKmsKeysProps {
   intermediateCaNumbers?: number[];
   /**
    * Enrollment CA generations that get a KMS key. Default none: the Enrollment CA key is a software key in a
-   * secret. With keys here, the Enrollment CA rotation can make the next Enrollment CA with its key in KMS
-   * (`PKI_ENROLLMENT_KMS`, the enrollment signer signs client certificates with `kms:Sign`). Generation 1 is made
-   * by the first boot with a software key, so the numbers start at 2.
+   * secret. With keys here, the first boot makes Enrollment CA 01 with its key in KMS (when generation 1 is listed),
+   * and the Enrollment CA rotation makes the next ones the same way (`PKI_ENROLLMENT_KMS`; the enrollment signer
+   * signs client certificates with `kms:Sign`).
    */
   enrollmentCaNumbers?: number[];
   /**
@@ -103,9 +103,6 @@ export class CaKmsKeys extends Construct {
     const intermediateNumbers = this.uniqueNumbers(props.intermediateCaNumbers ?? [1, 2], 'intermediateCaNumbers');
 
     const enrollmentNumbers = props.enrollmentCaNumbers ? this.uniqueNumbers(props.enrollmentCaNumbers, 'enrollmentCaNumbers') : [];
-    if (enrollmentNumbers.includes(1)) {
-      throw new Error('enrollmentCaNumbers: Enrollment CA 1 is made by the first boot with a software key; a KMS key is for generation 2 and later');
-    }
 
     this.keys = [
       ...rootNumbers.map(n => this.createKey(props, 'root', n)),

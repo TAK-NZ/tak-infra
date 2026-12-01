@@ -340,7 +340,7 @@ export class TakServer extends Construct {
         signerRole: taskRole,
         rootCaNumbers: kmsCa.rootCaNumbers,
         intermediateCaNumbers: kmsCa.intermediateCaNumbers,
-        enrollmentCaNumbers: kmsCa.enrollmentCaKms ? (kmsCa.enrollmentCaNumbers ?? [2, 3]) : undefined,
+        enrollmentCaNumbers: kmsCa.enrollmentCaKms ? (kmsCa.enrollmentCaNumbers ?? [1, 2, 3]) : undefined,
         alertTopic: this.certificateAlarms.alertTopic,
         secretEncryptionKey: props.infrastructure.kmsKey,
       });

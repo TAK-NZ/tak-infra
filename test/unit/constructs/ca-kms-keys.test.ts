@@ -119,8 +119,9 @@ describe('CaKmsKeys construct', () => {
     expect(JSON.stringify(rule.Properties.EventPattern.detail.resources.ARN)).toContain('RootCa01');
     expect(JSON.stringify(rule.Properties.EventPattern.detail.resources.ARN)).not.toContain('EnrollmentCa');
   });
-  test('Enrollment CA 1 cannot be a KMS key: the first boot makes it with a software key', () => {
-    expect(() => create({ enrollmentCaNumbers: [1, 2] })).toThrow(/Enrollment CA 1/);
+  test('Enrollment CA 1 can be a KMS key: the first boot then makes it in KMS', () => {
+    const keys = create({ enrollmentCaNumbers: [1, 2] });
+    expect(keys.pkcs11SlotsValue).toContain('enrollment-ca-01=');
   });
   test('the keys of the other tiers keep their logical ids', () => {
     create({ enrollmentCaNumbers: [2] });
