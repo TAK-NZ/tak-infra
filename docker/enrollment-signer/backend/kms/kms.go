@@ -55,6 +55,11 @@ func newKeySigner(ctx context.Context, api API, keyID string) (*keySigner, error
 	return &keySigner{api: api, keyID: keyID, pub: pub}, nil
 }
 
+// NewKeySigner returns a crypto.Signer that signs with the RSA key in KMS (the key never leaves KMS). It is for
+// callers that sign something other than a certificate, such as the OCSP responder.
+func NewKeySigner(ctx context.Context, api API, keyID string) (crypto.Signer, error) {
+	return newKeySigner(ctx, api, keyID)
+}
 func (k *keySigner) Public() crypto.PublicKey { return k.pub }
 
 // Sign is called by x509.CreateCertificate with the digest of the TBS certificate. Certificates are signed with
@@ -74,7 +79,9 @@ func (k *keySigner) Sign(_ io.Reader, digest []byte, opts crypto.SignerOpts) ([]
 	default:
 		return nil, errors.New("kms: unsupported hash")
 	}
-	out, err := k.api.Sign(context.Background(), &kms.SignInput{
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := k.api.Sign(ctx, &kms.SignInput{
 		KeyId:            &k.keyID,
 		Message:          digest,
 		MessageType:      types.MessageTypeDigest,
@@ -93,6 +100,7 @@ type Signer struct {
 	chainRaw [][]byte
 	validity time.Duration
 	channels bool
+	ocspURL  string
 	now      func() time.Time
 }
 
@@ -159,6 +167,14 @@ func keyID(pub crypto.PublicKey) ([]byte, error) {
 	return sum[:], nil
 }
 
+// WithOCSP makes every certificate carry url as its OCSP responder address (Authority Information Access), which is
+// what TAK Server's OCSP check (enableOCSP) reads. An empty url adds nothing. Certificates that are already issued
+// are not changed.
+func (s *Signer) WithOCSP(url string) *Signer {
+	s.ocspURL = url
+	return s
+}
+
 // channelsEKU is the extended key usage with which TAK Server marks a client certificate as "channels enabled"
 // (CertManager.getClientExtKeyUsage adds KnownOIDs.ChallengePassword next to clientAuth). TAK Server's own CA adds it when the
 // client calls signClient with a version; in the Microsoft CA mode that flag does not reach this service, so it is added to
@@ -201,6 +217,9 @@ func (s *Signer) Enroll(_ context.Context, csr *x509.CertificateRequest, _ strin
 		SubjectKeyId:          ski,
 		// as TAK Server's own CA: one extended key usage extension, not critical
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	if s.ocspURL != "" {
+		tmpl.OCSPServer = []string{s.ocspURL}
 	}
 	if s.channels {
 		tmpl.UnknownExtKeyUsage = []asn1.ObjectIdentifier{channelsEKU}

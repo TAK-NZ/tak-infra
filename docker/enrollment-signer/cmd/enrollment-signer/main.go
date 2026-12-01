@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto"
 	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
@@ -15,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -23,7 +25,56 @@ import (
 	"github.com/tak-nz/tak-infra/enrollment-signer/backend/kms"
 	"github.com/tak-nz/tak-infra/enrollment-signer/pkg/auth"
 	"github.com/tak-nz/tak-infra/enrollment-signer/pkg/ces"
+	"github.com/tak-nz/tak-infra/enrollment-signer/pkg/ocspresp"
 )
+
+// stringList is a repeatable string flag.
+type stringList []string
+
+func (l *stringList) String() string     { return strings.Join(*l, ",") }
+func (l *stringList) Set(v string) error { *l = append(*l, v); return nil }
+
+// startOCSP runs the OCSP responder (RFC 6960) on a loopback address, for the Enrollment CAs given as
+// <ca certificate PEM>=<openssl ca index file>=<KMS key id>. A failure is logged and does not stop the enrollment:
+// TAK Server then falls back to the CRL, and the health check of the start script raises the alarm.
+func startOCSP(api kms.API, listen string, cas []string, validity, cacheTTL time.Duration) {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil || !net.ParseIP(host).IsLoopback() {
+		log.Fatalf("-ocsp-listen %q: only a loopback IP address is allowed", listen)
+	}
+	var auths []*ocspresp.Authority
+	for _, c := range cas {
+		p := strings.SplitN(c, "=", 3)
+		if len(p) != 3 {
+			log.Fatalf("-ocsp-ca %q: want <ca.pem>=<index file>=<KMS key id>", c)
+		}
+		certs, err := certsFromPEM(p[0])
+		if err != nil || len(certs) < 1 {
+			log.Printf("ocsp: no answers for %s: %v", p[0], err)
+			continue
+		}
+		ks, err := kms.NewKeySigner(context.Background(), api, p[2])
+		if err != nil {
+			log.Printf("ocsp: no answers for %q: %v", certs[0].Subject.CommonName, err)
+			continue
+		}
+		if pub, ok := ks.Public().(interface{ Equal(crypto.PublicKey) bool }); !ok || !pub.Equal(certs[0].PublicKey) {
+			log.Printf("ocsp: no answers for %q: the KMS key is not the key of the certificate", certs[0].Subject.CommonName)
+			continue
+		}
+		auths = append(auths, &ocspresp.Authority{Cert: certs[0], Signer: ks, IndexPath: p[1]})
+		log.Printf("ocsp: answers for %q (index %s)", certs[0].Subject.CommonName, p[1])
+	}
+	srv := &http.Server{
+		Addr:              listen,
+		Handler:           ocspresp.New(auths, validity, cacheTTL),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	go func() { log.Printf("ocsp: the responder stopped: %v", srv.ListenAndServe()) }()
+}
 
 func certsFromPEM(path string) ([]*x509.Certificate, error) {
 	data, err := os.ReadFile(path) // #nosec G304 -- path comes from the start script
@@ -54,6 +105,12 @@ func main() {
 	chainFile := flag.String("ca-chain", "", "PEM file: the Enrollment CA certificate first, then the certificates above it up to the Root CA")
 	validityDays := flag.Int("validity-days", 365, "lifetime of a client certificate in days (cut to what the Enrollment CA has left)")
 	channels := flag.Bool("channels", true, "add the channels-enabled key usage to every client certificate (what TAK Server's own CA does for clients that ask)")
+	ocspListen := flag.String("ocsp-listen", "", "address of the OCSP responder (a loopback address); empty turns the responder off")
+	ocspURL := flag.String("ocsp-url", "", "OCSP responder address to put into every client certificate (Authority Information Access); empty adds none")
+	ocspValidity := flag.Duration("ocsp-validity", 10*time.Minute, "how long an OCSP answer is valid (nextUpdate)")
+	ocspCache := flag.Duration("ocsp-cache", time.Minute, "how long a signed OCSP answer is reused for the same serial (0 turns it off)")
+	var ocspCAs stringList
+	flag.Var(&ocspCAs, "ocsp-ca", "an Enrollment CA that the OCSP responder answers for: <ca.pem>=<openssl ca index file>=<KMS key id> (repeatable)")
 	flag.Parse()
 
 	user, pass := os.Getenv("ENROLLMENT_SIGNER_USER"), os.Getenv("ENROLLMENT_SIGNER_PASSWORD")
@@ -82,6 +139,10 @@ func main() {
 	signer, err := kms.New(context.Background(), awskms.NewFromConfig(cfg), *keyID, chain[0], rest, time.Duration(*validityDays)*24*time.Hour, *channels)
 	if err != nil {
 		log.Fatal(err)
+	}
+	signer.WithOCSP(*ocspURL)
+	if *ocspListen != "" {
+		startOCSP(awskms.NewFromConfig(cfg), *ocspListen, ocspCAs, *ocspValidity, *ocspCache)
 	}
 	authn := &auth.UsernamePasswordAuthenticator{Validate: func(u, p string) error {
 		okUser := subtle.ConstantTimeCompare([]byte(u), []byte(user))
