@@ -159,7 +159,9 @@ crl_revoke_serial() { # alias serial(hex) notAfter(date) subject(/O=..) reason
   [[ " ${CRL_REASONS} " == *" ${reason} "* ]] || { log "crl: unknown reason '${reason}' (use ${CRL_REASONS})"; return 1; }
   ca="$(crl_ca_cert "${alias}")"
   [[ -n "${ca}" && -s "${ca}" ]] || { log "crl: ${alias} is not in the trust manifest"; return 1; }
-  serial="$(printf '%X' "$((16#${serial}))")"
+  # no arithmetic here: bash counts in 64 bits, and a longer serial (a certificate from another issuer) would be cut
+  serial="$(sed 's/^0*//' <<< "${serial}")"
+  [[ -n "${serial}" ]] || { log "crl: the serial is zero"; return 1; }
   (( ${#serial} % 2 )) && serial="0${serial}"
   db="${CRL_DIR}/db/${alias}"
   crl_ensure "${alias}" > /dev/null; [[ -s "$(crl_file "${alias}")" ]] || return 1

@@ -101,6 +101,17 @@ assert_contains "the serial is in the CRL of Enrollment CA 02" "$(openssl crl -i
 assert_eq "the new CRL verifies against the KMS certificate" "$(openssl crl -in "${FILES}/crl/enrollment-ca-02.crl" -CAfile "${FILES}/enrollment-ca.pem" -noout -verify 2>&1 | head -1)" "verify OK"
 assert_eq "the combined file is the CRL of both, in order" "$(cmp "${FILES}/crl/00-all.crl" <(cat "${FILES}/crl/enrollment-ca-01.crl" "${FILES}/crl/enrollment-ca-02.crl") && echo same)" "same"
 
+echo "revocation of a certificate with a serial of more than 64 bits"
+"${KMS}" sign enrollment-ca-02 "${FILES}/enrollment-ca.pem" "${WORK}/c.csr" "${WORK}/c2.pem" 20 client "${WORK}/c.ext" > /dev/null 2>&1
+# a certificate with a 128-bit serial, made with the KMS key by openssl directly (kms-ca.sh uses 64-bit serials)
+LONG=7351248F33D8CA528224CCD5C890A666
+OPENSSL_CONF="${WORK}/openssl-engine.cnf" openssl x509 -req -sha256 -days 20 -in "${WORK}/c.csr" -CA "${FILES}/enrollment-ca.pem" -CAkeyform engine -engine pkcs11 \
+  -CAkey "pkcs11:token=enrollment-ca-02" -set_serial "0x${LONG}" -extensions client -extfile "${WORK}/c.ext" -out "${WORK}/c3.pem" > /dev/null 2>&1
+assert_eq "the test certificate has the 128-bit serial" "$(openssl x509 -in "${WORK}/c3.pem" -noout -serial | cut -d= -f2)" "${LONG}"
+env PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/c3.pem" --no-restart > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh: exit 0" "$?" "0"
+assert_contains "the whole serial is in the CRL, not its last 64 bits" "$(openssl crl -in "${FILES}/crl/enrollment-ca-02.crl" -noout -text)" "Serial Number: ${LONG}"
+
 echo "restore at start: no keystore to restore"
 find "${TMPFS}" -mindepth 1 -delete 2> /dev/null
 assert_eq "pki-bootstrap.sh on a later start: exit 0" "$("${BOOTSTRAP}" > "${WORK}/bootstrap.log" 2>&1; echo $?)" "0"

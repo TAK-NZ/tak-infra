@@ -93,6 +93,9 @@ func TestEnrollIssuesClientCertificateSignedThroughKMS(t *testing.T) {
 	if err := c.CheckSignatureFrom(ca); err != nil {
 		t.Fatal(err)
 	}
+	if c.SerialNumber.Sign() <= 0 || c.SerialNumber.BitLen() > 63 {
+		t.Fatalf("serial %X: must be positive and at most 63 bits (revoke-cert.sh counts in 64 bits)", c.SerialNumber)
+	}
 	if c.IsCA || len(c.DNSNames) != 0 {
 		t.Fatal("a client certificate is not a CA and takes no names from the CSR")
 	}

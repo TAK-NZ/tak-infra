@@ -173,10 +173,13 @@ func (s *Signer) Enroll(_ context.Context, csr *x509.CertificateRequest, _ strin
 		log.Printf("enroll: refused subject=%q: %v", csr.Subject.String(), err)
 		return &backend.EnrollmentResult{Status: backend.Rejected, Message: err.Error()}, nil
 	}
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
+	// 63 random bits, like the serials of the other certificates of this PKI (positive, at most 64 bits: the shell
+	// scripts that revoke a certificate by serial count in 64 bits)
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 63))
 	if err != nil {
 		return nil, err
 	}
+	serial.Add(serial, big.NewInt(1))
 	ski, err := keyID(csr.PublicKey)
 	if err != nil {
 		return nil, err
