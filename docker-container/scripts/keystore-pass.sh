@@ -12,7 +12,12 @@
 #             - the first-boot PKI is not configured (PKI_KMS_CA_KEYS is empty): the PKI of the TAK Server scripts, whose
 #               files the vendor scripts wrote with their default passphrase; or
 #             - the stack was set up for the first-boot PKI but still has the old PKI (ca.pem and no pki-state.json): until
-#               pki-legacy-reset.sh moves it aside, the next start builds the new PKI with the random value.
+#               pki-legacy-reset.sh moves it aside, the next start builds the new PKI with the random value; or
+#             - the stack has a first-boot PKI (pki-state.json) that was built before this passphrase existed: its
+#               takserver.jks opens with the TAK default and not with the secret. It keeps running on the default until
+#               `pki-legacy-reset.sh reset --rebuild` builds the PKI again, with the random value. The files are protected
+#               with the default already, so this is no weaker; without it the first start after the deploy would stop at
+#               the restore of the keystores and ECS would roll the deployment back.
 #           Everything else is `random`, and an empty TAK_KEYSTORE_PASS there is an error (fail closed): the task does not
 #           start, and ECS keeps the previous deployment.
 #
@@ -30,6 +35,10 @@ KS_PASS_LEGACY="atakatak"
 # person to type when a data package asks for it. Declared in a data package as caPassword0.
 PHONE_TRUSTSTORE_PASS="atakatak"
 
+# Does the keystore open with this passphrase? The passphrase goes in by environment variable, never on a command line.
+_keystore_opens() { # file passphrase
+  [[ -s "$1" ]] && command -v keytool > /dev/null && KS_PROBE_PASS="$2" keytool -list -keystore "$1" -storepass:env KS_PROBE_PASS > /dev/null 2>&1
+}
 keystore_pass_init() {
   local dir="${PKI_FILES_DIR:-/opt/tak/certs/files}"
   if [[ -z "${PKI_KMS_CA_KEYS:-}" ]]; then
@@ -46,6 +55,11 @@ keystore_pass_init() {
     if [[ ! "${TAK_KEYSTORE_PASS}" =~ ^[A-Za-z0-9]{24,128}$ ]]; then
       echo "TAK Server - keystore passphrase: ERROR: TAK_KEYSTORE_PASS must be 24 to 128 letters and digits" >&2
       return 1
+    fi
+    if [[ -f "${dir}/pki-state.json" ]] && ! _keystore_opens "${dir}/takserver.jks" "${TAK_KEYSTORE_PASS}" \
+      && _keystore_opens "${dir}/takserver.jks" "${KS_PASS_LEGACY}"; then
+      KS_PASS_MODE="legacy"
+      echo "TAK Server - keystore passphrase: the first-boot PKI of this stack was built with the default passphrase (${dir}/takserver.jks does not open with TAK_KEYSTORE_PASS); keeping the default until pki-legacy-reset.sh reset --rebuild builds the PKI again" >&2
     fi
   fi
   if [[ "${KS_PASS_MODE}" == "legacy" ]]; then

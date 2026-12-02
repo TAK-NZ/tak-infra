@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests of keystore-pass.sh (A-12): which passphrase a script uses, when it fails closed, that it reaches CoreConfig.xml and
 # the health check without being on a command line, and that the default does not appear anywhere else in the scripts.
-# Needs: bash, openssl, xmlstarlet (createCoreConfig.sh), git. No SoftHSM.
+# Needs: bash, openssl, keytool, xmlstarlet (createCoreConfig.sh), git. No SoftHSM.
 # shellcheck source=keystore-pass-env.sh
 source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -u
@@ -42,6 +42,29 @@ find "${FILES}/ca.pem" -delete
 assert_eq "after the reset (the old files are moved away): the secret again" \
   "$(init_in PKI_KMS_CA_KEYS=root-ca-01=x TAK_KEYSTORE_PASS="${GOOD}" PKI_FILES_DIR="${FILES}")" "0 random ${GOOD}"
 
+echo "a first-boot PKI that was built with the default passphrase (before this change)"
+mk_jks() { # file passphrase
+  keytool -genkeypair -alias takserver -keyalg RSA -keysize 2048 -dname "CN=takserver" -validity 2 -keystore "$1" -storepass "$2" -keypass "$2" > /dev/null 2>&1
+}
+echo '{}' > "${FILES}/pki-state.json"
+assert_eq "state file but no takserver.jks: the secret" \
+  "$(init_in PKI_KMS_CA_KEYS=root-ca-01=x TAK_KEYSTORE_PASS="${GOOD}" PKI_FILES_DIR="${FILES}")" "0 random ${GOOD}"
+mk_jks "${FILES}/takserver.jks" "${TEST_KS_LEGACY}"
+assert_eq "takserver.jks opens with the default and not with the secret: the default, until the rebuild" \
+  "$(init_in PKI_KMS_CA_KEYS=root-ca-01=x TAK_KEYSTORE_PASS="${GOOD}" PKI_FILES_DIR="${FILES}")" "0 legacy ${TEST_KS_LEGACY}"
+assert_contains "...and says so" \
+  "$(env -i PATH="${PATH}" PKI_KMS_CA_KEYS=root-ca-01=x TAK_KEYSTORE_PASS="${GOOD}" PKI_FILES_DIR="${FILES}" bash -c 'source "$1"; keystore_pass_init' _ "${SCRIPTS}/keystore-pass.sh" 2>&1)" "pki-legacy-reset.sh reset --rebuild"
+assert_eq "...an invalid secret is still refused" \
+  "$(init_in PKI_KMS_CA_KEYS=root-ca-01=x TAK_KEYSTORE_PASS=short PKI_FILES_DIR="${FILES}" | cut -d' ' -f1)" "1"
+find "${FILES}/takserver.jks" -delete
+mk_jks "${FILES}/takserver.jks" "${GOOD}"
+assert_eq "takserver.jks opens with the secret: the secret" \
+  "$(init_in PKI_KMS_CA_KEYS=root-ca-01=x TAK_KEYSTORE_PASS="${GOOD}" PKI_FILES_DIR="${FILES}")" "0 random ${GOOD}"
+find "${FILES}/takserver.jks" -delete
+mk_jks "${FILES}/takserver.jks" "someOtherPassphrase1234567890"
+assert_eq "takserver.jks opens with neither: the secret (the restore then fails closed)" \
+  "$(init_in PKI_KMS_CA_KEYS=root-ca-01=x TAK_KEYSTORE_PASS="${GOOD}" PKI_FILES_DIR="${FILES}")" "0 random ${GOOD}"
+find "${FILES}/takserver.jks" "${FILES}/pki-state.json" -delete
 echo "fail closed"
 assert_eq "first-boot PKI and no secret: the task must not start" \
   "$(init_in PKI_KMS_CA_KEYS=root-ca-01=x PKI_FILES_DIR="${FILES}" | cut -d' ' -f1)" "1"
