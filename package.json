@@ -1,6 +1,6 @@
 {
   "name": "@tak-nz/tak-infra",
-  "version": "1.0.0",
+  "version": "5.8.103",
   "description": "TAK Server infrastructure for TAK-NZ projects using AWS CDK",
   "private": true,
   "bin": {
