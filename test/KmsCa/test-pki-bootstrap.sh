@@ -6,6 +6,8 @@
 # libp11 "pkcs11" engine, softhsm2, opensc (pkcs11-tool), jq, keytool.
 #   Ubuntu: sudo apt-get install -y softhsm2 opensc libengine-pkcs11-openssl jq default-jre-headless
 # Run from the repository root:  test/KmsCa/test-pki-bootstrap.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
@@ -13,8 +15,9 @@ SCRIPT="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
 run() { "${SCRIPT}" > "${WORK}/run.log" 2>&1; echo $?; }
 rc_is() { local d="$1" want="$2" got; got="$(run)"; assert_eq "${d}" "${got}" "${want}"; }
 subject() { openssl x509 -in "$1" -noout -subject -nameopt RFC2253 | sed 's/^subject=//'; }
-ks_aliases() { keytool -list -keystore "$1" -storepass atakatak 2> /dev/null | grep -E 'trustedCertEntry|PrivateKeyEntry' | cut -d, -f1 | sort | tr '\n' ' ' | sed 's/ $//'; }
-chain_len() { keytool -list -v -keystore "$1" -storepass atakatak 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}'; }
+# the phone truststore keeps the documented constant, every other file has the passphrase of the stack
+ks_aliases() { keytool -list -keystore "$1" -storepass "$([[ "$1" == *truststore-phone* ]] && echo "${TEST_KS_LEGACY}" || echo "${TEST_KS_PASS}")" 2> /dev/null | grep -E 'trustedCertEntry|PrivateKeyEntry' | cut -d, -f1 | sort | tr '\n' ' ' | sed 's/ $//'; }
+chain_len() { keytool -list -v -keystore "$1" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}'; }
 
 # --- not applicable ---------------------------------------------------------------------------
 echo "not applicable"
@@ -101,24 +104,30 @@ assert_eq "admin CN" "$(openssl x509 -in "${FILES}/admin.pem" -noout -subject -n
 
 echo "-- keystores and truststores"
 assert_eq "signing keystore chain is [Cl, S, R]" "$(chain_len "${FILES}/intermediate-ca-signing.jks")" "3"
-assert_eq "signing keystore leads with the Enrollment CA" "$(keytool -list -v -keystore "${FILES}/intermediate-ca-signing.jks" -storepass atakatak 2> /dev/null | grep -m1 'Owner:' | sed 's/Owner: //')" "CN=TAK.NZ Try Enrollment CA 01, O=TAK.NZ"
+assert_eq "signing keystore leads with the Enrollment CA" "$(keytool -list -v -keystore "${FILES}/intermediate-ca-signing.jks" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep -m1 'Owner:' | sed 's/Owner: //')" "CN=TAK.NZ Try Enrollment CA 01, O=TAK.NZ"
 assert_eq "server keystore chain is [L, S, R]" "$(chain_len "${FILES}/takserver.jks")" "3"
 assert_eq "server truststore holds R, S and the Enrollment CA" "$(ks_aliases "${FILES}/truststore-intermediate-ca.jks")" "enrollment-ca-01 intermediate-ca-01 root-ca-01"
 assert_eq "phone truststore holds only S and R" "$(ks_aliases "${FILES}/truststore-phone.jks")" "intermediate-ca-01 root-ca-01"
-assert_eq "phone truststore p12 holds only S and R (trusted certificate entries)" "$(keytool -list -keystore "${FILES}/truststore-phone.p12" -storetype PKCS12 -storepass atakatak 2> /dev/null | grep -c trustedCertEntry)" "2"
+assert_eq "phone truststore p12 holds only S and R (trusted certificate entries)" "$(keytool -list -keystore "${FILES}/truststore-phone.p12" -storetype PKCS12 -storepass "${TEST_KS_LEGACY}" 2> /dev/null | grep -c trustedCertEntry)" "2"
+assert_eq "the phone truststore keeps the documented constant (it goes into data packages)" "$(keytool -list -keystore "${FILES}/truststore-phone.jks" -storepass "${TEST_KS_LEGACY}" > /dev/null 2>&1 && echo opens || echo refused)" "opens"
+assert_eq "the phone truststore does not use the passphrase of the stack" "$(keytool -list -keystore "${FILES}/truststore-phone.jks" -storepass "${TEST_KS_PASS}" > /dev/null 2>&1 && echo opens || echo refused)" "refused"
+assert_eq "the truststore that TAK Server reads uses the passphrase of the stack" "$(keytool -list -keystore "${FILES}/truststore-intermediate-ca.jks" -storepass "${TEST_KS_PASS}" > /dev/null 2>&1 && echo opens || echo refused)" "opens"
+assert_eq "...and not the constant" "$(keytool -list -keystore "${FILES}/truststore-intermediate-ca.jks" -storepass "${TEST_KS_LEGACY}" > /dev/null 2>&1 && echo opens || echo refused)" "refused"
+assert_eq "the federation truststore uses the passphrase of the stack" "$(keytool -list -keystore "${FILES}/fed-truststore.jks" -storepass "${TEST_KS_PASS}" > /dev/null 2>&1 && echo opens || echo refused)" "opens"
+assert_eq "takserver.jks, admin.p12 and admin.key are protected with the passphrase of the stack, not the constant" "$(for f in takserver.jks; do keytool -list -keystore "${FILES}/$f" -storepass "${TEST_KS_LEGACY}" > /dev/null 2>&1 && echo opens-with-constant; done; openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_LEGACY}" -noout > /dev/null 2>&1 && echo p12-opens-with-constant; openssl rsa -in "${FILES}/admin.key" -passin "pass:${TEST_KS_LEGACY}" -noout > /dev/null 2>&1 && echo key-opens-with-constant; echo checked)" "checked"
 assert_eq "federation truststore holds S and R" "$(ks_aliases "${FILES}/fed-truststore.jks")" "intermediate-ca-01 root-ca-01"
 assert_eq "admin.pem and admin.key are a pair (the health check uses them)" \
-  "$([[ "$(openssl x509 -in "${FILES}/admin.pem" -noout -pubkey | sha256sum)" == "$(openssl rsa -in "${FILES}/admin.key" -passin pass:atakatak -pubout 2> /dev/null | sha256sum)" ]] && echo pair)" "pair"
+  "$([[ "$(openssl x509 -in "${FILES}/admin.pem" -noout -pubkey | sha256sum)" == "$(openssl rsa -in "${FILES}/admin.key" -passin "pass:${TEST_KS_PASS}" -pubout 2> /dev/null | sha256sum)" ]] && echo pair)" "pair"
 
 echo "-- PKCS#12 profile (default compat3des) readable by OpenSSL 3 without the legacy provider"
-assert_eq "admin.p12 reads with the default provider" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -noout > /dev/null 2>&1 && echo ok)" "ok"
-assert_contains "admin.p12 uses 3DES, not RC2" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin pass:atakatak -info -noout 2>&1)" "TripleDES"
-assert_not_contains "admin.p12 has no RC2" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin pass:atakatak -info -noout 2>&1)" "RC2"
+assert_eq "admin.p12 reads with the default provider" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -noout > /dev/null 2>&1 && echo ok)" "ok"
+assert_contains "admin.p12 uses 3DES, not RC2" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "TripleDES"
+assert_not_contains "admin.p12 has no RC2" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "RC2"
 
 echo "-- Secrets Manager"
 SECRET="${STUB_SECRETS}/stack_TAK-Server_Enrollment-CA"
 assert_file "the signing keystore is in the secret" "${SECRET}"
-assert_eq "the secret holds [Cl, S, R] with a key" "$(keytool -list -v -keystore "${SECRET}" -storetype PKCS12 -storepass atakatak 2> /dev/null | grep -c 'Entry type: PrivateKeyEntry')" "1"
+assert_eq "the secret holds [Cl, S, R] with a key" "$(keytool -list -v -keystore "${SECRET}" -storetype PKCS12 -storepass "${TEST_KS_PASS}" 2> /dev/null | grep -c 'Entry type: PrivateKeyEntry')" "1"
 
 echo "-- state file"
 assert_eq "state version" "$(jq -r .version "${FILES}/pki-state.json")" "1"
@@ -186,7 +195,7 @@ rc_is "the next start can bootstrap" 0
 echo "P12_PROFILE=aes256"
 fresh c
 ( export P12_PROFILE=aes256; "${SCRIPT}" > "${WORK}/run.log" 2>&1 ) && pass "bootstraps with aes256" || fail "bootstraps with aes256" "$(tail -3 "${WORK}/run.log")"
-assert_contains "admin.p12 uses AES-256" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -info -noout 2>&1)" "AES-256-CBC"
+assert_contains "admin.p12 uses AES-256" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "AES-256-CBC"
 
 # --- custom validities -----------------------------------------------------------------------
 echo "validities are settings"

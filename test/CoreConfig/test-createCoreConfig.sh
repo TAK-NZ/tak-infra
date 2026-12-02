@@ -3,6 +3,8 @@
 # Test script for createCoreConfig.sh
 # Tests various permutations of inputs and validates XML output
 
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../KmsCa/keystore-pass-env.sh"
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -706,7 +708,7 @@ test_certificate_signing_mode() {
         echo "❌ FAIL: $test_name - CA is not MicrosoftCA"; overall_pass=false
     elif grep -q 'TAKServerCAConfig' "$TEST_DIR/CoreConfig.xml"; then
         echo "❌ FAIL: $test_name - a TAKServerCAConfig is still there"; overall_pass=false
-    elif ! grep -q '<MicrosoftCAConfig username="takserver" password="secret-pw" truststore="[^"]*truststore.jks" truststorePass="atakatak" svcUrl="https://localhost:8447" templateName="TAKClient" trustAllHosts="false"/>' "$TEST_DIR/CoreConfig.xml"; then
+    elif ! grep -q '<MicrosoftCAConfig username="takserver" password="secret-pw" truststore="[^"]*truststore.jks" truststorePass="'"${TEST_KS_LEGACY}"'" svcUrl="https://localhost:8447" templateName="TAKClient" trustAllHosts="false"/>' "$TEST_DIR/CoreConfig.xml"; then
         echo "❌ FAIL: $test_name - MicrosoftCAConfig is not as expected"; grep -n 'MicrosoftCAConfig' "$TEST_DIR/CoreConfig.xml" || true; overall_pass=false
     elif ! (cd "$SCRIPT_DIR" && ./validateConfig.sh "$TEST_DIR/CoreConfig.xml" > "$TEST_DIR/validation.log" 2>&1); then
         echo "❌ FAIL: $test_name - signer case XML validation failed"; cat "$TEST_DIR/validation.log"; overall_pass=false

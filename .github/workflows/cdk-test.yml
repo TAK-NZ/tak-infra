@@ -108,6 +108,8 @@ jobs:
         run: test/KmsCa/test-admin-cert-rotate.sh
       - name: Test admin-p12-reexport.sh (admin.p12 readable by OpenSSL 3)
         run: test/KmsCa/test-admin-p12-reexport.sh
+      - name: Test keystore-pass.sh (per-stack keystore passphrase, fail closed)
+        run: test/KmsCa/test-keystore-pass.sh
       - name: Test certbot-renew.sh (Let's Encrypt renewal, cron line, failure metric)
         run: test/KmsCa/test-certbot-renew.sh
       - name: Setup Go (enrollment signer)

@@ -46,12 +46,13 @@ kick_connections() { # cn
   local cn="$1" api="${TAK_API_URL}/Marti/api/subscriptions" p12="${FILES_DIR}/admin.p12" uids uid n=0
   [[ -n "${cn}" ]] || return 0
   [[ -s "${p12}" ]] || { log "no admin certificate (${p12}): the live connections of ${cn} are not dropped"; return 0; }
-  uids="$(curl -sk -m 20 --cert-type P12 --cert "${p12}:${KS_PASS}" "${api}/all" 2> /dev/null \
+  # The passphrase goes to curl on its standard input (a config line), not on the command line
+  uids="$(printf 'cert = "%s:%s"\n' "${p12}" "${KS_PASS}" | curl -sk -m 20 --cert-type P12 -K - "${api}/all" 2> /dev/null \
     | jq -r --arg cn "${cn}" '.data[]? | select(((.dn // "") | split(",") | map(sub("^ +"; "")) | any(. == ("CN=" + $cn)))) | .subscriptionUid' 2> /dev/null)" \
     || { log "could not list the connections of TAK Server: the live connections of ${cn} are not dropped"; return 0; }
   while IFS= read -r uid; do
     [[ "${uid}" =~ ^[A-Za-z0-9:._-]+$ ]] || continue
-    if curl -sk -m 20 -X DELETE --cert-type P12 --cert "${p12}:${KS_PASS}" "${api}/delete/${uid}" > /dev/null 2>&1; then n=$((n + 1)); else log "could not drop connection ${uid}"; fi
+    if printf 'cert = "%s:%s"\n' "${p12}" "${KS_PASS}" | curl -sk -m 20 -X DELETE --cert-type P12 -K - "${api}/delete/${uid}" > /dev/null 2>&1; then n=$((n + 1)); else log "could not drop connection ${uid}"; fi
   done <<< "${uids}"
   log "dropped ${n} live connection(s) of ${cn}"
 }

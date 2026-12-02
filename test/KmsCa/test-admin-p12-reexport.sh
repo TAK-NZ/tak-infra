@@ -3,6 +3,8 @@
 # TAK Server scripts). Needs openssl 3 with the legacy provider, jq not needed. A stub `aws` stands in for
 # Secrets Manager.
 # Run from the repository root:  test/KmsCa/test-admin-p12-reexport.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="${REPO_ROOT}/docker-container/scripts/admin-p12-reexport.sh"
@@ -52,15 +54,15 @@ stack() { # name [-legacy | -legacy -descert | ...]: a files dir with admin.p12 
   FILES="${WORK}/${name}"
   mkdir -p "${FILES}"
   openssl pkcs12 -export "$@" -in "${WORK}/admin.pem" -inkey "${WORK}/admin.key" -certfile "${WORK}/chain.pem" -name admin \
-    -out "${FILES}/admin.p12" -passout pass:atakatak 2> /dev/null
+    -out "${FILES}/admin.p12" -passout "pass:${TEST_KS_LEGACY}" 2> /dev/null
   chmod 644 "${FILES}/admin.p12"
   export PKI_FILES_DIR="${FILES}"
   : > "${STUB_LOG}/aws.log"
   rm -f "${STUB_LOG}/secret.p12"
 }
 run() { "${SCRIPT}" "$@" > "${WORK}/run.log" 2>&1; echo $?; }
-readable() { openssl pkcs12 -in "$1" -passin pass:atakatak -nokeys 2> /dev/null | grep -c "BEGIN CERTIFICATE"; }
-info() { openssl pkcs12 -legacy -in "$1" -passin pass:atakatak -info -noout 2>&1; }
+readable() { openssl pkcs12 -in "$1" -passin "pass:${TEST_KS_LEGACY}" -nokeys 2> /dev/null | grep -c "BEGIN CERTIFICATE"; }
+info() { openssl pkcs12 -legacy -in "$1" -passin "pass:${TEST_KS_LEGACY}" -info -noout 2>&1; }
 
 echo "an RC2-40 admin.p12 (what makeCert.sh writes)"
 stack rc2 -legacy
@@ -76,11 +78,11 @@ assert_eq "OpenSSL 3 reads it now, without the legacy provider (3 certificates)"
 assert_contains "the certificates are 3DES now" "$(info "${FILES}/admin.p12")" "pbeWithSHA1And3-KeyTripleDES-CBC"
 assert_not_contains "no RC2 left" "$(info "${FILES}/admin.p12")" "RC2"
 assert_contains "the MAC is SHA-1 (the compat3des profile)" "$(info "${FILES}/admin.p12")" "MAC: sha1"
-assert_eq "same leaf certificate" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha256)" "${LEAF_FP}"
-assert_eq "same key" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -nocerts -nodes 2> /dev/null | openssl pkey -pubout | sha256sum)" "$(openssl pkey -in "${WORK}/admin.key" -pubout | sha256sum)"
+assert_eq "same leaf certificate" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_LEGACY}" -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha256)" "${LEAF_FP}"
+assert_eq "same key" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_LEGACY}" -nocerts -nodes 2> /dev/null | openssl pkey -pubout | sha256sum)" "$(openssl pkey -in "${WORK}/admin.key" -pubout | sha256sum)"
 assert_eq "same chain (3 certificates, same fingerprints)" \
-  "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -nokeys 2> /dev/null | grep -c BEGIN)" "3"
-assert_eq "friendly name admin" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -nokeys -clcerts 2> /dev/null | grep -m1 friendlyName | awk '{print $2}')" "admin"
+  "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_LEGACY}" -nokeys 2> /dev/null | grep -c BEGIN)" "3"
+assert_eq "friendly name admin" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_LEGACY}" -nokeys -clcerts 2> /dev/null | grep -m1 friendlyName | awk '{print $2}')" "admin"
 assert_eq "the old file is kept as admin.p12.rc2" "$(cmp "${FILES}/admin.p12.rc2" "${WORK}/rc2-original.p12" && echo same)" "same"
 assert_eq "mode 600" "$(stat -c %a "${FILES}/admin.p12")" "600"
 assert_eq "no temporary files" "$(ls "${FILES}" | grep -c '\.new$')" "0"

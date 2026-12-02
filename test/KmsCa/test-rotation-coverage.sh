@@ -6,6 +6,8 @@
 # Enrollment CA 02 (signed by Intermediate CA S through kms-ca.sh). The clock is PKI_ROTATION_NOW.
 # Needs: openssl 3 with the libp11 "pkcs11" engine, softhsm2, opensc, jq, keytool.
 # Run from the repository root:  test/KmsCa/test-rotation-coverage.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
 BOOTSTRAP="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
@@ -53,7 +55,7 @@ cov() { "${COV}" "$@" 2> "${WORK}/err.log"; }
 echo "setup: a first-boot PKI with two Enrollment CAs"
 new_stack main
 printf '[ client ]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=critical,clientAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n' > "${WORK}/ext.cfg"
-openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin pass:atakatak -nodes -nocerts -out "${WORK}/cl1.key" 2> /dev/null
+openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin "pass:${TEST_KS_PASS}" -nodes -nocerts -out "${WORK}/cl1.key" 2> /dev/null
 openssl genrsa -out "${WORK}/cl2.key" 2048 2> /dev/null
 openssl req -new -key "${WORK}/cl2.key" -subj "/O=TAK.NZ/CN=TAK.NZ Try Enrollment CA 02" -out "${WORK}/cl2.csr"
 "${PKI_KMS_CA_SCRIPT}" issue-ca intermediate-ca-01 "${FILES}/intermediate-ca.pem" "${WORK}/cl2.csr" "${WORK}/cl2.pem" 1000 > /dev/null || { echo "cannot sign Cl2"; exit 1; }

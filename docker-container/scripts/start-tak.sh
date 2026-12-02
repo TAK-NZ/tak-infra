@@ -86,6 +86,10 @@ if [ "${PKI_BOOTSTRAP_RC}" -ne 0 ] && [ "${PKI_BOOTSTRAP_RC}" -ne 2 ]; then
     echo "Error: PKI bootstrap failed (exit code ${PKI_BOOTSTRAP_RC})"
     exit 1
 fi
+# The passphrase of the keystores that TAK Server reads (a per-stack secret, or the TAK default on a stack with the PKI of the
+# old flow), exported as KS_PASS for the openssl and keytool calls below. See keystore-pass.sh.
+source /opt/tak/scripts/keystore-pass.sh
+keystore_pass_init || exit 1
 mkdir -p "/opt/tak/certs/files/${TAKSERVER_QuickConnect_LetsEncrypt_Domain:-nodomainset}/"
 # Check if TAK certs exist, otherwise generate them. With several nodes starting on a fresh stack, one node
 # generates and the others wait for the lock, find ca.pem and skip (#7).
@@ -202,7 +206,7 @@ if [[ -f "/etc/letsencrypt/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/ful
         -inkey "/etc/letsencrypt/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/privkey.pem" \
         -out "/opt/tak/certs/files/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/letsencrypt.p12" \
         -name "${TAKSERVER_QuickConnect_LetsEncrypt_Domain}" \
-        -password "pass:atakatak"
+        -password env:KS_PASS
 
     # Remove existing JKS file to prevent keytool from appending
     rm -f "/opt/tak/certs/files/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/letsencrypt.jks"
@@ -210,8 +214,8 @@ if [[ -f "/etc/letsencrypt/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/ful
         # Convert PKCS12 keystore to JKS format for TAK Server
         if ! { yes || :; } | keytool \
             -importkeystore \
-            -srcstorepass "atakatak" \
-            -deststorepass "atakatak" \
+            -srcstorepass:env KS_PASS \
+            -deststorepass:env KS_PASS \
             -destkeystore "/opt/tak/certs/files/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/letsencrypt.jks" \
             -srckeystore "/opt/tak/certs/files/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/letsencrypt.p12" \
             -srcstoretype "pkcs12"; then

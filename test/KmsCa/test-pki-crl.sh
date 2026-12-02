@@ -6,6 +6,8 @@
 # Secrets Manager, CloudWatch and ECS. Client certificates are signed with the real Enrollment CA key of each test stack.
 # Needs: openssl 3 with the libp11 "pkcs11" engine, softhsm2, opensc, jq, keytool.
 # Run from the repository root:  test/KmsCa/test-pki-crl.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
 BOOTSTRAP="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
@@ -27,7 +29,7 @@ crl_number() { openssl crl -in "$1" -noout -crlnumber 2> /dev/null | sed 's/crlN
 issue() { # name cn serial [p12 [capem]]
   local p12="${4:-${TMPFS}/intermediate-ca-signing.p12}" capem="${5:-${FILES}/enrollment-ca.pem}" k
   k="${WORK}/$1.cakey"
-  openssl pkcs12 -in "${p12}" -passin pass:atakatak -nodes -nocerts -out "${k}" 2> /dev/null
+  openssl pkcs12 -in "${p12}" -passin "pass:${TEST_KS_PASS}" -nodes -nocerts -out "${k}" 2> /dev/null
   openssl genrsa -out "${WORK}/$1.key" 2048 2> /dev/null
   openssl req -new -key "${WORK}/$1.key" -subj "/O=TAK.NZ/CN=$2" -out "${WORK}/$1.csr"
   printf '[ client ]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=critical,clientAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n' > "${WORK}/ext.cfg"
@@ -109,7 +111,7 @@ assert_eq "no key in tmpfs and no secret: exit 1" "$(PKI_ENROLLMENT_CA_SECRET=do
 mv "${WORK}/signer.p12" "${TMPFS}/intermediate-ca-signing.p12"
 assert_eq "the CRL and the index are unchanged" "$(sha256sum "$(crl enrollment-ca-01)" "${FILES}/crl/db/enrollment-ca-01/index.txt" | cut -c1-16 | tr '\n' ' ')" "${before} ${idx} "
 # a key that does not belong to the CA: openssl signs, the check of the new CRL fails, and the database must go back
-openssl pkcs12 -export -in "${WORK}/foreign.pem" -inkey "${WORK}/foreign.key" -name intermediate-ca -out "${WORK}/wrong.p12" -passout pass:atakatak 2> /dev/null
+openssl pkcs12 -export -in "${WORK}/foreign.pem" -inkey "${WORK}/foreign.key" -name intermediate-ca -out "${WORK}/wrong.p12" -passout "pass:${TEST_KS_PASS}" 2> /dev/null
 cp -p "${TMPFS}/intermediate-ca-signing.p12" "${WORK}/signer.good"
 cp "${WORK}/wrong.p12" "${TMPFS}/intermediate-ca-signing.p12"
 num="$(cat "${FILES}/crl/db/enrollment-ca-01/crlnumber")"
@@ -144,7 +146,7 @@ issue old "admin" 0xC001
 openssl genrsa -out "${WORK}/cl2.key" 2048 2> /dev/null
 openssl req -new -key "${WORK}/cl2.key" -subj "/O=TAK.NZ/CN=TAK.NZ Try Enrollment CA 02" -out "${WORK}/cl2.csr"
 "${PKI_KMS_CA_SCRIPT}" issue-ca intermediate-ca-01 "${FILES}/intermediate-ca.pem" "${WORK}/cl2.csr" "${WORK}/cl2.pem" 1000 > /dev/null
-openssl pkcs12 -export -in "${WORK}/cl2.pem" -inkey "${WORK}/cl2.key" -certfile <(cat "${FILES}/intermediate-ca.pem" "${FILES}/root-ca.pem") -name intermediate-ca -out "${WORK}/cl2.p12" -passout pass:atakatak 2> /dev/null
+openssl pkcs12 -export -in "${WORK}/cl2.pem" -inkey "${WORK}/cl2.key" -certfile <(cat "${FILES}/intermediate-ca.pem" "${FILES}/root-ca.pem") -name intermediate-ca -out "${WORK}/cl2.p12" -passout "pass:${TEST_KS_PASS}" 2> /dev/null
 "${TRUST}" add enrollment-ca-02 "${WORK}/cl2.pem" server > /dev/null 2>&1
 "${TRUST}" install-signing 2 "${WORK}/cl2.p12" > /dev/null 2>&1
 assert_eq "generation 2 is current" "$(jq -r .numbers.enrollment "${FILES}/pki-state.json")" "2"

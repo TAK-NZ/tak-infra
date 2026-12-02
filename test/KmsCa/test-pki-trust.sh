@@ -6,6 +6,8 @@
 # Enrollment CA is signed by Intermediate CA S through kms-ca.sh), a stub `aws` for Secrets Manager.
 # Needs: openssl 3 with the libp11 "pkcs11" engine, softhsm2, opensc, jq, keytool.
 # Run from the repository root:  test/KmsCa/test-pki-trust.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
 BOOTSTRAP="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
@@ -14,9 +16,11 @@ export StackName=TAK-Test CLUSTER_LOCK_POLL=0.2
 
 new_stack() { fresh "$1"; "${BOOTSTRAP}" > "${WORK}/bootstrap.log" 2>&1 || { echo "bootstrap failed"; tail -5 "${WORK}/bootstrap.log"; exit 1; }; }
 trust() { "${TRUST}" "$@" > "${WORK}/run.log" 2>&1; echo $?; }
-aliases() { keytool -list -keystore "$1" -storepass atakatak 2> /dev/null | grep -E 'trustedCertEntry|PrivateKeyEntry' | cut -d, -f1 | sort | tr '\n' ' ' | sed 's/ $//'; }
+# the phone truststore keeps the documented constant, every other file has the passphrase of the stack
+pass_for() { [[ "$1" == *truststore-phone* ]] && echo "${TEST_KS_LEGACY}" || echo "${TEST_KS_PASS}"; }
+aliases() { keytool -list -keystore "$1" -storepass "$(pass_for "$1")" 2> /dev/null | grep -E 'trustedCertEntry|PrivateKeyEntry' | cut -d, -f1 | sort | tr '\n' ' ' | sed 's/ $//'; }
 fp() { openssl x509 -in "$1" -noout -fingerprint -sha256 | cut -d= -f2; }
-jks_fp() { keytool -list -keystore "$1" -storepass atakatak 2> /dev/null | awk -v a="$2" '/trustedCertEntry|PrivateKeyEntry/ {split($0, x, ","); cur = x[1]} /SHA-256\)/ {if (cur == a) print $NF}'; }
+jks_fp() { keytool -list -keystore "$1" -storepass "$(pass_for "$1")" 2> /dev/null | awk -v a="$2" '/trustedCertEntry|PrivateKeyEntry/ {split($0, x, ","); cur = x[1]} /SHA-256\)/ {if (cur == a) print $NF}'; }
 state() { jq -r "$1" "${FILES}/pki-state.json"; }
 SERVER_JKS=truststore-intermediate-ca.jks; PHONE_JKS=truststore-phone.jks; FED_JKS=fed-truststore.jks
 FILES_SET="truststore-intermediate-ca.jks truststore-intermediate-ca.p12 truststore-phone.jks truststore-phone.p12 fed-truststore.jks"
@@ -59,8 +63,8 @@ assert_eq "apply: exit 10 (changed: TAK Server must restart)" "$(trust apply)" "
 assert_eq "server truststore: R, S, both Enrollment CAs" "$(aliases "${FILES}/${SERVER_JKS}")" "enrollment-ca-01 enrollment-ca-02 intermediate-ca-01 root-ca-01"
 assert_eq "the new entry is the certificate that was added" "$(jks_fp "${FILES}/${SERVER_JKS}" enrollment-ca-02)" "$(fp "${WORK}/cl2.pem")"
 assert_eq "phone and federation truststores are unchanged" "$(aliases "${FILES}/${PHONE_JKS}")/$(aliases "${FILES}/${FED_JKS}")" "intermediate-ca-01 root-ca-01/intermediate-ca-01 root-ca-01"
-assert_eq "the server p12 holds the same four entries" "$(keytool -list -storetype PKCS12 -keystore "${FILES}/truststore-intermediate-ca.p12" -storepass atakatak 2> /dev/null | grep -c trustedCertEntry)" "4"
-assert_eq "the phone p12 holds two" "$(keytool -list -storetype PKCS12 -keystore "${FILES}/truststore-phone.p12" -storepass atakatak 2> /dev/null | grep -c trustedCertEntry)" "2"
+assert_eq "the server p12 holds the same four entries" "$(keytool -list -storetype PKCS12 -keystore "${FILES}/truststore-intermediate-ca.p12" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep -c trustedCertEntry)" "4"
+assert_eq "the phone p12 holds two" "$(keytool -list -storetype PKCS12 -keystore "${FILES}/truststore-phone.p12" -storepass "${TEST_KS_LEGACY}" 2> /dev/null | grep -c trustedCertEntry)" "2"
 assert_eq "the .prev copies are the previous files" "$(for f in ${FILES_SET}; do sha256sum "${FILES}/${f}.prev" | cut -c1-16; done | tr '\n' ' ')" "${before}"
 assert_eq "no marker, no .new files" "$(ls -a "${FILES}" | grep -c -e 'trust-apply' -e '\.new$' -e '\.restore$')" "0"
 assert_eq "modes 644" "$(stat -c %a "${FILES}/${SERVER_JKS}" "${FILES}/truststore-intermediate-ca.p12" | tr '\n' ' ')" "644 644 "
@@ -130,7 +134,7 @@ cp "${WORK}/state-good.json" "${FILES}/pki-state.json"
 assert_eq "the files stayed as they were through these refusals" "$(sums ${FILES_SET})" "${good}"
 
 echo "the signing keystore: a new generation"
-openssl pkcs12 -export -in "${WORK}/cl2.pem" -inkey "${WORK}/cl2.key" -certfile <(cat "${FILES}/intermediate-ca.pem" "${FILES}/root-ca.pem") -name intermediate-ca -out "${WORK}/cl2.p12" -passout pass:atakatak 2> /dev/null
+openssl pkcs12 -export -in "${WORK}/cl2.pem" -inkey "${WORK}/cl2.key" -certfile <(cat "${FILES}/intermediate-ca.pem" "${FILES}/root-ca.pem") -name intermediate-ca -out "${WORK}/cl2.p12" -passout "pass:${TEST_KS_PASS}" 2> /dev/null
 before_secret="$(state '.enrollmentSecret // "none"')"
 assert_eq "before: the current secret is the one of the stack" "$(echo "${before_secret}")/$(state '.numbers.enrollment')" "none/1"
 assert_eq "STUB_SECRET_WRITE_FAILS: install-signing exit 1" "$(STUB_SECRET_WRITE_FAILS=1 "${TRUST}" install-signing 2 "${WORK}/cl2.p12" > "${WORK}/run.log" 2>&1; echo $?)" "1"
@@ -141,7 +145,7 @@ assert_eq "the secret TAK-Test/TAK-Server/Enrollment-CA-02 holds the keystore" "
 assert_eq "it is the current one, number 2" "$(state '.enrollmentSecret')/$(state '.numbers.enrollment')" "TAK-Test/TAK-Server/Enrollment-CA-02/2"
 assert_eq "this node's tmpfs has the new keystore" "$(cmp "${TMPFS}/intermediate-ca-signing.p12" "${WORK}/cl2.p12" && echo same)" "same"
 assert_eq "the JKS that TAK Server reads holds the new key and chain [Cl, S, R]" "$(aliases "${TMPFS}/intermediate-ca-signing.jks")/$(jks_fp "${TMPFS}/intermediate-ca-signing.jks" intermediate-ca)" "intermediate-ca/$(fp "${WORK}/cl2.pem")"
-assert_eq "the chain in it has three certificates" "$(keytool -list -v -keystore "${TMPFS}/intermediate-ca-signing.jks" -storepass atakatak 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}')" "3"
+assert_eq "the chain in it has three certificates" "$(keytool -list -v -keystore "${TMPFS}/intermediate-ca-signing.jks" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}')" "3"
 assert_eq "the EFS name is still a symlink into tmpfs" "$(readlink "${FILES}/intermediate-ca-signing.jks")" "${TMPFS}/intermediate-ca-signing.jks"
 assert_eq "the old keystore secret is untouched" "$(ls "${STUB_SECRETS}" | grep -c 'Enrollment-CA$')" "1"
 assert_eq "install-signing again with the same keystore: exit 0" "$(trust install-signing 2 "${WORK}/cl2.p12")" "0"
@@ -165,7 +169,7 @@ assert_eq "retire-signing without a number or with a word: usage error" "$("${TR
 assert_eq "remove enrollment-ca-01 from the manifest" "$(trust remove enrollment-ca-01)" "0"
 assert_eq "retire-signing 1: exit 0" "$(trust retire-signing 1)" "0"
 assert_eq "the secret of the stack was overwritten twice (the current and the previous version)" "$(grep -c "put-secret-value --secret-id ${PKI_ENROLLMENT_CA_SECRET} " "${STUB_LOG}/aws.log")" "2"
-assert_eq "it holds no keystore any more" "$(openssl pkcs12 -in "${STUB_SECRETS}/stack_TAK-Server_Enrollment-CA" -passin pass:atakatak -nokeys > /dev/null 2>&1 && echo keystore || echo none)" "none"
+assert_eq "it holds no keystore any more" "$(openssl pkcs12 -in "${STUB_SECRETS}/stack_TAK-Server_Enrollment-CA" -passin "pass:${TEST_KS_PASS}" -nokeys > /dev/null 2>&1 && echo keystore || echo none)" "none"
 assert_eq "it is not deleted (a stack resource)" "$(wc -l < "${STUB_LOG}/delete.log")" "0"
 assert_eq "install-signing 3 (the same keystore, for the test)" "$(trust install-signing 3 "${WORK}/cl2.p12")" "0"
 assert_eq "the highest number is 3" "$(state .enrollmentHighest)" "3"
@@ -205,16 +209,16 @@ assert_eq "now the Enrollment CA under A is accepted" "$(trust add enrollment-ca
 assert_eq "the sets of A" "$(state '.trust.entries[] | select(.alias == "intermediate-ca-02-bridge") | .sets | join(",")')" "server,phone,fed"
 echo "replacing the chain in the keystore of a generation"
 cat "${WORK}/A.pem" "${FILES}/intermediate-ca.pem" "${FILES}/root-ca.pem" > "${WORK}/chain-a.pem"
-openssl pkcs12 -export -in "${WORK}/cln.pem" -inkey "${WORK}/cln.key" -certfile "${WORK}/chain-a.pem" -name intermediate-ca -out "${WORK}/cln-a.p12" -passout pass:atakatak 2> /dev/null
+openssl pkcs12 -export -in "${WORK}/cln.pem" -inkey "${WORK}/cln.key" -certfile "${WORK}/chain-a.pem" -name intermediate-ca -out "${WORK}/cln-a.p12" -passout "pass:${TEST_KS_PASS}" 2> /dev/null
 cat "${WORK}/B.pem" "${FILES}/root-ca.pem" > "${WORK}/chain-b.pem"
-openssl pkcs12 -export -in "${WORK}/cln.pem" -inkey "${WORK}/cln.key" -certfile "${WORK}/chain-b.pem" -name intermediate-ca -out "${WORK}/cln-b.p12" -passout pass:atakatak 2> /dev/null
+openssl pkcs12 -export -in "${WORK}/cln.pem" -inkey "${WORK}/cln.key" -certfile "${WORK}/chain-b.pem" -name intermediate-ca -out "${WORK}/cln-b.p12" -passout "pass:${TEST_KS_PASS}" 2> /dev/null
 assert_eq "install-signing 6 with the chain [Cl, A, S_old, R]" "$(trust install-signing 6 "${WORK}/cln-a.p12")" "0"
-assert_eq "the keystore in tmpfs has a chain of 4" "$(keytool -list -v -keystore "${TMPFS}/intermediate-ca-signing.jks" -storepass atakatak 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}')" "4"
+assert_eq "the keystore in tmpfs has a chain of 4" "$(keytool -list -v -keystore "${TMPFS}/intermediate-ca-signing.jks" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}')" "4"
 : > "${STUB_LOG}/aws.log"
 assert_eq "rechain-signing 6 with [Cl, B, R]: exit 0" "$(trust rechain-signing 6 "${WORK}/cln-b.p12")" "0"
 assert_eq "the secret holds the new keystore" "$(cmp "${STUB_SECRETS}/TAK-Test_TAK-Server_Enrollment-CA-06" "${WORK}/cln-b.p12" && echo same)" "same"
 assert_eq "it was a new version of the same secret (put-secret-value), not a new secret" "$(grep -c 'put-secret-value --secret-id TAK-Test/TAK-Server/Enrollment-CA-06 ' "${STUB_LOG}/aws.log")/$(grep -c 'create-secret' "${STUB_LOG}/aws.log")" "1/0"
-assert_eq "this node's tmpfs has it: chain of 3" "$(keytool -list -v -keystore "${TMPFS}/intermediate-ca-signing.jks" -storepass atakatak 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}')" "3"
+assert_eq "this node's tmpfs has it: chain of 3" "$(keytool -list -v -keystore "${TMPFS}/intermediate-ca-signing.jks" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}')" "3"
 assert_eq "the state still says generation 6" "$(state .numbers.enrollment)/$(state .enrollmentSecret)" "6/TAK-Test/TAK-Server/Enrollment-CA-06"
 assert_eq "rechain again with the same file: exit 0, nothing to write" "$(trust rechain-signing 6 "${WORK}/cln-b.p12")" "0"
 assert_contains "...it says so" "$(cat "${WORK}/run.log")" "holds this keystore already"

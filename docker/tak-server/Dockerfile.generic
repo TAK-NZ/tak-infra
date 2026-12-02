@@ -72,6 +72,8 @@ RUN chmod +x /opt/tak/scripts/start-tak.sh \
     && chmod +x /opt/tak/scripts/pki-bootstrap.sh \
     && chmod +x /opt/tak/scripts/cert-metrics.sh \
     && chmod +x /opt/tak/scripts/cluster-lock.sh \
+    && chmod +x /opt/tak/scripts/keystore-pass.sh \
+    && chmod +x /opt/tak/scripts/health-check.sh \
     && chmod +x /opt/tak/scripts/certbot-renew.sh \
     && chmod +x /opt/tak/scripts/server-cert-rotate.sh \
     && chmod +x /opt/tak/scripts/admin-cert-rotate.sh \

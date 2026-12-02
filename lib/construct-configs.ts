@@ -64,6 +64,10 @@ export interface SecretsConfig {
      * Federate Certificate Authority (PEM) secret
      */
     federateCACertificate?: secretsmanager.ISecret;
+    /**
+     * Passphrase of the TAK Server keystores (first-boot PKI only)
+     */
+    keystorePassphrase?: secretsmanager.ISecret;
 
     /**
      * WebTAK OIDC configuration

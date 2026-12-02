@@ -156,6 +156,9 @@ export class TakServer extends Construct {
     if (props.secrets.takserver.federateCACertificate) {
       props.secrets.takserver.federateCACertificate.grantRead(executionRole);
     }
+    if (props.secrets.takserver.keystorePassphrase) {
+      props.secrets.takserver.keystorePassphrase.grantRead(executionRole);
+    }
 
     // Add cross-stack secret access (corrected naming)
     const stackNameComponent = props.contextConfig.stackName;
@@ -557,16 +560,19 @@ export class TakServer extends Construct {
           LDAP_Username: ecs.Secret.fromSecretsManager(props.secrets.takserver.ldapServiceAccount, 'username'),
           LDAP_Password: ecs.Secret.fromSecretsManager(props.secrets.takserver.ldapServiceAccount, 'password')
         }),
+        // The passphrase of the keystores (A-12). Not named TAKSERVER_CoreConfig_*: createCoreConfig.sh prints those when
+        // DEBUG is on. Read by keystore-pass.sh; empty or missing makes a first-boot-PKI stack fail to start (fail closed).
+        ...(props.secrets.takserver.keystorePassphrase && {
+          TAK_KEYSTORE_PASS: ecs.Secret.fromSecretsManager(props.secrets.takserver.keystorePassphrase)
+        }),
         // WebTAK OIDC Client Secret
         ...(props.contextConfig.webtak?.enableOidc && props.secrets.takserver.webTakOidcClientSecret && {
           TAKSERVER_CoreConfig_OAuthServer_Secret: ecs.Secret.fromSecretsManager(props.secrets.takserver.webTakOidcClientSecret)
         })
       },
       healthCheck: {
-        command: [
-          'CMD-SHELL',
-          'curl -ks --cert /opt/tak/certs/files/admin.pem --key /opt/tak/certs/files/admin.key --pass atakatak https://localhost:8443/actuator/health/readiness || exit 1'
-        ],
+        // A script, so that the passphrase of admin.key is neither in the task definition nor on a command line
+        command: ['CMD-SHELL', '/opt/tak/scripts/health-check.sh'],
         interval: Duration.seconds(30),
         timeout: Duration.seconds(30),
         retries: 3,

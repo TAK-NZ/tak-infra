@@ -10,6 +10,8 @@
 # accepts a client certificate when it chains to an anchor of its server truststore (ATAK sends only its leaf).
 # Needs: openssl 3 with the libp11 "pkcs11" engine, softhsm2, opensc, jq, keytool.
 # Run from the repository root:  test/KmsCa/test-rotation-root.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
 BOOTSTRAP="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
@@ -69,10 +71,10 @@ rot() { env PKI_ROTATION_NOW="$(at "${NOWDAY:-0}")" "${ROT}" "$@" > "${WORK}/run
 state() { jq -r "$1" "${FILES}/pki-state.json"; }
 rstate() { jq -r "$1" "${FILES}/rotation-state.json"; }
 fp() { openssl x509 -in "$1" -noout -fingerprint -sha256 | cut -d= -f2; }
-aliases() { keytool -list -keystore "$1" -storepass atakatak 2> /dev/null | grep -E 'trustedCertEntry|PrivateKeyEntry' | cut -d, -f1 | sort | tr '\n' ' ' | sed 's/ $//'; }
+aliases() { keytool -list -keystore "$1" -storepass "$([[ "$1" == *truststore-phone* ]] && echo "${TEST_KS_LEGACY}" || echo "${TEST_KS_PASS}")" 2> /dev/null | grep -E 'trustedCertEntry|PrivateKeyEntry' | cut -d, -f1 | sort | tr '\n' ' ' | sed 's/ $//'; }
 ncerts() { grep -c 'BEGIN CERTIFICATE' "$1"; }
-p12_ncerts() { openssl pkcs12 -in "$1" -passin pass:atakatak -nokeys 2> /dev/null | grep -c 'BEGIN CERTIFICATE'; }
-jks_chain() { keytool -list -v -keystore "$1" -storepass atakatak 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}'; }
+p12_ncerts() { openssl pkcs12 -in "$1" -passin "pass:${TEST_KS_PASS}" -nokeys 2> /dev/null | grep -c 'BEGIN CERTIFICATE'; }
+jks_chain() { keytool -list -v -keystore "$1" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}'; }
 secret_file() { echo "${STUB_SECRETS}/$(echo "$1" | tr '/:' '__')"; }
 metric_count() { grep -c -- "--metric-name $1 .*Phase=$2" "${STUB_LOG}/metrics.log"; }
 ecs_count() { grep -c . "${STUB_LOG}/ecs.log"; }
@@ -80,8 +82,8 @@ pem_of() { openssl x509 -in "$1"; }
 pubkey() { openssl x509 -in "$1" -noout -pubkey | openssl sha256 | cut -d' ' -f2; }
 # a client certificate from the signing key that this node has in tmpfs now
 issue_leaf() { # name -> ${WORK}/leaf-<name>.pem
-  openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin pass:atakatak -nodes -nocerts -out "${WORK}/sk.key" 2> /dev/null
-  openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin pass:atakatak -clcerts -nokeys -out "${WORK}/sk.pem" 2> /dev/null
+  openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin "pass:${TEST_KS_PASS}" -nodes -nocerts -out "${WORK}/sk.key" 2> /dev/null
+  openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin "pass:${TEST_KS_PASS}" -clcerts -nokeys -out "${WORK}/sk.pem" 2> /dev/null
   openssl genrsa -out "${WORK}/lk.key" 2048 2> /dev/null
   openssl req -new -key "${WORK}/lk.key" -subj "/O=TAK.NZ/CN=$1" -out "${WORK}/lk.csr"
   printf '[ client ]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=critical,clientAuth\nauthorityKeyIdentifier=keyid:always\n' > "${WORK}/lk.ext"
@@ -132,8 +134,8 @@ assert_eq "the server truststore: both roots, S, C, Enrollment CA" "$(aliases "$
 assert_eq "the phone truststore: both roots, S, C" "$(aliases "${FILES}/truststore-phone.jks")" "intermediate-ca-01 intermediate-ca-01-cross root-ca-01 root-ca-02"
 assert_eq "the federation truststore: the same" "$(aliases "${FILES}/fed-truststore.jks")" "intermediate-ca-01 intermediate-ca-01-cross root-ca-01 root-ca-02"
 assert_eq "the signing keystore has the chain [Cl, C, R_new]" "$(jks_chain "${TMPFS}/intermediate-ca-signing.jks")" "3"
-assert_eq "...its second certificate is C (it was S)" "$(openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin pass:atakatak -nokeys 2> /dev/null | awk '/BEGIN CERT/{n++} n==2' | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | head -1)" "$(fp "${C}")"
-assert_eq "...and so has the secret of the Enrollment CA (a new version)" "$(p12_ncerts "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")")/$(openssl pkcs12 -in "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")" -passin pass:atakatak -nokeys 2> /dev/null | awk '/BEGIN CERT/{n++} n==3' | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | head -1)" "3/$(fp "${R_NEW}")"
+assert_eq "...its second certificate is C (it was S)" "$(openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin "pass:${TEST_KS_PASS}" -nokeys 2> /dev/null | awk '/BEGIN CERT/{n++} n==2' | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | head -1)" "$(fp "${C}")"
+assert_eq "...and so has the secret of the Enrollment CA (a new version)" "$(p12_ncerts "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")")/$(openssl pkcs12 -in "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")" -passin "pass:${TEST_KS_PASS}" -nokeys 2> /dev/null | awk '/BEGIN CERT/{n++} n==3' | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | head -1)" "3/$(fp "${R_NEW}")"
 assert_eq "enrollment-chain.pem is [C, R_new]" "$(cmp "${FILES}/enrollment-chain.pem" <(cat "${C}" "${R_NEW}") && echo same)" "same"
 assert_eq "ca.pem (the FederateCA secret) is C" "$(fp "${FILES}/ca.pem")" "$(fp "${C}")"
 assert_eq "the server certificate and the Root CA file are unchanged" "$(cmp "${FILES}/takserver.pem" "${WORK}/l-old.pem" && echo same)/$(fp "${FILES}/root-ca.pem")/$(state .numbers.root)" "same/$(fp "${R_OLD}")/1"
@@ -180,10 +182,10 @@ assert_eq "the manifest: R_new, S (the file of C), Enrollment CA" "$(state '[.tr
 assert_eq "the server truststore" "$(aliases "${FILES}/truststore-intermediate-ca.jks")" "enrollment-ca-01 intermediate-ca-01 root-ca-02"
 assert_eq "the phone and federation truststores: S and R_new" "$(aliases "${FILES}/truststore-phone.jks")/$(aliases "${FILES}/fed-truststore.jks")" "intermediate-ca-01 root-ca-02/intermediate-ca-01 root-ca-02"
 assert_eq "the server certificate is new and presents [L, C, R_new]" "$(cmp "${FILES}/takserver.pem" "${WORK}/l-old.pem" > /dev/null && echo same || echo new)/$(jks_chain "${FILES}/takserver.jks")/$(openssl verify -CAfile "${R_NEW}" -untrusted "${C}" "${FILES}/takserver.pem" > /dev/null 2>&1 && echo yes)" "new/3/yes"
-assert_eq "...the second certificate of takserver.p12 is C" "$(openssl pkcs12 -in "${FILES}/takserver.p12" -passin pass:atakatak -nokeys 2> /dev/null | awk '/BEGIN CERT/{n++} n==2' | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | head -1)" "$(fp "${C}")"
+assert_eq "...the second certificate of takserver.p12 is C" "$(openssl pkcs12 -in "${FILES}/takserver.p12" -passin "pass:${TEST_KS_PASS}" -nokeys 2> /dev/null | awk '/BEGIN CERT/{n++} n==2' | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | head -1)" "$(fp "${C}")"
 assert_eq "a phone on {S, R_old} still accepts the server certificate (the S key signs it): retire cuts nobody off" "$(accepts "${PH_OLD}" "${FILES}/takserver.pem")" "yes"
 assert_eq "a phone on {C, R_new} too" "$(accepts "${PH_NEW}" "${FILES}/takserver.pem")" "yes"
-assert_eq "a browser that trusts only R_new accepts the presented chain" "$(openssl verify -CAfile "${R_NEW}" -untrusted <(openssl pkcs12 -in "${FILES}/takserver.p12" -passin pass:atakatak -nokeys 2> /dev/null) "${FILES}/takserver.pem" > /dev/null 2>&1 && echo yes)" "yes"
+assert_eq "a browser that trusts only R_new accepts the presented chain" "$(openssl verify -CAfile "${R_NEW}" -untrusted <(openssl pkcs12 -in "${FILES}/takserver.p12" -passin "pass:${TEST_KS_PASS}" -nokeys 2> /dev/null) "${FILES}/takserver.pem" > /dev/null 2>&1 && echo yes)" "yes"
 assert_eq "the admin certificate carries the new chain" "$(ncerts "${FILES}/admin.pem")/$(p12_ncerts "${FILES}/admin.p12")" "3/4"
 SERVER="$(bundle_of server)"
 assert_eq "the server still accepts the client certificates from before and after" "$(accepts "${SERVER}" "${WORK}/leaf-phone-old.pem")$(accepts "${SERVER}" "${WORK}/leaf-phone-new.pem")" "yesyes"

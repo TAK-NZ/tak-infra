@@ -125,7 +125,7 @@ crl_get_key() { # alias out
     fi
     echo "${b64}" | base64 -d > "${p12}"
   fi
-  openssl pkcs12 -in "${p12}" -passin "pass:${KS_PASS}" -nodes -nocerts -out "$2" 2> /dev/null
+  openssl pkcs12 -in "${p12}" -passin env:KS_PASS -nodes -nocerts -out "$2" 2> /dev/null
   local rc=$?
   find "${p12}" -delete
   (( rc == 0 )) || log "crl: cannot read the key of ${alias}"

@@ -36,7 +36,8 @@ CURL="${CURL_BIN:-curl}"
 now() { echo "${PKI_ROTATION_NOW:-$(date +%s)}"; }
 fail() { echo "rotation-coverage: $*" >&2; exit 1; }
 api() { # path -> JSON on stdout
-  "${CURL}" -sk -f --max-time 30 --cert "${FILES_DIR}/admin.pem" --key "${FILES_DIR}/admin.key" --pass "${KS_PASS}" "${API}$1"
+  # The passphrase goes to curl on its standard input (a config line), not on the command line
+  printf 'pass = "%s"\n' "${KS_PASS}" | "${CURL}" -sk -f --max-time 30 --cert "${FILES_DIR}/admin.pem" --key "${FILES_DIR}/admin.key" -K - "${API}$1"
 }
 
 main() {

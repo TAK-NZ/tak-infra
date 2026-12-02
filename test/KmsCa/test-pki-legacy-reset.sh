@@ -4,6 +4,8 @@
 # by pki-bootstrap.sh (SoftHSM stands in for KMS).
 # Needs: openssl 3 with the libp11 "pkcs11" engine, softhsm2, opensc, jq, keytool.
 # Run from the repository root:  test/KmsCa/test-pki-legacy-reset.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
 BOOTSTRAP="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
@@ -78,7 +80,7 @@ assert_file "the new PKI has its state file" "${FILES}/pki-state.json"
 assert_eq "ca.pem is a new certificate" "$([[ "$(sha256sum "${FILES}/ca.pem" | cut -c1-16)" != "${CA_OLD}" ]] && echo new)" "new"
 assert_eq "no CA key is on the EFS" "$(ls "${FILES}" | grep -c -e 'do-not-share' -e 'intermediate-ca.key')" "0"
 assert_eq "the Root CA is in KMS: root-ca.pem is for a Root CA 01 of the new names" "$(openssl x509 -in "${FILES}/root-ca.pem" -noout -subject -nameopt RFC2253)" "subject=CN=TAK.NZ Try Root CA 01,O=TAK.NZ"
-assert_eq "admin.p12 opens with OpenSSL 3" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -nokeys 2> /dev/null | grep -c 'BEGIN CERT')" "4"
+assert_eq "admin.p12 opens with OpenSSL 3" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -nokeys 2> /dev/null | grep -c 'BEGIN CERT')" "4"
 assert_eq "the file of Let's Encrypt and the hand-made package are untouched" "$(cat "${FILES}/ops.try.tak.nz/letsencrypt.jks")/$(cat "${FILES}/alice.p12")" "le/by hand"
 echo "restore and purge after the new PKI"
 assert_eq "restore: refused, the new PKI is built" "$("${RESET}" restore "${D##*/}" > "${WORK}/run.log" 2>&1; echo $?)" "1"

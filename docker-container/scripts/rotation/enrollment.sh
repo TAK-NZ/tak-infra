@@ -117,7 +117,7 @@ enrollment_create_in() { # workdir new
     # an earlier run stored it and was interrupted: use that key, make no other
     log "enrollment: the secret ${secret} exists: continuing with it"
     signing_fetch "${new}" "${p12}" || { log "ERROR: cannot read the secret ${secret}"; return 1; }
-    openssl pkcs12 -in "${p12}" -passin "pass:${KS_PASS}" -clcerts -nokeys -out "${w}/cl.pem" 2> /dev/null || { log "ERROR: cannot read the keystore of ${secret}"; return 1; }
+    openssl pkcs12 -in "${p12}" -passin env:KS_PASS -clcerts -nokeys -out "${w}/cl.pem" 2> /dev/null || { log "ERROR: cannot read the keystore of ${secret}"; return 1; }
   else
     s_left=$(( ($(cert_enddate "${issuer_pem}") - $(now)) / DAY ))
     days="${ENROLLMENT_DAYS}"
@@ -219,7 +219,7 @@ enrollment_activate() { # old new
     w="$(umask 077; mktemp -d "${TMPFS_DIR}/enrollment.XXXXXX")" || return 1
     p12="${w}/cl.p12"
     if ! signing_fetch "${new}" "${p12}"; then log "ERROR: cannot read the secret of ${new_alias}"; find "${w}" -delete; return 1; fi
-    if [[ "$(openssl pkcs12 -in "${p12}" -passin "pass:${KS_PASS}" -clcerts -nokeys 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null)" \
+    if [[ "$(openssl pkcs12 -in "${p12}" -passin env:KS_PASS -clcerts -nokeys 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null)" \
           != "$(openssl x509 -in "${FILES_DIR}/$(enrollment_copy_of "${new}")" -noout -fingerprint -sha256 2> /dev/null)" ]]; then
       log "ERROR: the secret of ${new_alias} holds another certificate than the manifest"; find "${w}" -delete; return 1
     fi

@@ -18,7 +18,7 @@ admin-p12-reexport.sh             # replace admin.p12 and update the secret
 ```
 
 What it does, in order:
-1. Opens `admin.p12` with the legacy provider (password `P12_PASSWORD`, default `atakatak`). Exits at once with "nothing to do" if the file is readable without the legacy provider already.
+1. Opens `admin.p12` with the legacy provider (password `P12_PASSWORD`, default the keystore passphrase of the stack, see [Keystore passphrase](CERT_ROTATION.md#keystore-passphrase)). Exits at once with "nothing to do" if the file is readable without the legacy provider already.
 2. Exports again, and checks that the new file opens **without** the legacy provider and holds the same certificates (fingerprints, chain) and the same key.
 3. Keeps the old file as `admin.p12.rc2` (once), replaces `admin.p12` by rename (mode 600).
 4. Writes the secret `<StackName>/TAK-Server/Admin-Cert` with `put-secret-value` and the file hash as client request token. `start-tak.sh` uploads with the same token at every start, so it then sees "unchanged". The old secret version stays as `AWSPREVIOUS`.
