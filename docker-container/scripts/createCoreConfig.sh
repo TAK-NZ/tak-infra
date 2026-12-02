@@ -259,6 +259,22 @@ else:
     index = len(children)
 
 target_root.insert(index, source_federation)
+# The preserved section may carry the TAK default passphrase of a PKI that was built before the per-stack passphrase
+# (A-12). Where it points at one of our own keystore files, it takes the passphrase of this stack, or TAK Server cannot
+# open the keystore and the federation port never comes up. A keystore that an admin added from elsewhere keeps its own.
+import os
+legacy, current = os.environ.get("KS_PASS_LEGACY", ""), os.environ.get("KS_PASS", "")
+ours, not_ours = "/opt/tak/certs/files/", ("truststore-phone.", "aws-acm-root.")
+fixed = 0
+if legacy and current and current != legacy:
+    for el in source_federation.iter():
+        for file_attr, pass_attr in (("keystoreFile", "keystorePass"), ("truststoreFile", "truststorePass")):
+            path = el.get(file_attr, "")
+            if el.get(pass_attr) == legacy and path.startswith(ours) and not os.path.basename(path).startswith(not_ours):
+                el.set(pass_attr, current)
+                fixed += 1
+if fixed:
+    print(f"Updated {fixed} keystore passphrase(s) of the preserved <federation> configuration to the passphrase of this stack")
 target_tree.write(target_file, xml_declaration=True, encoding="UTF-8")
 PYEOF
 

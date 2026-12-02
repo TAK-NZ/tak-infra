@@ -91,6 +91,36 @@ if command -v xmlstarlet > /dev/null; then
   assert_eq "random mode: every keystore and truststore of TAK Server has the passphrase of the stack (the LDAPS constant stays)" \
     "$(passes "${WORK}/random.xml")" "keystorePass=\"${GOOD}\" truststorePass=\"${GOOD}\" "
   assert_not_contains "random mode: the default is nowhere in CoreConfig.xml" "$(cat "${WORK}/random.xml")" "${TEST_KS_LEGACY}"
+  # A stack with a first-boot PKI from before the passphrase: its CoreConfig.xml holds a <federation> section that CoreConfig
+  # regeneration keeps (an admin may have changed it). Its keystores of ours take the passphrase of the stack; one that an
+  # admin added from elsewhere keeps its own.
+  cat > "${WORK}/fed.xml" <<XML
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Configuration xmlns="http://bbn.com/marti/xml/config">
+  <federation enabled="true">
+    <federation-server port="9000" v1Enabled="false">
+      <tls keystore="JKS" keystoreFile="/opt/tak/certs/files/takserver.jks" keystorePass="${TEST_KS_LEGACY}" truststore="JKS" truststoreFile="/opt/tak/certs/files/fed-truststore.jks" truststorePass="${TEST_KS_LEGACY}" context="TLSv1.2" keymanager="SunX509"/>
+      <federation-port port="9000" tlsVersion="TLSv1.2"/>
+    </federation-server>
+    <federation-outgoing displayName="partner" address="partner.example.com" port="9001" protocolVersion="2" enabled="true" reconnectInterval="10" maxRetries="10" unlimitedRetries="true" fallbackWait="30"/>
+    <other-tls><tls keystore="JKS" keystoreFile="/srv/partner/own.jks" keystorePass="${TEST_KS_LEGACY}" truststore="JKS" truststoreFile="/opt/tak/certs/files/truststore-phone.jks" truststorePass="${TEST_KS_LEGACY}"/></other-tls>
+  </federation>
+</Configuration>
+XML
+  cp "${WORK}/fed.xml" "${WORK}/fed-random.xml"
+  cc "${WORK}/fed-random.xml" PKI_KMS_CA_KEYS=root-ca-01=x PKI_FILES_DIR="${FILES}" TAK_KEYSTORE_PASS="${GOOD}"
+  fed="$(xmllint --xpath "//*[local-name()='federation-server']/*[local-name()='tls']" "${WORK}/fed-random.xml" 2> /dev/null)"
+  assert_contains "random mode: the preserved federation server has the passphrase of the stack (keystore)" "${fed}" "keystorePass=\"${GOOD}\""
+  assert_contains "random mode: the preserved federation server has the passphrase of the stack (truststore)" "${fed}" "truststorePass=\"${GOOD}\""
+  other="$(xmllint --xpath "//*[local-name()='other-tls']" "${WORK}/fed-random.xml" 2> /dev/null)"
+  assert_contains "random mode: a keystore from elsewhere keeps its own passphrase" "${other}" "keystoreFile=\"/srv/partner/own.jks\" keystorePass=\"${TEST_KS_LEGACY}\""
+  assert_contains "random mode: the phone truststore keeps its constant" "${other}" "truststoreFile=\"/opt/tak/certs/files/truststore-phone.jks\" truststorePass=\"${TEST_KS_LEGACY}\""
+  assert_contains "random mode: the admin's federation-outgoing is kept" "$(cat "${WORK}/fed-random.xml")" 'address="partner.example.com"'
+  assert_not_contains "random mode: the log has no passphrase" "$(cat "${WORK}/fed-random.xml.log")" "${GOOD}"
+  cp "${WORK}/fed.xml" "${WORK}/fed-legacy.xml"
+  cc "${WORK}/fed-legacy.xml" PKI_FILES_DIR="${FILES}"
+  assert_eq "legacy mode: the preserved federation section is not touched" \
+    "$(xmllint --xpath "//*[local-name()='federation-server']/*[local-name()='tls']" "${WORK}/fed-legacy.xml" 2> /dev/null | grep -o '\(keystore\|truststore\)Pass="[^"]*"' | sort -u | tr '\n' ' ')" "keystorePass=\"${TEST_KS_LEGACY}\" truststorePass=\"${TEST_KS_LEGACY}\" "
   cc "${WORK}/legacy.xml" PKI_FILES_DIR="${FILES}"
   assert_eq "legacy mode: the TAK default, as before" \
     "$(passes "${WORK}/legacy.xml")" "keystorePass=\"${TEST_KS_LEGACY}\" truststorePass=\"${TEST_KS_LEGACY}\" "
