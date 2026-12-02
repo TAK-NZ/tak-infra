@@ -10,7 +10,13 @@
 
 ## Version History
 
-### Pending Release
+Release numbers follow the TAK Server release that a version deploys: v5.8.103 deploys TAK Server 5.8-RELEASE-103, and `package.json` carries the same number. Each section lists what changed while that TAK Server release was the one in `cdk.json`, so a capability appears under the release it first shipped with. Changes that are not yet in a release go under Unreleased. The versions up to v2.2.0 are from before TAK.NZ numbered its releases after TAK Server.
+
+### Unreleased
+
+### v5.8.103 (2026-11-18)
+
+- :arrow_up: Dependency update: `npm audit` is clean again (`cross-spawn` critical advisory GHSA-ghv9-86vm-4v8m, fixed through `npm update`). `aws-cdk-lib` (2.278.0) and `aws-cdk` (2.1149.0) were already the latest versions.
 - :tada: OCSP for the client certificates of an Enrollment CA with its key in KMS (`pki.kmsCa.enrollmentOcsp`, on whenever the Enrollment CA key is in KMS; context `pkiEnrollmentOcsp=false` switches it off). A revoked certificate is refused for a new connection within a second, on ports 8089 and 8443, with no restart of TAK Server; before, a revocation needed a rolling deployment of 4 to 9 minutes. The enrollment signer has a loopback OCSP responder (`127.0.0.1:2560`, `pkg/ocspresp`) that answers from the revocation index of `revoke-cert.sh` and signs with the Enrollment CA key in KMS, and puts its address into every client certificate it issues (certificates issued before need to be regenerated). `createCoreConfig.sh` writes `enableOCSP="true"`, and the API process gets `ocsp.enable=true` through a Java security properties file (the API port never reads `enableOCSP`). `revoke-cert.sh` also drops the live connections of the CN through the API and, for a certificate that carries the address while the responder answers, starts no rolling deployment (the CRL on disk is current for the next start; `--restart` forces one). The CRL stays as the backstop and for older certificates: when the responder does not answer, TAK Server uses the CRL and a revoked certificate is accepted until the next start, so the new alarm `OcspResponderUnhealthy` watches the responder every 5 minutes. Tested on the Dev stack with TAK Server 5.8 (`TAK-NZ/feasibility-studies`, folder `ocsp-revocation`). See `docs/KMS_CA_KEYS.md`, "OCSP".
 - :white_check_mark: Go tests for the responder and the address in the certificate, shell tests for `enrollment-signer.sh ocsp`, the CoreConfig attribute and the dropped connections.
 - :bug: The enrollment signer adds the "channels enabled" key usage (OID 1.2.840.113549.1.9.7) to every client certificate. Found on Test (PDX): the certificates that CloudTAK regenerated for its ETL connections after the rebuild showed "Channels Enabled: Disabled" and no data flowed. TAK Server's own CA adds the usage when the client asks for it, but in the Microsoft CA mode that request does not reach the signer. Certificates issued before this fix have to be regenerated. `ENROLLMENT_SIGNER_CHANNELS=false` switches it off.
@@ -56,6 +62,102 @@
 - :bug: Database construct: switch off the RDS Data API on provisioned clusters. AWS does not support it on T-class instances, and the existing Serverless v2 clusters have it enabled, which makes the change to a provisioned class fail and roll back.
 - :bug: Demo pipeline: the prod-window database override now uses `db.t4g.large` and `ioOptimized=true` (it forced `db.serverless`, which would flip the database back on every run), and passes `ioOptimized=true` for the `[use-prod-db]` path too. AWS allows moving from I/O-Optimized back to Standard only once every 30 days.
 - :white_check_mark: Tests for the Data API flag, storage type, instance-class resolution, the `ioOptimized` override and the new defaults.
+
+### v5.8.79 (2026-09-14)
+
+- :arrow_up: Bump TAK Server to 5.8-RELEASE-79 (from 5.8-RELEASE-75) and Aurora PostgreSQL to 18.4 in both profiles.
+- :white_check_mark: Prune tautological CDK tests and strengthen weak assertions, following the TAK-NZ CDK test cleanup guide.
+- :arrow_up: Upgrade aws-cdk-lib to 2.275.0 and the aws-cdk CLI to 2.1147.0 (constructs already latest). The synthesized prod template is identical across all 62 resources apart from the update timestamp and CDK metadata. Raise `axios` to ^1.21.0 in the WebTAK OIDC setup Lambda, and the `handlebars`, `brace-expansion` and `follow-redirects` override floors past their advisories. `npm audit` goes from 26 findings to 22, none high or critical; the rest is documented in `.npmrc`.
+- :bug: TAK-GPT: agent turns longer than 30 s no longer fail with "Unable to execute HTTP request: null". The Bedrock agent client used the AWS SDK Netty default read timeout of 30 s, so the plugin's own 60 s limit never applied. The read timeout is now `TIMEOUT_AGENT_S + 10`, timeouts and connection failures show "Bot unavailable, try again shortly", and other failures show the root cause.
+- :tada: TAK-GPT: new `route_between` tool in the ArcGIS geocode Lambda. It resolves origin and destination, solves a driving route with the ArcGIS Route_World service, returns distance, traffic-aware drive time and main roads, lists NZTA delays within about 1 km of the route, and re-routes around active full closures. The agents use Claude Sonnet 5.5. On Sonnet 5.5 the average travel turn went from 16.7 s with 5.8 tool calls to 4.4 s with 1.
+- :pencil2: TAK-GPT model benchmark, thinking and incident findings, and the benchmark harness.
+
+### v5.8.75 (2026-09-02)
+
+- :arrow_up: Bump TAK Server to 5.8-RELEASE-75 in both profiles. Upgrade aws-cdk-lib to 2.268.0.
+- :bug: The `deploy:prod`, `synth:prod` and `cdk:diff:prod` scripts and two documentation examples passed `--context env=...`, which `bin/cdk.ts` ignores (it reads `envType`), so they ran the `dev-test` profile. They now pass `envType`.
+
+### v5.8.65 (2026-08-14)
+
+- :arrow_up: Bump TAK Server to 5.8-RELEASE-65 and Aurora PostgreSQL to 18.3. `database.ts` builds the engine version with `AuroraPostgresEngineVersion.of()` because aws-cdk-lib has no named constant for 18.x.
+- :tada: ATAK DataSync plugin templates for TAK Server 5.7 and 5.8 (`plugin-5.7.xml`, `plugin-5.8.xml`, with DataSync APK 4.0.4 for 5.7 and 5.0.1 for 5.8; the 5.6 APK moves from 3.6.5 to 3.7.4). `build-standard-plugins-device-profile.sh` accepted 5.7 and 5.8 but had no case for either, so it built a package without a plugin APK; checked for all five versions (5.4 to 5.8).
+- :bug: LDAP URL no longer carries the base DN (`ldaps://host:636/<baseDn>`). TAK Server's `getGroupInfoByDN()` looks up the fully qualified user DN relative to the connected context, so every X.509 connection (ATAK, CloudTAK, ETL feeds) authenticated but got zero groups and no CoT routing. Found in a production outage.
+- :bug: X.509 revocation checking is on by default (`x509checkRevocation`; the XSD default is `false`, so revoked client certificates were never refused at authentication).
+- :bug: Device profiles: upload the raw settings content instead of a pre-built Mission Package. TAK Server's Device Profile Manager wraps the content in a new Mission Package at delivery with `onReceiveImport` and `onReceiveDelete` set; a pre-built package got wrapped a second time.
+- :bug: TAK-GPT: map markers created by the AI go to the requester only, as chat replies already did (before, to every member of the bot's groups). The presence beacon of the bot is no longer archived.
+- :rocket: Remove the duplicate certificate cleanup cron job, `revoke-duplicate-certs.sh` and `check-expiring-certs.sh` (the latter only printed to stdout).
+- :rocket: GitHub Actions: `checkout` and `setup-node` v7, `configure-aws-credentials` v6 (Node 24), and a workflow that adds new issues to the TAK-NZ Roadmap project.
+- :arrow_up: Upgrade aws-cdk-lib to 2.266.0 and the aws-cdk CLI to 2.1139.0.
+- :pencil2: Move the unimplemented design documents (`CLUSTERING.md`, `CERT_ROTATION.md`, `SCENARIO_TEST_SUITE_PROPOSAL.md`) to `docs/roadmap/`, add the AgentCore migration roadmap, correct the README architecture diagram, and remove pricing figures.
+
+### v5.6.22 (2026-02-26)
+
+- :tada: TAK-GPT plugin (#79 to #82): a TAK Server plugin, built from source in the image, that answers chat messages through Amazon Bedrock in Converse, Knowledge Base or Agent mode. In agent mode a RETURN_CONTROL loop runs the `create_tak_map_marker` tool. `scripts/bedrock/setup-bedrock-agent.py` creates the knowledge base and agent. Bedrock calls time out after 30 s (Converse), 60 s (agent) and 45 s (knowledge base).
+- :tada: Geo Lambdas for the agent: live NZTA and GeoNet GeoJSON (`BedrockGeoJsonLambda`, proximity and text filter) and an ArcGIS geocode Lambda for place search (#83). Marker placement never asks the user for coordinates, and the NZEM icon set path uses `uuid/Folder/NAME.png` for ATAK and CloudTAK.
+- :bug: TAK-GPT chat delivery (#87 to #91): the bot registers by name and UID, replies address the sender by UID (WinTAK uses a Windows SID that a callsign lookup cannot resolve; CloudTAK UIDs with dots were cut by GeoChat parsing), callsigns with parentheses no longer break the reply template, and the LLM call runs asynchronously. Replies carry an explicit `<marti><dest uid=...>`; without it TAK Server broadcast the reply to every reachable subscription. The plugin manager no longer races on `TAKIgniteConfig.xml` (it is created before any TAK Server JVM starts).
+- :tada: Enable WebTAK for the `dev-test` and `prod` profiles.
+- :tada: Second OIDC discovery trust entry in `CoreConfig.xml` for CloudTAK's own Authentik application, so TAK Server validates the bearer tokens of CloudTAK's machine-to-machine access.
+- :bug: `CoreConfig.xml` is regenerated from the version template and the CDK and S3 settings at every start. Before, `createCoreConfig.sh` merged onto the existing file, so a change only applied on the first boot. Only the federation subtree, which TAK Server writes back itself, is kept. Found through a Data Sync (mission CoT UID add) failure caused by an implicit scrubber drop filter. New or newly wired settings: `Input_8089_Archive`, `AlwaysArchiveMissionCot`, `MissionCreateGroupsRegex`, `MissionDeleteRequiresOwner`, `MissionAllowGroupChange`, `MissionBrokerUidAddsFromApi`, `DisableBroadcastMapItems`, `X509useGroupCache(DefaultActive)`. The LDAP `groupNameExtractorRegex` is case-insensitive with an optional prefix. A stale `<urladd>` element with a private IP is gone from the templates. `docs/TAKSERVER_CORECONFIG.md` and `takserver-config.env.example` describe what the script does.
+- :rocket: The TAK image tag comes from a content hash of everything the Dockerfiles copy (`tak-<version>-<branding>-c<hash>`), and `buildRevision` is gone. A fix in `docker-container/scripts` had once not been deployed because nobody bumped the counter. The deploy jobs use the tag of the build job.
+- :bug: ECS and database sizing (#94 to #102): health check intervals relaxed to the AWS and Docker defaults, task CPU and memory doubled (8192 / 16384; `dev-test` later back to 8 GB), Aurora Serverless v2 capacity configurable in `cdk.json` (`dev-test` 2 to 8 ACU, after TAK Server start-up query bursts hit the ceiling), Performance Insights, no duplicate lines from `takserver-plugins.log` and `takserver-retention.log` in the ECS logs.
+- :bug: JVM tuning for the messaging and API processes (`G1HeapRegionSize=16m`, GC diagnostics, heap sizing for Fargate) in `configureInDocker.sh` at build time, after an out-of-memory incident.
+- :bug: NLB access logs use `logAccessLogs()`, which also adds the bucket policy for `delivery.logs.amazonaws.com` (the manual attributes never delivered a log).
+- :rocket: Example config sets `Input_8089_Archive=false`, and the images have `postgresql-client`.
+- :arrow_up: Dependency security updates (aws-cdk-lib 2.238 to 2.263, `axios`, `fast-xml-parser`, `form-data` in the OIDC setup Lambda, `brace-expansion`); `audit-level=high` in `.npmrc` (since raised to `critical`).
+
+### v5.6.20 (2026-02-17)
+
+- :arrow_up: Bump TAK Server to 5.6-RELEASE-20, raise the `dev-test` task memory to 8 GB, upgrade aws-cdk-lib to 2.238.0, and update `CoreConfig.xsd` for the release.
+- :bug: TAK Server images are single-manifest (`LINUX_AMD64`), like the images of the other layers, so no OCI image index is created.
+- :bug: `axios` 1.13.5 (denial of service through `__proto__` in `mergeConfig`).
+
+### v5.6.6 (2025-12-13)
+
+- :arrow_up: Bump TAK Server to 5.6-RELEASE-6.
+- :tada: `webtak.enabled` controls the creation of the WebTAK OIDC provider (default `false`), `enableOidc` configures OIDC without deploying WebTAK, `hideAuthentikApp` hides the application in the Authentik launcher, and `useTakServerLoginPage` is `true` in both profiles. The WebTAK connector settings now override the template defaults, and the OIDC secret is only created when it is needed.
+- :bug: WebTAK application icon upload for Authentik 2025.12 (the `/set_icon/` endpoint is gone: upload to `/api/v3/admin/file/`, then set the icon).
+- :tada: Device profile build scripts: a `standard-settings` profile with the TAK.NZ preferences and a `standard-plugins` profile with the DataSync plugin for TAK Server 5.4, 5.5 and 5.6, with generated UUIDs and file hashes.
+- :rocket: `revoke-duplicate-certs.sh` runs in O(N) instead of O(N²), with 5 parallel revocations and a 10 s curl timeout. RDS Aurora clusters are dual-stack (IPv4 and IPv6).
+- :bug: Certificate cleanup deletes only certificates that are both revoked and expired. Deleting a revoked certificate before it expired un-revoked it (#73).
+- :arrow_up: Security updates for `fast-xml-parser` (RangeError denial of service) and `axios`; jest, ts-jest and ts-node to 29 and 10.
+
+### v5.5.58 (2025-10-08)
+
+- :arrow_up: Bump TAK Server to 5.5-RELEASE-58.
+
+### v5.5.53 (2025-09-16)
+
+- :arrow_up: Bump TAK Server to 5.5-RELEASE-53.
+- :tada: The retention configuration (data retention and mission archiving settings) survives a container replacement: a cron job copies the files to the persistent volume every 5 minutes with `cp -ru`, and the start restores them (#62).
+
+### v5.5.45 (2025-09-07)
+
+- :arrow_up: Bump TAK Server to 5.5-RELEASE-45.
+- :bug: `CoreConfig.xml` for the TAK Server 5.5 schema. The `federation-server` element has its required children (`tls`, `federation-port`, `v1Tls`, `federation-token-authentication`), `network` has `MissionUseGroupsForContents` and `MissionAllowGroupChange`, `queue` has `defaultCoreMaxPoolFactor` and `missionCacheLockTimeoutMilliseconds`, and `cluster` has a new `metricsIntervalSeconds` default. `createCoreConfig.sh` picks the template from the version in `cdk.json`, validates a working copy against the XSD before it writes the file, and creates the `profile` and `locate` elements with their required attributes. The test script reads the TAK version from `cdk.json`.
+
+### v5.4.101 (2025-08-31)
+
+- :arrow_up: Bump TAK Server to 5.4-RELEASE-101 (from 5.4-RELEASE-19).
+- :bug: Version-aware `CoreConfig.xml` templates (#58). Invalid `federation-token-authentication` elements are removed during the merge, and `curl` calls have a timeout and fail on errors.
+- :bug: The deploy workflows keep the commit message in a variable, so quotes and parentheses in it no longer break the shell conditional.
+
+### v5.4.19 (2025-06-27)
+
+The first TAK.NZ releases: a fork of the dfpc-coe TAK Server stack (April to May 2025), and from 27 June 2025 a TypeScript CDK app that replaces its CloudFormation templates.
+
+- :tada: Advanced TAK Server configuration through ECS environment files in an S3 bucket (April 2025). First TAK.NZ version (May 2025): federation support, `preserve_client_ip` on the NLB, more config options, and conditional OAuth server configuration with automatic download of the OIDC certificate.
+- :tada: CDK project structure with the settings in `cdk.json` (`dev-test` and `prod` profiles), context overrides for every setting from the command line (`takServerServicename` and others), and the TAK Server zip from the BaseInfra TAK Images bucket or from the repository root.
+- :tada: GitHub Actions for the Demo and production deployments, with pre-built images in ECR and a local build as fallback, and a check for breaking changes. A fixed task count replaces auto-scaling. See `docs/DOCKER_IMAGE_STRATEGY.md`.
+- :tada: Configuration management (#49): persistent configuration on EFS, an XML merge of `CoreConfig.xml` that keeps local changes (with namespace-aware XPath and a debug mode), a `FederateCA` secret, and the `profile` and `locate` elements.
+- :tada: WebTAK OAuth2/OIDC single sign-on with Authentik: a setup Lambda creates the provider and application, the client secret is in Secrets Manager, and the OAuth section of `CoreConfig.xml` is rebuilt from the CDK settings at every start. See `docs/WEBTAK_OIDC.md`.
+- :rocket: ECS and load balancer: health check start period of 240 s with a 360 s grace period, zero-downtime deployments, a readiness check on `/actuator/health/readiness` with the admin certificate, target group slow start of 3 minutes, no deregistration delay, cross-zone balancing and client IP preservation on the NLB, NLB access logs in the BaseInfra bucket (#38), a database context override (`dev-test` settings by default, `[use-prod-db]` in the commit message for the full production database) for faster pipelines, and the exports `TakAdminCertSecretArn` and `TakServiceName`.
+- :bug: Let's Encrypt: no new certificate request on every deployment, a staging to production switch checked through files, an ECS readiness check that looks at the load balancer targets, `--register-unsafely-without-email` for placeholder addresses, and the ECS permissions that certbot needs.
+- :bug: Build pipeline: no untagged or duplicate images in ECR (`--no-cache`, `--platform linux/amd64`), and string values from `--context` are converted to numbers and booleans.
+- :pencil2: The licence reference is AGPL-3.0-only.
+
+### Earlier releases (before TAK.NZ)
+
+Numbered separately from TAK Server; v1.3.0 is the one for TAK Server 5.4.
 
 ### v2.2.0
 
