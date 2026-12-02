@@ -112,6 +112,62 @@ env PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/c3.pem" --no-restart > "${W
 assert_eq "revoke-cert.sh: exit 0" "$?" "0"
 assert_contains "the whole serial is in the CRL, not its last 64 bits" "$(openssl crl -in "${FILES}/crl/enrollment-ca-02.crl" -noout -text)" "Serial Number: ${LONG}"
 
+echo "revocation with OCSP on: the live connections of the CN are dropped through the API"
+mkdir -p "${WORK}/fakecurl"
+cat > "${WORK}/fakecurl/curl" <<'CURL'
+#!/bin/bash
+echo "$*" >> "${CURL_LOG}"
+case "$*" in
+  *subscriptions/all*) echo '{"data":[{"dn":"CN=client1, OU=TAK Unit, O=TAK.NZ","subscriptionUid":"tls:1"},{"dn":"CN=other, O=TAK.NZ","subscriptionUid":"tls:2"},{"dn":"CN=client1,O=X","subscriptionUid":"tls:3"},{"dn":"CN=client10, O=X","subscriptionUid":"tls:4"}]}' ;;
+esac
+CURL
+chmod +x "${WORK}/fakecurl/curl"
+printf '#!/bin/bash\ncase "$1" in ocsp) exit 0 ;; ocsp-healthy) [ -z "${OCSP_UNHEALTHY:-}" ] ;; *) exit 1 ;; esac\n' > "${WORK}/ocsp-on.sh"; printf '#!/bin/bash\nexit 1\n' > "${WORK}/ocsp-off.sh"; chmod +x "${WORK}/ocsp-on.sh" "${WORK}/ocsp-off.sh"
+export CURL_LOG="${WORK}/curl.log"; : > "${CURL_LOG}"
+env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/c2.pem" --no-restart > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh with OCSP on: exit 0" "$?" "0"
+assert_contains "it lists the connections with the admin certificate" "$(cat "${CURL_LOG}")" "--cert-type P12 --cert ${FILES}/admin.p12:atakatak"
+assert_contains "it drops tls:1 (CN=client1)" "$(cat "${CURL_LOG}")" "-X DELETE"
+assert_eq "it drops the two connections of CN=client1 and no other" "$(grep -c -- '-X DELETE' "${CURL_LOG}"):$(grep -c 'delete/tls:1$\|delete/tls:3$' "${CURL_LOG}")" "2:2"
+assert_contains "the log says how many" "$(cat "${WORK}/run.log")" "dropped 2 live connection(s) of client1"
+assert_contains "the log says the certificate has no OCSP address (it was made without one)" "$(cat "${WORK}/run.log")" "has no OCSP address"
+echo "revocation with OCSP off: nothing is dropped"
+"${KMS}" sign enrollment-ca-02 "${FILES}/enrollment-ca.pem" "${WORK}/c.csr" "${WORK}/c4.pem" 20 client "${WORK}/c.ext" > /dev/null 2>&1
+: > "${CURL_LOG}"
+env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-off.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/c4.pem" --no-restart > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh with OCSP off: exit 0" "$?" "0"
+assert_eq "no call to the API" "$(wc -c < "${CURL_LOG}" | tr -d ' ')" "0"
+echo "revocation with OCSP on and a certificate that carries the OCSP address: no rolling deployment"
+printf '[ client_ocsp ]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=critical,clientAuth\nauthorityInfoAccess=OCSP;URI:http://127.0.0.1:2560\n' > "${WORK}/c-ocsp.ext"
+for n in o1 o2 o3; do "${KMS}" sign enrollment-ca-02 "${FILES}/enrollment-ca.pem" "${WORK}/c.csr" "${WORK}/${n}.pem" 20 client_ocsp "${WORK}/c-ocsp.ext" > /dev/null 2>&1; done
+assert_contains "the test certificate carries the OCSP address" "$(openssl x509 -in "${WORK}/o1.pem" -noout -ext authorityInfoAccess 2>&1)" "OCSP - URI:http://127.0.0.1:2560"
+deploys() { grep -c 'ecs update-service' "${STUB_LOG}/aws.log" 2> /dev/null || true; }
+D0="$(deploys)"; : > "${CURL_LOG}"
+env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/o1.pem" > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh (no --no-restart): exit 0" "$?" "0"
+assert_eq "no rolling deployment was started" "$(( $(deploys) - D0 ))" "0"
+assert_contains "the log says OCSP covers it" "$(cat "${WORK}/run.log")" "OCSP covers this certificate: no rolling deployment"
+assert_contains "the live connections are still dropped" "$(cat "${WORK}/run.log")" "dropped 2 live connection(s) of client1"
+assert_contains "the serial is in the CRL on disk" "$(openssl crl -in "${FILES}/crl/enrollment-ca-02.crl" -noout -text)" "Serial Number: $(openssl x509 -in "${WORK}/o1.pem" -noout -serial | cut -d= -f2)"
+echo "  with --restart the deployment is started anyway"
+D0="$(deploys)"
+env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/o2.pem" --restart > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh --restart: exit 0, one deployment" "$?/$(( $(deploys) - D0 ))" "0/1"
+echo "  the responder does not answer: the deployment is started"
+D0="$(deploys)"
+env OCSP_UNHEALTHY=1 PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/o3.pem" > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh with an unhealthy responder: exit 0, one deployment" "$?/$(( $(deploys) - D0 ))" "0/1"
+assert_contains "the log warns about the responder" "$(cat "${WORK}/run.log")" "the OCSP responder does not answer"
+echo "  a certificate without the address: the deployment is started"
+"${KMS}" sign enrollment-ca-02 "${FILES}/enrollment-ca.pem" "${WORK}/c.csr" "${WORK}/c5.pem" 20 client "${WORK}/c.ext" > /dev/null 2>&1
+D0="$(deploys)"
+env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/c5.pem" > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh without an OCSP address: exit 0, one deployment" "$?/$(( $(deploys) - D0 ))" "0/1"
+echo "a revocation by serial (no certificate at hand) takes the CN from --subject"
+: > "${CURL_LOG}"
+env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" --serial 0ABC12 --ca enrollment-ca-02 --subject /O=TAK.NZ/CN=client1 --not-after "$(date -u -d '+10 days' '+%b %d %H:%M:%S %Y GMT')" --no-restart > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh --serial: exit 0" "$?" "0"
+assert_contains "the connections of CN=client1 are dropped" "$(cat "${WORK}/run.log")" "dropped 2 live connection(s) of client1"
 echo "restore at start: no keystore to restore"
 find "${TMPFS}" -mindepth 1 -delete 2> /dev/null
 assert_eq "pki-bootstrap.sh on a later start: exit 0" "$("${BOOTSTRAP}" > "${WORK}/bootstrap.log" 2>&1; echo $?)" "0"
@@ -140,6 +196,7 @@ assert_contains "start does nothing then" "$(PKI_FILES_DIR="${WORK}/nokey/files"
 # a stand-in for the service: an https server with the files that enrollment-signer.sh passes, and the env it exports
 cat > "${WORK}/fake-signer.sh" <<'EOF'
 #!/bin/bash
+echo "$*" > "${PKI_TMPFS_DIR}/args-seen"
 while [[ $# -gt 0 ]]; do case "$1" in -tls-cert) C="$2"; shift 2 ;; -tls-key) K="$2"; shift 2 ;; -kms-key) echo "$2" > "${PKI_TMPFS_DIR}/kms-key-seen"; shift 2 ;; -ca-chain) echo "$2" > "${PKI_TMPFS_DIR}/chain-seen"; shift 2 ;; *) shift ;; esac; done
 echo "${ENROLLMENT_SIGNER_USER}:${ENROLLMENT_SIGNER_PASSWORD}" > "${PKI_TMPFS_DIR}/creds-seen"
 exec openssl s_server -accept 127.0.0.1:${ENROLLMENT_SIGNER_PORT:-8447} -cert "$C" -key "$K" -www -quiet
@@ -159,6 +216,30 @@ pkill -f "openssl s_server -accept 127.0.0.1:18447" 2> /dev/null
 pkill -f "fake-signer.sh" 2> /dev/null
 pkill -f "enrollment-signer.sh start" 2> /dev/null
 
+echo "enrollment-signer.sh: OCSP"
+export PKI_OCSP_API_SECURITY="${WORK}/ocsp-api.security" CERT_METRICS_SCRIPT=/bin/true
+unset PKI_ENROLLMENT_OCSP
+assert_eq "ocsp: off when PKI_ENROLLMENT_OCSP is not set" "$("${SIGNER_SH}" ocsp && echo yes || echo no)" "no"
+"${SIGNER_SH}" start > "${WORK}/run.log" 2>&1
+assert_eq "without OCSP the service gets no OCSP argument" "$(grep -c 'ocsp' "${PKI_TMPFS_DIR}/args-seen")" "0"
+assert_eq "without OCSP there is no Java property file" "$([[ -e "${PKI_OCSP_API_SECURITY}" ]] && echo yes || echo no)" "no"
+pkill -f "openssl s_server -accept 127.0.0.1:18447" 2> /dev/null; pkill -f "fake-signer.sh" 2> /dev/null; pkill -f "enrollment-signer.sh start" 2> /dev/null
+export PKI_ENROLLMENT_OCSP=1
+assert_eq "ocsp: on with PKI_ENROLLMENT_OCSP=1 and a KMS generation" "$("${SIGNER_SH}" ocsp && echo yes || echo no)" "yes"
+assert_eq "ocsp: off for a stack with a software Enrollment CA" "$(PKI_FILES_DIR="${WORK}/nokey/files" "${SIGNER_SH}" ocsp && echo yes || echo no)" "no"
+"${SIGNER_SH}" start > "${WORK}/run.log" 2>&1
+ARGS="$(cat "${PKI_TMPFS_DIR}/args-seen")"
+assert_contains "the service listens for OCSP on the loopback address" "${ARGS}" "-ocsp-listen 127.0.0.1:2560"
+assert_contains "certificates get the responder address" "${ARGS}" "-ocsp-url http://127.0.0.1:2560"
+assert_contains "it answers for Enrollment CA 02 with its KMS key and its index" "${ARGS}" "-ocsp-ca ${WORK}/main/files/$(jq -r '.trust.entries[] | select(.alias == "enrollment-ca-02") | .file' "${WORK}/main/files/pki-state.json")=${WORK}/main/files/crl/db/enrollment-ca-02/index.txt=33333333-3333-4333-8333-333333333333"
+assert_eq "only the KMS generation is served (the software CA 01 has no key here)" "$(grep -o -- '-ocsp-ca' <<< "${ARGS}" | wc -l | tr -d ' ')" "1"
+assert_eq "the Java property file for the API process is written" "$(cat "${PKI_OCSP_API_SECURITY}")" "ocsp.enable=true"
+assert_contains "the log says OCSP is on" "$(cat "${WORK}/run.log")" "OCSP is on"
+pkill -f "openssl s_server -accept 127.0.0.1:18447" 2> /dev/null; pkill -f "fake-signer.sh" 2> /dev/null; pkill -f "enrollment-signer.sh start" 2> /dev/null
+unset PKI_ENROLLMENT_OCSP
+"${SIGNER_SH}" start > "${WORK}/run.log" 2>&1
+assert_eq "a start without OCSP removes the property file again" "$([[ -e "${PKI_OCSP_API_SECURITY}" ]] && echo yes || echo no)" "no"
+pkill -f "openssl s_server -accept 127.0.0.1:18447" 2> /dev/null; pkill -f "fake-signer.sh" 2> /dev/null; pkill -f "enrollment-signer.sh start" 2> /dev/null
 echo "first boot with the Enrollment CA key in KMS"
 RESET="${REPO_ROOT}/docker-container/scripts/pki-legacy-reset.sh"
 export PKI_KMS_CA_KEYS="${SAVED_KEYS},enrollment-ca-01=44444444-4444-4444-8444-444444444444"

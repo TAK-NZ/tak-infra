@@ -19,10 +19,10 @@ describe('CertificateAlarms construct', () => {
     create();
     const template = Template.fromStack(stack);
     template.resourceCountIs('AWS::CloudWatch::Alarm', CERTIFICATE_ALARMS.length);
-    expect(CERTIFICATE_ALARMS.length).toBe(19);
+    expect(CERTIFICATE_ALARMS.length).toBe(20);
     const names = CERTIFICATE_ALARMS.map(a => a.metric);
     for (const m of ['CertbotRenewalFailure', 'TakServerCertRotated', 'TakServerCertRotationFailed', 'AdminCertRotated', 'AdminCertRotationFailed', 'SigningCARotated',
-      'IntermediateCAExpiryWarning', 'IntermediateCARotationPhase', 'RootCAExpiryWarning', 'RootCARotated', 'RotationCoverageStragglers', 'CAExpired',
+      'IntermediateCAExpiryWarning', 'IntermediateCARotationPhase', 'RootCAExpiryWarning', 'RootCARotated', 'RotationCoverageStragglers', 'OcspResponderUnhealthy', 'CAExpired',
       'RotationStepFailed', 'RotationWaiting', 'RotationSpareKeyMissing', 'CertificateRevoked']) {
       expect(names).toContain(m);
     }

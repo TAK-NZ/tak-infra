@@ -44,6 +44,8 @@ export interface CertificateMetricAlarm {
 
 const EVENT = { periodMinutes: 5, statistic: 'Sum' } as const;
 const DAILY = { periodMinutes: 1440, statistic: 'Maximum' } as const;
+/** A check that emits 0 or 1 every 5 minutes */
+const CHECK = { periodMinutes: 5, statistic: 'Maximum' } as const;
 
 /** The alarms of #129. Thresholds follow #171 (W = 365 d + 90 d buffer). */
 export const CERTIFICATE_ALARMS: readonly CertificateMetricAlarm[] = [
@@ -65,6 +67,7 @@ export const CERTIFICATE_ALARMS: readonly CertificateMetricAlarm[] = [
   { metric: 'RotationSpareKeyMissing', dimensions: { Tier: 'root' }, severity: 'alert', ...DAILY, description: 'No spare Root CA key generation is left: add the next number to pki.kmsCa.rootCaNumbers (#171)' },
   { metric: 'RotationSpareKeyMissing', dimensions: { Tier: 'intermediate' }, severity: 'alert', ...DAILY, description: 'No spare Intermediate CA key generation is left: add the next number to pki.kmsCa.intermediateCaNumbers (#171)' },
   { metric: 'CertificateRevoked', severity: 'alert', ...EVENT, description: 'A client certificate was revoked: it is in force after the next start of TAK Server (#204)' },
+  { metric: 'OcspResponderUnhealthy', severity: 'alert', ...CHECK, description: 'The OCSP responder in the enrollment signer does not answer with a good signature: TAK Server falls back to the CRL, so a revocation is in force only after the next start' },
   { metric: 'CAExpired', severity: 'critical', ...DAILY, description: 'A CA certificate has expired' },
 ];
 

@@ -189,3 +189,22 @@ func TestNewRejectsAMismatchedIssuer(t *testing.T) {
 		t.Fatal("expected an error: the certificate belongs to another key")
 	}
 }
+
+func TestOCSPAddressInCertificate(t *testing.T) {
+	s, _, _ := newSigner(t, time.Now().AddDate(3, 0, 0))
+	k, _ := rsa.GenerateKey(rand.Reader, 2048)
+	csr := csrFor(t, "u", k)
+	s.WithOCSP("http://127.0.0.1:2560")
+	res, err := s.Enroll(context.Background(), csr, "")
+	if err != nil || res.Status != backend.Issued {
+		t.Fatalf("enroll: %v %v", res, err)
+	}
+	if got := res.Certificate.OCSPServer; len(got) != 1 || got[0] != "http://127.0.0.1:2560" {
+		t.Fatalf("the certificate must carry the OCSP address, got %v", got)
+	}
+	s.WithOCSP("")
+	res, _ = s.Enroll(context.Background(), csr, "")
+	if len(res.Certificate.OCSPServer) != 0 {
+		t.Fatal("without an address the certificate must not carry one")
+	}
+}

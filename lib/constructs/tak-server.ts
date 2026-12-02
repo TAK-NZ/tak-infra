@@ -479,6 +479,8 @@ export class TakServer extends Construct {
           PKI_ENROLLMENT_CA_SECRET: this.caKmsKeys.enrollmentCaSecret.secretArn,
           // The Enrollment CA has its key in KMS (docker/enrollment-signer signs client certificates); pkiEnrollmentCaKms=false: software key
           ...(props.contextConfig.pki!.kmsCa!.enrollmentCaKms !== false ? { PKI_ENROLLMENT_KMS: '1' } : {}),
+          // OCSP for the client certificates of that Enrollment CA: on with it; pkiEnrollmentOcsp=false (enrollmentOcsp: false) switches it off
+          ...(props.contextConfig.pki!.kmsCa!.enrollmentCaKms !== false && props.contextConfig.pki!.kmsCa!.enrollmentOcsp !== false ? { PKI_ENROLLMENT_OCSP: '1' } : {}),
           PKI_SERVER_NAMES: [
             props.contextConfig.takserver.servicename,
             props.contextConfig.takserver.hostname,
