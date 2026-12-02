@@ -47,6 +47,11 @@
         "branding": "tak-nz",
         "version": "5.8-RELEASE-103",
         "useS3TAKServerConfigFile": false,
+        "cloudtakOidc": {
+          "enabled": false,
+          "applicationSlug": "cloudtak",
+          "hostname": "map"
+        },
         "letsEncryptMode": "staging",
         "letsEncryptEmail": "admin@tak.nz",
         "enableFederation": true,
@@ -120,6 +125,11 @@
         "branding": "tak-nz",
         "version": "5.8-RELEASE-103",
         "useS3TAKServerConfigFile": true,
+        "cloudtakOidc": {
+          "enabled": false,
+          "applicationSlug": "cloudtak",
+          "hostname": "map"
+        },
         "letsEncryptMode": "production",
         "letsEncryptEmail": "admin@tak.nz",
         "enableFederation": true,

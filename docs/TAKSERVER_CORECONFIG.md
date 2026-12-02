@@ -92,13 +92,17 @@ If `webtak.enableOidc` is not set (or the WebTAK OIDC secret doesn't exist),
 CDK does not set the OAuth variables above, and the S3 file's OAuth settings
 (if any) take effect normally.
 
-`TAKSERVER_CoreConfig_OIDCDiscovery_*` (see below) is **not** touched by CDK
-at all, in any configuration. It exists purely as an S3-config-file
-mechanism for trusting a second OIDC provider (e.g. CloudTAK's own Authentik
-application) alongside WebTAK's `<authServer>` entry, including its client
-secret -- there is no cross-stack CDK wiring for it, by design, since
-tak-infra has no way to resolve CloudTAK-owned values at deploy time and no
-requirement to.
+`TAKSERVER_CoreConfig_OIDCDiscovery_*` (see below) is set by CDK only when
+`takserver.cloudtakOidc.enabled` is `true` (context `cloudtakOidcEnabled`):
+the trust entry for CloudTAK's own Authentik OIDC application. The client ID
+(`cloudtak-<stack>`), the redirect URI and the discovery URI are known when
+TAK Server is deployed, and the client secret is a generated secret of this
+stack (`<stack>/TAK-Server/CloudTAK-OIDC-Client-Secret`) that CloudTAK reads
+and sets on its Authentik provider, so TAK Server does not have to wait for
+CloudTAK. The secret reaches the container as `CLOUDTAK_OIDC_CLIENT_SECRET`
+(not a `TAKSERVER_CoreConfig_*` name, which `DEBUG` prints). With the setting
+off, the S3 file's `OIDCDiscovery_*` settings (if any) take effect as before;
+with it on, CDK wins over the S3 file, so remove them from the file.
 
 ## Configuration Reference
 
@@ -234,12 +238,17 @@ application (separate from WebTAK's), and needs TAK Server to trust its
 tokens for the `/Marti/api/tls/config` cert-enrollment M2M flow.
 
 This element is only generated if `TAKSERVER_CoreConfig_OIDCDiscovery_Name`
-is set. Unlike the WebTAK OAuth settings above, **none of these variables
-are ever set by CDK** -- this is purely an S3 `takserver-config.env`
-mechanism, including the client secret. Use it when running TAK Server with
-CloudTAK and you want TAK Server to trust CloudTAK's own Authentik OIDC
-application for its M2M cert-enrollment flow; leave it entirely unset when
-running without CloudTAK. If neither `OAuthServer_Name` nor
+is set. CDK sets `Name`, `ClientId`, `RedirectUri` and `ConfigurationUri`, and
+the client secret (as `CLOUDTAK_OIDC_CLIENT_SECRET`, which wins over
+`OIDCDiscovery_Secret`), when `takserver.cloudtakOidc.enabled` is `true`.
+**Switch it on after CloudTAK has been deployed**: TAK Server fetches the
+discovery document at request time, and a failed fetch (the CloudTAK
+application does not exist yet, or Authentik is down) makes TAK Server drop
+every external verifier for that request, WebTAK's included. Without CDK, the
+S3 `takserver-config.env` mechanism still works, including a client secret in
+the file, but a stack that sets the secret there must copy it from CloudTAK by
+hand; do not use it for a new stack. Leave the entry unset when running without
+CloudTAK. If neither `OAuthServer_Name` nor
 `OIDCDiscovery_Name` is set, no `<oauth>` element is generated at all. If
 only one is set, the `<oauth>` element contains just that one entry. Per
 `CoreConfig.xsd`, `<authServer>` elements must precede

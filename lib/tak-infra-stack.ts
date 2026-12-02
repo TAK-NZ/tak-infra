@@ -240,6 +240,10 @@ export class TakInfraStack extends cdk.Stack {
 
     }
 
+    // CloudTAK's OIDC application: the client ID is fixed (CloudTAK creates the Authentik provider with it), the secret is generated
+    // by this stack. The trust entry in CoreConfig.xml is switched on with takserver.cloudtakOidc.enabled, after CloudTAK exists.
+    const cloudtakOidcConfig = envConfig.takserver.cloudtakOidc;
+    const cloudtakOidcClientId = cloudtakOidcConfig?.clientId ?? `cloudtak-${envConfig.stackName.toLowerCase()}`;
     // Secrets configuration
     const secrets: SecretsConfig = {
       database: database.masterSecret,
@@ -258,7 +262,14 @@ export class TakInfraStack extends cdk.Stack {
           userInfoUrl: webTakOidcSetup.userInfoUrl,
           jwksUri: webTakOidcSetup.jwksUri
         } : undefined,
-        webTakOidcClientSecret: takSecrets.webTakOidcClientSecret
+        webTakOidcClientSecret: takSecrets.webTakOidcClientSecret,
+        cloudtakOidc: cloudtakOidcConfig?.enabled ? {
+          clientId: cloudtakOidcClientId,
+          clientSecret: takSecrets.cloudtakOidcClientSecret,
+          authentikUrl,
+          applicationSlug: cloudtakOidcConfig.applicationSlug ?? 'cloudtak',
+          cloudtakHostname: cloudtakOidcConfig.hostname ?? 'map'
+        } : undefined
       }
     };
 
@@ -373,6 +384,17 @@ export class TakInfraStack extends cdk.Stack {
         exportName: `${resolvedStackName}-TakKeystorePassSecretArn`
       });
     }
+    // CloudTAK reads the client ID and the secret, creates its Authentik provider with them and logs users in with them
+    new CfnOutput(this, 'CloudTakOidcClientId', {
+      value: cloudtakOidcClientId,
+      description: 'Client ID of the CloudTAK OIDC provider in Authentik',
+      exportName: `${resolvedStackName}-CloudTakOidcClientId`
+    });
+    new CfnOutput(this, 'CloudTakOidcClientSecretArn', {
+      value: takSecrets.cloudtakOidcClientSecret.secretArn,
+      description: 'Secret ARN of the client secret of the CloudTAK OIDC provider in Authentik',
+      exportName: `${resolvedStackName}-CloudTakOidcClientSecretArn`
+    });
     // TAK Server Federate CA Certificate Secret ARN
     new CfnOutput(this, 'TakFederateCACertSecretArn', {
       value: takSecrets.federateCACertificate.secretArn,

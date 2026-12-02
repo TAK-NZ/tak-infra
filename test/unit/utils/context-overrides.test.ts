@@ -87,6 +87,23 @@ describe('Context Overrides', () => {
       expect(result.bedrock?.knowledgeBases).toBeUndefined();
     });
   });
+  describe('takserver.cloudtakOidc.enabled', () => {
+    const appWith = (values: Record<string, unknown>) => ({
+      node: { tryGetContext: (key: string) => values[key] }
+    } as any);
+    const withOidc = (cloudtakOidc?: any) => ({ ...MOCK_CONFIGS.DEV_TEST, takserver: { ...MOCK_CONFIGS.DEV_TEST.takserver, cloudtakOidc } });
+    test('keeps the configured value without an override, and the other settings', () => {
+      const result = applyContextOverrides(appWith({}), withOidc({ enabled: false, hostname: 'cloud' }));
+      expect(result.takserver.cloudtakOidc).toMatchObject({ enabled: false, hostname: 'cloud' });
+    });
+    test('the context cloudtakOidcEnabled switches it on, as a string from the command line', () => {
+      const result = applyContextOverrides(appWith({ cloudtakOidcEnabled: 'true' }), withOidc({ enabled: false, applicationSlug: 'cloudtak' }));
+      expect(result.takserver.cloudtakOidc).toMatchObject({ enabled: true, applicationSlug: 'cloudtak' });
+    });
+    test('unset when neither the config nor the context sets it', () => {
+      expect(applyContextOverrides(appWith({}), withOidc()).takserver.cloudtakOidc?.enabled).toBeUndefined();
+    });
+  });
   describe('pki.kmsCa (#136)', () => {
     const appWith = (ctx: Record<string, string>) => ({ node: { tryGetContext: (k: string) => ctx[k] } }) as any;
     const withKmsCa = (kmsCa?: any) => ({ ...MOCK_CONFIGS.DEV_TEST, pki: kmsCa ? { kmsCa } : undefined });

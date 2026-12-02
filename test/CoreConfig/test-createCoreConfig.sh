@@ -409,6 +409,75 @@ test_oauth_and_oidc_discovery_combined() {
 
 test_oauth_and_oidc_discovery_combined
 
+# Test: the OIDC Discovery client secret of a stack with takserver.cloudtakOidc comes from Secrets Manager as
+# CLOUDTAK_OIDC_CLIENT_SECRET and wins over the S3 file setting; without it the S3 file setting still works.
+test_oidc_discovery_secret_from_secrets_manager() {
+    local test_name="OIDC Discovery client secret from CLOUDTAK_OIDC_CLIENT_SECRET"
+    TEST_COUNT=$((TEST_COUNT + 1))
+
+    echo "=== Test $TEST_COUNT: $test_name ==="
+
+    export PostgresUsername="testuser"
+    export PostgresPassword="testpass"
+    export PostgresURL="postgresql://localhost:5432/testdb"
+    local tak_version=$(grep -o '"version": "[^"]*"' "$SCRIPT_DIR/../../cdk.json" | head -1 | cut -d'"' -f4)
+    export TAK_VERSION="takserver-docker-${tak_version:-5.4-RELEASE-19}"
+    export LDAP_DN="dc=example,dc=com"
+    export LDAP_SECURE_URL="ldaps://ldap.example.com:636"
+    export LDAP_Password="ldappass"
+    export StackName="TestStack"
+    export TAKSERVER_CoreConfig_OIDCDiscovery_Name="CloudTAK"
+    export TAKSERVER_CoreConfig_OIDCDiscovery_ClientId="cloudtak-teststack"
+    export TAKSERVER_CoreConfig_OIDCDiscovery_RedirectUri="https://map.example.com/api/login/oidc/callback"
+    export TAKSERVER_CoreConfig_OIDCDiscovery_ConfigurationUri="https://account.example.com/application/o/cloudtak/.well-known/openid-configuration"
+
+    local ok=true
+    local case secret_attr
+    for case in secrets-manager s3-file; do
+        if [[ "$case" == "secrets-manager" ]]; then
+            export CLOUDTAK_OIDC_CLIENT_SECRET="secret-from-secrets-manager"
+            export TAKSERVER_CoreConfig_OIDCDiscovery_Secret="secret-from-s3-file"
+            secret_attr='secret="secret-from-secrets-manager"'
+        else
+            unset CLOUDTAK_OIDC_CLIENT_SECRET
+            export TAKSERVER_CoreConfig_OIDCDiscovery_Secret="secret-from-s3-file"
+            secret_attr='secret="secret-from-s3-file"'
+        fi
+        TEST_DIR=$(mktemp -d)
+        pushd "$TEST_DIR" > /dev/null
+        mkdir -p tmp/test-tak/certs/files
+        if ! bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1; then
+            echo "❌ FAIL: $test_name ($case) - Script execution failed"
+            cat test_output.log
+            ok=false
+        elif ! grep '<openIdDiscoveryConfiguration ' "$TEST_DIR/CoreConfig.xml" | grep -q -F "$secret_attr"; then
+            echo "❌ FAIL: $test_name ($case) - expected $secret_attr in the openIdDiscoveryConfiguration element"
+            ok=false
+        elif [[ "$case" == "secrets-manager" ]] && grep -q 'secret-from-s3-file' "$TEST_DIR/CoreConfig.xml"; then
+            echo "❌ FAIL: $test_name ($case) - the S3 file value must not appear"
+            ok=false
+        elif ! (cd "$SCRIPT_DIR" && ./validateConfig.sh "$TEST_DIR/CoreConfig.xml" > "$TEST_DIR/validation.log" 2>&1); then
+            echo "❌ FAIL: $test_name ($case) - XML validation failed"
+            cat "$TEST_DIR/validation.log"
+            ok=false
+        fi
+        popd > /dev/null
+        rm -rf "$TEST_DIR"
+    done
+
+    if [[ "$ok" == "true" ]]; then
+        echo "✅ PASS: $test_name"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+    unset CLOUDTAK_OIDC_CLIENT_SECRET TAKSERVER_CoreConfig_OIDCDiscovery_Name TAKSERVER_CoreConfig_OIDCDiscovery_ClientId \
+          TAKSERVER_CoreConfig_OIDCDiscovery_Secret TAKSERVER_CoreConfig_OIDCDiscovery_RedirectUri \
+          TAKSERVER_CoreConfig_OIDCDiscovery_ConfigurationUri
+    echo ""
+}
+test_oidc_discovery_secret_from_secrets_manager
+
 # Test: 8089 input authRequired defaults to true (secure-by-default), and can
 # be explicitly overridden to false.
 #

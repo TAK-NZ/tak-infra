@@ -53,6 +53,12 @@ export class TakSecretsManager extends Construct {
    * WebTAK OIDC client secret (optional)
    */
   public readonly webTakOidcClientSecret?: secretsmanager.Secret;
+  /**
+   * Client secret of CloudTAK's Authentik OIDC provider. Generated here (TAK Server is deployed before CloudTAK); CloudTAK
+   * sets it on its provider and uses it for its own login. Always created, so that CloudTAK can be deployed before the trust
+   * entry is switched on (`takserver.cloudtakOidc.enabled`).
+   */
+  public readonly cloudtakOidcClientSecret: secretsmanager.Secret;
 
   constructor(scope: Construct, id: string, props: SecretsManagerProps) {
     super(scope, id);
@@ -93,6 +99,19 @@ export class TakSecretsManager extends Construct {
         removalPolicy: RemovalPolicy.RETAIN
       });
     }
+    // CloudTAK OIDC client secret (letters and digits only: it goes into an XML attribute). Rotation: change the value here and
+    // deploy CloudTAK, which sets it on the Authentik provider; then restart TAK Server.
+    this.cloudtakOidcClientSecret = new secretsmanager.Secret(this, 'CloudTakOidcClientSecret', {
+      secretName: `${stackName}/TAK-Server/CloudTAK-OIDC-Client-Secret`,
+      description: 'Client secret of the CloudTAK OIDC provider in Authentik (set by CloudTAK, trusted by TAK Server)',
+      encryptionKey: props.kmsKey,
+      generateSecretString: {
+        passwordLength: 64,
+        excludePunctuation: true,
+        includeSpace: false
+      },
+      removalPolicy: removalPolicy
+    });
     // Create WebTAK OIDC client secret if OIDC is enabled
     if (props.contextConfig.webtak?.enableOidc) {
       this.webTakOidcClientSecret = new secretsmanager.Secret(this, 'WebTakOidcClientSecret', {

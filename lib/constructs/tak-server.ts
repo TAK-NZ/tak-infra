@@ -159,6 +159,9 @@ export class TakServer extends Construct {
     if (props.secrets.takserver.keystorePassphrase) {
       props.secrets.takserver.keystorePassphrase.grantRead(executionRole);
     }
+    if (props.secrets.takserver.cloudtakOidc) {
+      props.secrets.takserver.cloudtakOidc.clientSecret.grantRead(executionRole);
+    }
 
     // Add cross-stack secret access (corrected naming)
     const stackNameComponent = props.contextConfig.stackName;
@@ -550,7 +553,14 @@ export class TakServer extends Construct {
           TAKSERVER_CoreConfig_OAuthServer_RedirectUri: `https://${props.contextConfig.takserver.servicename}.${Fn.importValue(props.network.hostedZoneName)}/login/redirect`,
           TAKSERVER_CoreConfig_OAuthServer_AuthEndpoint: props.secrets.takserver.webTakOidc.authorizeUrl,
           TAKSERVER_CoreConfig_OAuthServer_TokenEndpoint: props.secrets.takserver.webTakOidc.tokenUrl
-          
+        }),
+        // Trust for CloudTAK's own OIDC application (second <oauth> entry, resolved through its discovery document). The client ID
+        // is fixed and CloudTAK creates the provider with it; the secret is below. Only with takserver.cloudtakOidc.enabled.
+        ...(props.secrets.takserver.cloudtakOidc && {
+          TAKSERVER_CoreConfig_OIDCDiscovery_Name: 'CloudTAK',
+          TAKSERVER_CoreConfig_OIDCDiscovery_ClientId: props.secrets.takserver.cloudtakOidc.clientId,
+          TAKSERVER_CoreConfig_OIDCDiscovery_RedirectUri: `https://${props.secrets.takserver.cloudtakOidc.cloudtakHostname}.${Fn.importValue(props.network.hostedZoneName)}/api/login/oidc/callback`,
+          TAKSERVER_CoreConfig_OIDCDiscovery_ConfigurationUri: `${props.secrets.takserver.cloudtakOidc.authentikUrl}/application/o/${props.secrets.takserver.cloudtakOidc.applicationSlug}/.well-known/openid-configuration`
         })
       },
       secrets: {
@@ -568,6 +578,11 @@ export class TakServer extends Construct {
         // WebTAK OIDC Client Secret
         ...(props.contextConfig.webtak?.enableOidc && props.secrets.takserver.webTakOidcClientSecret && {
           TAKSERVER_CoreConfig_OAuthServer_Secret: ecs.Secret.fromSecretsManager(props.secrets.takserver.webTakOidcClientSecret)
+        }),
+        // CloudTAK OIDC client secret. Not named TAKSERVER_CoreConfig_*: createCoreConfig.sh prints those when DEBUG is on.
+        // createCoreConfig.sh reads this variable for the OIDCDiscovery entry.
+        ...(props.secrets.takserver.cloudtakOidc && {
+          CLOUDTAK_OIDC_CLIENT_SECRET: ecs.Secret.fromSecretsManager(props.secrets.takserver.cloudtakOidc.clientSecret)
         })
       },
       healthCheck: {
