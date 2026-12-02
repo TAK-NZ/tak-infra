@@ -122,7 +122,7 @@ case "$*" in
 esac
 CURL
 chmod +x "${WORK}/fakecurl/curl"
-printf '#!/bin/bash\n[ "$1" = ocsp ]\n' > "${WORK}/ocsp-on.sh"; printf '#!/bin/bash\nexit 1\n' > "${WORK}/ocsp-off.sh"; chmod +x "${WORK}/ocsp-on.sh" "${WORK}/ocsp-off.sh"
+printf '#!/bin/bash\ncase "$1" in ocsp) exit 0 ;; ocsp-healthy) [ -z "${OCSP_UNHEALTHY:-}" ] ;; *) exit 1 ;; esac\n' > "${WORK}/ocsp-on.sh"; printf '#!/bin/bash\nexit 1\n' > "${WORK}/ocsp-off.sh"; chmod +x "${WORK}/ocsp-on.sh" "${WORK}/ocsp-off.sh"
 export CURL_LOG="${WORK}/curl.log"; : > "${CURL_LOG}"
 env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/c2.pem" --no-restart > "${WORK}/run.log" 2>&1
 assert_eq "revoke-cert.sh with OCSP on: exit 0" "$?" "0"
@@ -137,6 +137,32 @@ echo "revocation with OCSP off: nothing is dropped"
 env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-off.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/c4.pem" --no-restart > "${WORK}/run.log" 2>&1
 assert_eq "revoke-cert.sh with OCSP off: exit 0" "$?" "0"
 assert_eq "no call to the API" "$(wc -c < "${CURL_LOG}" | tr -d ' ')" "0"
+echo "revocation with OCSP on and a certificate that carries the OCSP address: no rolling deployment"
+printf '[ client_ocsp ]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=critical,clientAuth\nauthorityInfoAccess=OCSP;URI:http://127.0.0.1:2560\n' > "${WORK}/c-ocsp.ext"
+for n in o1 o2 o3; do "${KMS}" sign enrollment-ca-02 "${FILES}/enrollment-ca.pem" "${WORK}/c.csr" "${WORK}/${n}.pem" 20 client_ocsp "${WORK}/c-ocsp.ext" > /dev/null 2>&1; done
+assert_contains "the test certificate carries the OCSP address" "$(openssl x509 -in "${WORK}/o1.pem" -noout -ext authorityInfoAccess 2>&1)" "OCSP - URI:http://127.0.0.1:2560"
+deploys() { grep -c 'ecs update-service' "${STUB_LOG}/aws.log" 2> /dev/null || true; }
+D0="$(deploys)"; : > "${CURL_LOG}"
+env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/o1.pem" > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh (no --no-restart): exit 0" "$?" "0"
+assert_eq "no rolling deployment was started" "$(( $(deploys) - D0 ))" "0"
+assert_contains "the log says OCSP covers it" "$(cat "${WORK}/run.log")" "OCSP covers this certificate: no rolling deployment"
+assert_contains "the live connections are still dropped" "$(cat "${WORK}/run.log")" "dropped 2 live connection(s) of client1"
+assert_contains "the serial is in the CRL on disk" "$(openssl crl -in "${FILES}/crl/enrollment-ca-02.crl" -noout -text)" "Serial Number: $(openssl x509 -in "${WORK}/o1.pem" -noout -serial | cut -d= -f2)"
+echo "  with --restart the deployment is started anyway"
+D0="$(deploys)"
+env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/o2.pem" --restart > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh --restart: exit 0, one deployment" "$?/$(( $(deploys) - D0 ))" "0/1"
+echo "  the responder does not answer: the deployment is started"
+D0="$(deploys)"
+env OCSP_UNHEALTHY=1 PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/o3.pem" > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh with an unhealthy responder: exit 0, one deployment" "$?/$(( $(deploys) - D0 ))" "0/1"
+assert_contains "the log warns about the responder" "$(cat "${WORK}/run.log")" "the OCSP responder does not answer"
+echo "  a certificate without the address: the deployment is started"
+"${KMS}" sign enrollment-ca-02 "${FILES}/enrollment-ca.pem" "${WORK}/c.csr" "${WORK}/c5.pem" 20 client "${WORK}/c.ext" > /dev/null 2>&1
+D0="$(deploys)"
+env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/c5.pem" > "${WORK}/run.log" 2>&1
+assert_eq "revoke-cert.sh without an OCSP address: exit 0, one deployment" "$?/$(( $(deploys) - D0 ))" "0/1"
 echo "a revocation by serial (no certificate at hand) takes the CN from --subject"
 : > "${CURL_LOG}"
 env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" --serial 0ABC12 --ca enrollment-ca-02 --subject /O=TAK.NZ/CN=client1 --not-after "$(date -u -d '+10 days' '+%b %d %H:%M:%S %Y GMT')" --no-restart > "${WORK}/run.log" 2>&1

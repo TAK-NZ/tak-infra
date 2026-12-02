@@ -13,6 +13,8 @@
 #   password    the password of the UsernameToken that TAK Server sends (derived from takserver.key, so every node of a
 #               stack computes the same one; only the processes in this container reach the loopback port)
 #   active      exit 0 when the current Enrollment CA is a KMS generation, 1 otherwise
+#   ocsp-healthy  exit 0 when OCSP is on and the responder answers with a signature that verifies (what revoke-cert.sh asks
+#               before it skips the rolling deployment)
 #   ocsp        exit 0 when OCSP is on: the current Enrollment CA is a KMS generation and PKI_ENROLLMENT_OCSP is 1/true.
 #               createCoreConfig.sh then writes enableOCSP="true" and start-tak.sh needs nothing else (this script writes
 #               the Java security property file for the API process).
@@ -117,6 +119,7 @@ write_files() {
 }
 
 cmd_ocsp() { is_active && ocsp_wanted; }
+cmd_ocsp_healthy() { cmd_ocsp && ocsp_probe; }
 cmd_start() {
   find "${OCSP_API_SECURITY}" -delete 2> /dev/null || true
   is_active || { log "the Enrollment CA key is not in KMS: TAK Server signs by itself"; return 0; }
@@ -162,5 +165,6 @@ case "${1:-}" in
   password) cmd_password ;;
   active)   is_active ;;
   ocsp)     cmd_ocsp ;;
-  *) echo "Usage: enrollment-signer.sh start|password|active|ocsp" >&2; exit 2 ;;
+  ocsp-healthy) cmd_ocsp_healthy ;;
+  *) echo "Usage: enrollment-signer.sh start|password|active|ocsp|ocsp-healthy" >&2; exit 2 ;;
 esac

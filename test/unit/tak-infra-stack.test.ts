@@ -154,13 +154,13 @@ describe('TakInfraStack', () => {
       expect(slots).toContain('intermediate-ca-02=');
     });
 
-    test('OCSP for the Enrollment CA is off unless enrollmentOcsp is set, and needs the key in KMS', () => {
+    test('OCSP for the Enrollment CA is on with the key in KMS, off with enrollmentOcsp false or without the key in KMS', () => {
       const envOf = (template: Template) => {
         const defs = Object.values(template.findResources('AWS::ECS::TaskDefinition')) as any[];
         return Object.fromEntries((defs[0].Properties.ContainerDefinitions[0].Environment as any[]).map(e => [e.Name, e.Value]));
       };
-      expect(envOf(build({ kmsCa: { enabled: true, environmentLabel: 'Try' } })).PKI_ENROLLMENT_OCSP).toBeUndefined();
-      expect(envOf(build({ kmsCa: { enabled: true, environmentLabel: 'Try', enrollmentOcsp: true } })).PKI_ENROLLMENT_OCSP).toBe('1');
+      expect(envOf(build({ kmsCa: { enabled: true, environmentLabel: 'Try' } })).PKI_ENROLLMENT_OCSP).toBe('1');
+      expect(envOf(build({ kmsCa: { enabled: true, environmentLabel: 'Try', enrollmentOcsp: false } })).PKI_ENROLLMENT_OCSP).toBeUndefined();
       expect(envOf(build({ kmsCa: { enabled: true, environmentLabel: 'Try', enrollmentOcsp: true, enrollmentCaKms: false } })).PKI_ENROLLMENT_OCSP).toBeUndefined();
     });
     test('the Enrollment CA key in KMS follows the PKI: on by default, off with enrollmentCaKms false', () => {

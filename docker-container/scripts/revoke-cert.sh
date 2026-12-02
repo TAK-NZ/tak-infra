@@ -1,7 +1,7 @@
 #!/bin/bash
 # revoke-cert.sh - revoke a client certificate of an Enrollment CA (#204).
 #
-#   revoke-cert.sh <cert.pem> [--reason REASON] [--no-restart]
+#   revoke-cert.sh <cert.pem> [--reason REASON] [--no-restart | --restart]
 #   revoke-cert.sh --serial HEX --ca enrollment-ca-NN --subject /O=TAK.NZ/CN=name --not-after DATE [--reason REASON] [--no-restart]
 #   revoke-cert.sh --list
 #
@@ -14,11 +14,13 @@
 # Server's own revocation (certadmin API) is immediate and needs no restart; this is for certificates it does not
 # know, such as the admin certificate, and for a leaked key.
 # With OCSP on (PKI_ENROLLMENT_OCSP, enrollment-signer.sh ocsp) a certificate that carries the responder address is
-# refused for new connections within a second, without waiting for the restart, because the responder reads the same
-# index; the script then also drops the live connections of that CN through the API (/Marti/api/subscriptions, admin
-# certificate), since an open connection is not checked again. A certificate without the address (issued before OCSP
-# was switched on) is in force only after the next start, as before. The rolling deployment still follows, so the
-# CRL is current for the API port and for the case that the responder is down.
+# refused for new connections within a second, on port 8089 and on the API port 8443, because the responder reads the
+# same index; the script then also drops the live connections of that CN through the API (/Marti/api/subscriptions,
+# admin certificate), since an open connection is not checked again. **No rolling deployment is started then**, if the
+# responder answers (enrollment-signer.sh ocsp-healthy): the CRL file is current on disk and TAK Server loads it at its
+# next start, whenever that is (a deployment, a rotation). The rolling deployment is still started when the
+# certificate has no OCSP address (issued before OCSP was on, or a revocation by --serial, where the address is not
+# known), when the responder does not answer, or when --restart is given. --no-restart never starts one.
 # Emits the metric CertificateRevoked (alert, #129). Takes the cluster lock `pki-rotation`.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKI_BOOTSTRAP_SOURCE_ONLY=1
@@ -55,7 +57,7 @@ kick_connections() { # cn
 }
 cn_of_subject() { sed -n 's#\(^\|.*[/,]\)CN=\([^/,]*\).*#\2#p' <<< "$1" | head -1; }
 main() {
-  local pem="" serial="" ca="" subject="" notafter="" reason="unspecified" restart=1 do_list=0 rc=0
+  local covered=0 force=0 pem="" serial="" ca="" subject="" notafter="" reason="unspecified" restart=1 do_list=0 rc=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --serial) serial="${2:-}"; shift ;;
@@ -64,6 +66,7 @@ main() {
       --not-after) notafter="${2:-}"; shift ;;
       --reason) reason="${2:-}"; shift ;;
       --no-restart) restart=0 ;;
+      --restart) force=1 ;;
       --list) do_list=1 ;;
       -h | --help) usage ;;
       -*) usage ;;
@@ -87,16 +90,24 @@ main() {
       local cn=""
       if [[ -n "${pem}" ]]; then
         cn="$(cn_of_subject "$(openssl x509 -in "${pem}" -noout -subject -nameopt RFC2253 2> /dev/null | sed 's/^subject= *//')")"
-        openssl x509 -in "${pem}" -noout -ext authorityInfoAccess 2> /dev/null | grep -q 'OCSP' \
-          && log "OCSP: new connections with this certificate are refused from now on" \
-          || log "this certificate has no OCSP address: it is refused after the next start of TAK Server"
+        if openssl x509 -in "${pem}" -noout -ext authorityInfoAccess 2> /dev/null | grep -q 'OCSP'; then
+          if "${ENROLLMENT_SIGNER_SCRIPT}" ocsp-healthy; then
+            covered=1; log "OCSP: new connections with this certificate are refused from now on"
+          else
+            log "WARNING: the OCSP responder does not answer: the certificate is refused only after the next start of TAK Server"
+          fi
+        else
+          log "this certificate has no OCSP address: it is refused after the next start of TAK Server"
+        fi
       else
         cn="$(cn_of_subject "${subject}")"
         log "OCSP: a certificate with an OCSP address is refused from now on, one without it after the next start of TAK Server"
       fi
       kick_connections "${cn}"
     fi
-    if (( restart )); then
+    if (( restart && covered && !force )); then
+      log "OCSP covers this certificate: no rolling deployment (the CRL on disk is current for the next start of TAK Server; --restart starts one now)"
+    elif (( restart )); then
       trigger_deployment || { log "ERROR: the rolling deployment could not be started: the revocation is in force after the next start of TAK Server"; exit 1; }
     else
       if ocsp_on; then log "no restart requested: the CRL is current after the next start of TAK Server (certificates without an OCSP address, and the case that the responder is down)"
