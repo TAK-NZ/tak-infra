@@ -99,7 +99,8 @@ main() {
     if (( restart )); then
       trigger_deployment || { log "ERROR: the rolling deployment could not be started: the revocation is in force after the next start of TAK Server"; exit 1; }
     else
-      log "no restart requested: the revocation is in force after the next start of TAK Server"
+      if ocsp_on; then log "no restart requested: the CRL is current after the next start of TAK Server (certificates without an OCSP address, and the case that the responder is down)"
+      else log "no restart requested: the revocation is in force after the next start of TAK Server"; fi
     fi
     exit 0
   fi
