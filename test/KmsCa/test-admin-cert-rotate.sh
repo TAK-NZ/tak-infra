@@ -8,6 +8,8 @@
 # certificate.
 # Needs: openssl 3 with the libp11 "pkcs11" engine, softhsm2, opensc, jq, keytool.
 # Run from the repository root:  test/KmsCa/test-admin-cert-rotate.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
 BOOTSTRAP="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
@@ -66,7 +68,7 @@ days_left() { echo $(( ( $(date -d "$(openssl x509 -in "$1" -noout -enddate | cu
 fp() { openssl x509 -in "$1" -noout -fingerprint -sha256; }
 fp_plain() { openssl x509 -in "$1" -noout -fingerprint -sha256 | cut -d= -f2; }
 leaf_of_pem() { openssl x509 -in "$1"; }
-p12_certs() { openssl pkcs12 -in "$1" -passin pass:atakatak -nokeys 2> /dev/null | grep -c "BEGIN CERTIFICATE"; }
+p12_certs() { openssl pkcs12 -in "$1" -passin "pass:${TEST_KS_PASS}" -nokeys 2> /dev/null | grep -c "BEGIN CERTIFICATE"; }
 no_leftovers() { echo "$(ls "${TMPFS}" | grep -c -e '^rotate-admin\.' -e '^um\.')/$(ls -A "${FILES}" | grep -c -e '\.new$' -e '\.restore$')/$([[ -e "${FILES}/.locks/admin-cert-rotation.lock" ]] && echo held || echo free)"; }
 
 echo "not applicable"
@@ -106,11 +108,11 @@ assert_contains "client certificate (clientAuth, not a CA)" "$(openssl x509 -in 
 assert_eq "chains to Enrollment CA, Intermediate CA and Root CA" "$(openssl verify -CAfile "${FILES}/root-ca.pem" -untrusted <(cat "${FILES}/intermediate-ca.pem" "${FILES}/enrollment-ca.pem") "${FILES}/admin.pem" 2>&1 | tail -1)" "${FILES}/admin.pem: OK"
 assert_eq "issued by the Enrollment CA" "$(openssl x509 -in "${FILES}/admin.pem" -noout -issuer -nameopt RFC2253)" "issuer=CN=TAK.NZ Try Enrollment CA 01,O=TAK.NZ"
 assert_eq "admin.pem is the certificate, Enrollment CA and Intermediate CA (what the health check sends)" "$(grep -c 'BEGIN CERTIFICATE' "${FILES}/admin.pem")" "3"
-assert_eq "admin.key opens with the keystore password" "$(openssl rsa -in "${FILES}/admin.key" -passin pass:atakatak -check -noout 2>&1)" "RSA key ok"
-assert_eq "admin.key matches the certificate" "$(openssl pkey -in "${FILES}/admin.key" -passin pass:atakatak -pubout | sha256sum)" "$(openssl x509 -in "${FILES}/admin.pem" -noout -pubkey | sha256sum)"
+assert_eq "admin.key opens with the keystore password" "$(openssl rsa -in "${FILES}/admin.key" -passin "pass:${TEST_KS_PASS}" -check -noout 2>&1)" "RSA key ok"
+assert_eq "admin.key matches the certificate" "$(openssl pkey -in "${FILES}/admin.key" -passin "pass:${TEST_KS_PASS}" -pubout | sha256sum)" "$(openssl x509 -in "${FILES}/admin.pem" -noout -pubkey | sha256sum)"
 assert_eq "admin.p12 opens without the legacy provider and holds leaf, Cl, S and R" "$(p12_certs "${FILES}/admin.p12")" "4"
-assert_eq "admin.p12 holds the new certificate" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha256)" "${new_fp}"
-assert_contains "admin.p12 is 3DES with a SHA-1 MAC (compat3des)" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin pass:atakatak -info -noout 2>&1)" "pbeWithSHA1And3-KeyTripleDES-CBC"
+assert_eq "admin.p12 holds the new certificate" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha256)" "${new_fp}"
+assert_contains "admin.p12 is 3DES with a SHA-1 MAC (compat3des)" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "pbeWithSHA1And3-KeyTripleDES-CBC"
 assert_eq "the .prev copies are the old files" "$(for f in ${CERT_SET}; do sum "${FILES}/${f}.prev"; done | tr '\n' ' ')" "${old_sums}"
 assert_eq "modes: pem 644, key 600, p12 600, key.prev 600" "$(stat -c %a "${FILES}/admin.pem" "${FILES}/admin.key" "${FILES}/admin.p12" "${FILES}/admin.key.prev" | tr '\n' ' ')" "644 600 600 600 "
 assert_eq "the other files are untouched" "$(sums ${OTHER_SET})" "${other_before}"
@@ -320,7 +322,7 @@ openssl genrsa -out "${WORK}/cln.key" 2048 2> /dev/null
 openssl req -new -key "${WORK}/cln.key" -subj "/O=TAK.NZ/CN=TAK.NZ Try Enrollment CA 02" -out "${WORK}/cln.csr"
 "${PKI_KMS_CA_SCRIPT}" issue-ca intermediate-ca-02 "${WORK}/A.pem" "${WORK}/cln.csr" "${WORK}/cln.pem" 90 > /dev/null 2>&1
 cat "${WORK}/A.pem" "${FILES}/intermediate-ca.pem" "${FILES}/root-ca.pem" > "${FILES}/enrollment-chain.pem"
-openssl pkcs12 -export -in "${WORK}/cln.pem" -inkey "${WORK}/cln.key" -certfile "${FILES}/enrollment-chain.pem" -name intermediate-ca -out "${TMPFS}/intermediate-ca-signing.p12" -passout pass:atakatak 2> /dev/null
+openssl pkcs12 -export -in "${WORK}/cln.pem" -inkey "${WORK}/cln.key" -certfile "${FILES}/enrollment-chain.pem" -name intermediate-ca -out "${TMPFS}/intermediate-ca-signing.p12" -passout "pass:${TEST_KS_PASS}" 2> /dev/null
 cp "${WORK}/cln.pem" "${FILES}/enrollment-ca.pem"
 reset_log
 assert_eq "forced rotation with Enrollment CA 02 under A: exit 0" "$(rotate rotate)" "0"
@@ -331,7 +333,7 @@ assert_eq "it verifies through A and S to R" "$(openssl verify -CAfile "${FILES}
 echo "settings"
 new_stack aes 50 P12_PROFILE=aes256
 assert_eq "the aes256 profile rotates" "$(rotate check P12_PROFILE=aes256)" "0"
-assert_contains "admin.p12 uses AES-256" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -info -noout 2>&1)" "AES-256-CBC"
+assert_contains "admin.p12 uses AES-256" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "AES-256-CBC"
 
 echo
 echo "passed: ${PASS}, failed: ${FAIL}"

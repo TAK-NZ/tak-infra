@@ -6,6 +6,8 @@
 # pki-bootstrap.sh and then rotates its server certificate.
 # Needs: openssl 3 with the libp11 "pkcs11" engine, softhsm2, opensc, jq, keytool.
 # Run from the repository root:  test/KmsCa/test-server-cert-rotate.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
 BOOTSTRAP="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
@@ -76,9 +78,9 @@ assert_eq "same subject" "$(openssl x509 -in "${FILES}/takserver.pem" -noout -su
 assert_eq "same SAN" "$(openssl x509 -in "${FILES}/takserver.pem" -noout -ext subjectAltName)" "${old_san}"
 assert_eq "chains to the Intermediate CA and Root CA" "$(openssl verify -CAfile "${FILES}/root-ca.pem" -untrusted "${FILES}/intermediate-ca.pem" "${FILES}/takserver.pem" 2>&1 | tail -1)" "${FILES}/takserver.pem: OK"
 assert_eq "key matches the certificate" "$(openssl x509 -in "${FILES}/takserver.pem" -noout -pubkey | sha256sum)" "$(openssl pkey -in "${FILES}/takserver.key" -pubout | sha256sum)"
-assert_eq "takserver.jks holds the new certificate" "$(keytool -exportcert -alias takserver -keystore "${FILES}/takserver.jks" -storepass atakatak -rfc 2> /dev/null | openssl x509 -noout -fingerprint -sha256)" "${new_fp}"
-assert_eq "takserver.p12 holds the new certificate" "$(openssl pkcs12 -in "${FILES}/takserver.p12" -passin pass:atakatak -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha256)" "${new_fp}"
-assert_eq "the chain in the keystore is S and R" "$(keytool -list -v -keystore "${FILES}/takserver.jks" -storepass atakatak 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}')" "3"
+assert_eq "takserver.jks holds the new certificate" "$(keytool -exportcert -alias takserver -keystore "${FILES}/takserver.jks" -storepass "${TEST_KS_PASS}" -rfc 2> /dev/null | openssl x509 -noout -fingerprint -sha256)" "${new_fp}"
+assert_eq "takserver.p12 holds the new certificate" "$(openssl pkcs12 -in "${FILES}/takserver.p12" -passin "pass:${TEST_KS_PASS}" -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha256)" "${new_fp}"
+assert_eq "the chain in the keystore is S and R" "$(keytool -list -v -keystore "${FILES}/takserver.jks" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}')" "3"
 assert_eq "the .prev copies are the old files" "$(for f in ${CERT_SET}; do sum "${FILES}/${f}.prev"; done | tr '\n' ' ')" "${old_sums}"
 assert_eq "the old certificate is in takserver.pem.prev" "$(fp "${FILES}/takserver.pem.prev")" "${old_pem_fp}"
 assert_eq "key mode 600" "$(stat -c %a "${FILES}/takserver.key")" "600"
@@ -144,7 +146,7 @@ assert_eq "the four files are the old ones" "$(sums ${CERT_SET})" "${before}"
 assert_eq "no marker left" "$([[ -e "${FILES}/.takserver-rotation.pending" ]] && echo there || echo gone)" "gone"
 assert_eq "TakServerCertRotationFailed emitted" "$(metric_count TakServerCertRotationFailed)" "1"
 assert_eq "no Rotated metric and no deployment" "$(( $(metric_count TakServerCertRotated) + $(ecs_count) ))" "0"
-assert_eq "the old certificate is still valid for TAK Server (jks opens, chain ok)" "$(keytool -list -keystore "${FILES}/takserver.jks" -storepass atakatak 2> /dev/null | grep -c PrivateKeyEntry)" "1"
+assert_eq "the old certificate is still valid for TAK Server (jks opens, chain ok)" "$(keytool -list -keystore "${FILES}/takserver.jks" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep -c PrivateKeyEntry)" "1"
 
 echo "a swap that was interrupted (task stopped): restored by the next run"
 new_stack interrupted 100
@@ -220,10 +222,10 @@ assert_eq "a name added to the configuration is in the new certificate" "$(rotat
 assert_contains "...as SAN" "$(openssl x509 -in "${FILES}/takserver.pem" -noout -ext subjectAltName)" "DNS:extra.try.tak.nz"
 new_stack aes 50 P12_PROFILE=aes256
 assert_eq "the aes256 profile rotates" "$(rotate check P12_PROFILE=aes256)" "0"
-assert_contains "takserver.p12 uses AES-256" "$(openssl pkcs12 -in "${FILES}/takserver.p12" -passin pass:atakatak -info -noout 2>&1)" "AES-256-CBC"
+assert_contains "takserver.p12 uses AES-256" "$(openssl pkcs12 -in "${FILES}/takserver.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "AES-256-CBC"
 new_stack legacy 50
 assert_eq "the default profile rotates" "$(rotate check)" "0"
-assert_eq "takserver.p12 opens without the legacy provider" "$(openssl pkcs12 -in "${FILES}/takserver.p12" -passin pass:atakatak -nokeys -clcerts 2> /dev/null | grep -c BEGIN)" "1"
+assert_eq "takserver.p12 opens without the legacy provider" "$(openssl pkcs12 -in "${FILES}/takserver.p12" -passin "pass:${TEST_KS_PASS}" -nokeys -clcerts 2> /dev/null | grep -c BEGIN)" "1"
 
 echo
 echo "passed: ${PASS}, failed: ${FAIL}"

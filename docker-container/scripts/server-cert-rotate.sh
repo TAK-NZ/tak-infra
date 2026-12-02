@@ -38,7 +38,7 @@ MARKER="${FILES_DIR}/.takserver-rotation.pending"
 LOCK_NAME="server-cert-rotation"
 
 fp_of_jks() { # jks -> fingerprint of the takserver entry
-  keytool -exportcert -alias takserver -keystore "$1" -storepass "${KS_PASS}" -rfc 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null
+  keytool -exportcert -alias takserver -keystore "$1" -storepass:env KS_PASS -rfc 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null
 }
 mode_of() { case "$1" in takserver.key | takserver.p12) echo 600 ;; *) echo 644 ;; esac; }
 
@@ -55,9 +55,9 @@ check_set() { # dir
   fp="$(fp_of_cert "${d}/takserver.pem")"
   [[ -n "${fp}" && "$(fp_of_jks "${d}/takserver.jks")" == "${fp}" ]] \
     || { log "check: takserver.jks does not open with the keystore password or holds another certificate"; return 1; }
-  openssl pkcs12 -in "${d}/takserver.p12" -passin "pass:${KS_PASS}" -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null | grep -qxF "${fp}" \
+  openssl pkcs12 -in "${d}/takserver.p12" -passin env:KS_PASS -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null | grep -qxF "${fp}" \
     || { log "check: takserver.p12 does not open with the keystore password or holds another certificate"; return 1; }
-  keytool -list -keystore "${d}/takserver.jks" -storepass "${KS_PASS}" 2> /dev/null | grep -q "PrivateKeyEntry" \
+  keytool -list -keystore "${d}/takserver.jks" -storepass:env KS_PASS 2> /dev/null | grep -q "PrivateKeyEntry" \
     || { log "check: takserver.jks has no private key entry"; return 1; }
   return 0
 }
@@ -94,7 +94,7 @@ build_new() {
   (( left > RENEW_DAYS )) || { log "check: the new certificate has ${left} days left, not more than the renewal threshold of ${RENEW_DAYS}: it would be replaced at once"; return 1; }
   cat "${FILES_DIR}/intermediate-ca.pem" "${FILES_DIR}/root-ca.pem" > s-r.pem
   openssl pkcs12 "${P12_OPTS[@]}" -export -in takserver.pem -inkey takserver.key -certfile s-r.pem -name takserver \
-    -out takserver.p12 -passout "pass:${KS_PASS}" 2> /dev/null || { log "could not build takserver.p12"; return 1; }
+    -out takserver.p12 -passout env:KS_PASS 2> /dev/null || { log "could not build takserver.p12"; return 1; }
   jks_from_p12 takserver.p12 takserver.jks takserver || return 1
   check_set "${WORK}"
 }

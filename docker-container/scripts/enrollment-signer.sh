@@ -43,7 +43,8 @@ OCSP_PORT="${ENROLLMENT_SIGNER_OCSP_PORT:-2560}"
 OCSP_API_SECURITY="${PKI_OCSP_API_SECURITY:-/opt/tak/ocsp-api.security}"
 METRICS="${CERT_METRICS_SCRIPT:-/opt/tak/scripts/cert-metrics.sh}"
 RUN_DIR="${TMPFS_DIR}/enrollment-signer"
-KS_PASS="atakatak"
+# shellcheck source=keystore-pass.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass.sh"
 SIGNER_USER="takserver"
 
 log() { echo "TAK Server - enrollment signer: $*"; }
@@ -102,6 +103,7 @@ ocsp_health_loop() {
   done
 }
 write_files() {
+  keystore_pass_init || die "no keystore passphrase"
   mkdir -p "${RUN_DIR}"; chmod 700 "${RUN_DIR}"
   # the chain: the Enrollment CA certificate, then the certificates above it up to the Root CA
   [[ -s "${FILES_DIR}/enrollment-ca.pem" && -s "${FILES_DIR}/enrollment-chain.pem" ]] || die "enrollment-ca.pem or enrollment-chain.pem is missing in ${FILES_DIR}"
@@ -114,7 +116,7 @@ write_files() {
       -addext "keyUsage=critical,digitalSignature,keyEncipherment" -addext "extendedKeyUsage=serverAuth" 2> /dev/null ) || die "could not make the TLS certificate"
   rm -f "${RUN_DIR}/truststore.jks"
   keytool -importcert -noprompt -alias enrollment-signer -file "${RUN_DIR}/tls.pem" -keystore "${RUN_DIR}/truststore.jks" \
-    -storetype JKS -storepass "${KS_PASS}" > /dev/null 2>&1 || die "could not make the truststore"
+    -storetype JKS -storepass:env KS_PASS > /dev/null 2>&1 || die "could not make the truststore"
   chmod 644 "${RUN_DIR}/truststore.jks" "${RUN_DIR}/tls.pem"
 }
 

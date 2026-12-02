@@ -42,6 +42,10 @@ for env in PostgresUsername PostgresPassword PostgresURL TAK_VERSION LDAP_DN LDA
     fi
 done
 
+# The passphrase of the keystores and truststores that TAK Server reads (KS_PASS): a per-stack secret, or the TAK default on a
+# stack with the PKI of the old flow. Letters and digits only, so it is safe in sed and in an XML attribute. keystore-pass.sh
+source "$SCRIPT_DIR/keystore-pass.sh"
+keystore_pass_init || exit 1
 # Helper function to convert string to boolean
 string_to_boolean() {
     local value="${1,,}"
@@ -255,6 +259,22 @@ else:
     index = len(children)
 
 target_root.insert(index, source_federation)
+# The preserved section may carry the TAK default passphrase of a PKI that was built before the per-stack passphrase
+# (A-12). Where it points at one of our own keystore files, it takes the passphrase of this stack, or TAK Server cannot
+# open the keystore and the federation port never comes up. A keystore that an admin added from elsewhere keeps its own.
+import os
+legacy, current = os.environ.get("KS_PASS_LEGACY", ""), os.environ.get("KS_PASS", "")
+ours, not_ours = "/opt/tak/certs/files/", ("truststore-phone.", "aws-acm-root.")
+fixed = 0
+if legacy and current and current != legacy:
+    for el in source_federation.iter():
+        for file_attr, pass_attr in (("keystoreFile", "keystorePass"), ("truststoreFile", "truststorePass")):
+            path = el.get(file_attr, "")
+            if el.get(pass_attr) == legacy and path.startswith(ours) and not os.path.basename(path).startswith(not_ours):
+                el.set(pass_attr, current)
+                fixed += 1
+if fixed:
+    print(f"Updated {fixed} keystore passphrase(s) of the preserved <federation> configuration to the passphrase of this stack")
 target_tree.write(target_file, xml_declaration=True, encoding="UTF-8")
 PYEOF
 
@@ -284,10 +304,10 @@ fix_federation_server_structure() {
             -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-server']/*[local-name()='tls'][last()]" -t attr -n "keymanager" -v "SunX509" \
             -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-server']/*[local-name()='tls'][last()]" -t attr -n "keystore" -v "JKS" \
             -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-server']/*[local-name()='tls'][last()]" -t attr -n "keystoreFile" -v "/opt/tak/certs/files/takserver.jks" \
-            -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-server']/*[local-name()='tls'][last()]" -t attr -n "keystorePass" -v "atakatak" \
+            -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-server']/*[local-name()='tls'][last()]" -t attr -n "keystorePass" -v "$KS_PASS" \
             -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-server']/*[local-name()='tls'][last()]" -t attr -n "truststore" -v "JKS" \
             -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-server']/*[local-name()='tls'][last()]" -t attr -n "truststoreFile" -v "/opt/tak/certs/files/fed-truststore.jks" \
-            -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-server']/*[local-name()='tls'][last()]" -t attr -n "truststorePass" -v "atakatak" \
+            -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-server']/*[local-name()='tls'][last()]" -t attr -n "truststorePass" -v "$KS_PASS" \
             "$file" 2>/dev/null
     fi
 
@@ -348,11 +368,11 @@ CRL_ELEMENTS="$(generate_crl_elements)"
 # enrollment signer on the loopback address of this container: no key that can sign a client certificate is in TAK
 # Server's reach. ENROLLMENT_SIGNER_SCRIPT and ENROLLMENT_SIGNER_TRUSTSTORE are for the tests.
 CERTIFICATE_SIGNING_CA="TAKServer"
-CERTIFICATE_SIGNING_CONFIG='<TAKServerCAConfig keystore="JKS" keystoreFile="/opt/tak/certs/files/intermediate-ca-signing.jks" keystorePass="atakatak" validityDays="365" signatureAlg="SHA256WithRSA" CAkey="/opt/tak/certs/files/intermediate-ca-signing" CAcertificate="/opt/tak/certs/files/intermediate-ca-signing"/>'
+CERTIFICATE_SIGNING_CONFIG="<TAKServerCAConfig keystore=\"JKS\" keystoreFile=\"/opt/tak/certs/files/intermediate-ca-signing.jks\" keystorePass=\"${KS_PASS}\" validityDays=\"365\" signatureAlg=\"SHA256WithRSA\" CAkey=\"/opt/tak/certs/files/intermediate-ca-signing\" CAcertificate=\"/opt/tak/certs/files/intermediate-ca-signing\"/>"
 ENROLLMENT_SIGNER_SCRIPT="${ENROLLMENT_SIGNER_SCRIPT:-/opt/tak/scripts/enrollment-signer.sh}"
 if [[ -x "$ENROLLMENT_SIGNER_SCRIPT" ]] && "$ENROLLMENT_SIGNER_SCRIPT" active; then
     CERTIFICATE_SIGNING_CA="MicrosoftCA"
-    CERTIFICATE_SIGNING_CONFIG="<MicrosoftCAConfig username=\"takserver\" password=\"$("$ENROLLMENT_SIGNER_SCRIPT" password)\" truststore=\"${ENROLLMENT_SIGNER_TRUSTSTORE:-/dev/shm/tak-pki/enrollment-signer/truststore.jks}\" truststorePass=\"atakatak\" svcUrl=\"https://localhost:${ENROLLMENT_SIGNER_PORT:-8447}\" templateName=\"TAKClient\" trustAllHosts=\"false\"/>"
+    CERTIFICATE_SIGNING_CONFIG="<MicrosoftCAConfig username=\"takserver\" password=\"$("$ENROLLMENT_SIGNER_SCRIPT" password)\" truststore=\"${ENROLLMENT_SIGNER_TRUSTSTORE:-/dev/shm/tak-pki/enrollment-signer/truststore.jks}\" truststorePass=\"${KS_PASS}\" svcUrl=\"https://localhost:${ENROLLMENT_SIGNER_PORT:-8447}\" templateName=\"TAKClient\" trustAllHosts=\"false\"/>"
     echo "TAK Server - client certificates are signed by the enrollment signer (key in KMS)"
 fi
 # OCSP (enrollment-signer.sh ocsp: the current Enrollment CA is a KMS generation and PKI_ENROLLMENT_OCSP is on): TAK Server
@@ -369,7 +389,8 @@ substitute_template() {
     local output_file="$2"
 
     # Read template and substitute variables
-    sed -e "s|{{SERVER_ID}}|$SERVER_ID|g" \
+    sed -e "s|{{KEYSTORE_PASS}}|$KS_PASS|g" \
+        -e "s|{{SERVER_ID}}|$SERVER_ID|g" \
         -e "s|{{CRL_ELEMENTS}}|${CRL_ELEMENTS//&/\\&}|g" \
         -e "s|{{TLS_OCSP_ATTR}}|${TLS_OCSP_ATTR//&/\\&}|g" \
         -e "s|{{CERTIFICATE_SIGNING_CA}}|$CERTIFICATE_SIGNING_CA|g" \

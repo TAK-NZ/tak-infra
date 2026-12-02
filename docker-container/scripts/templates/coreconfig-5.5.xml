@@ -2,8 +2,8 @@
 <Configuration xmlns="http://bbn.com/marti/xml/config">
     <network multicastTTL="5" serverId="{{SERVER_ID}}" version="{{TAK_VERSION}}" cloudwatchEnable="{{CLOUDWATCH_ENABLE}}" cloudwatchName="{{STACK_NAME}}">
         <input auth="{{INPUT_AUTH}}" authRequired="{{INPUT_AUTH_REQUIRED}}" _name="stdssl" protocol="tls" port="8089" coreVersion="2" archive="{{INPUT_ARCHIVE}}"/>
-        <connector port="8443" _name="https" keystore="JKS" keystoreFile="/opt/tak/certs/files/{{LETSENCRYPT_DOMAIN}}/letsencrypt.jks" keystorePass="atakatak" enableAdminUI="true" enableWebtak="true" enableNonAdminUI="true"/>
-        <connector port="8446" clientAuth="false" _name="cert_https" keystore="JKS" keystoreFile="/opt/tak/certs/files/{{LETSENCRYPT_DOMAIN}}/letsencrypt.jks" keystorePass="atakatak" enableAdminUI="true" enableWebtak="true" enableNonAdminUI="true"/>
+        <connector port="8443" _name="https" keystore="JKS" keystoreFile="/opt/tak/certs/files/{{LETSENCRYPT_DOMAIN}}/letsencrypt.jks" keystorePass="{{KEYSTORE_PASS}}" enableAdminUI="true" enableWebtak="true" enableNonAdminUI="true"/>
+        <connector port="8446" clientAuth="false" _name="cert_https" keystore="JKS" keystoreFile="/opt/tak/certs/files/{{LETSENCRYPT_DOMAIN}}/letsencrypt.jks" keystorePass="{{KEYSTORE_PASS}}" enableAdminUI="true" enableWebtak="true" enableNonAdminUI="true"/>
         <announce/>
     </network>
     <auth default="{{AUTH_DEFAULT}}" x509groups="true" x509addAnonymous="false" x509useGroupCache="{{X509_USE_GROUP_CACHE}}" x509useGroupCacheDefaultActive="{{X509_USE_GROUP_CACHE_DEFAULT_ACTIVE}}" x509checkRevocation="{{X509_CHECK_REVOCATION}}">
@@ -64,7 +64,7 @@
         {{CERTIFICATE_SIGNING_CONFIG}}
     </certificateSigning>
     <security>
-        <tls keystore="JKS" keystoreFile="/opt/tak/certs/files/takserver.jks" keystorePass="atakatak" truststore="JKS" truststoreFile="/opt/tak/certs/files/truststore-intermediate-ca.jks" truststorePass="atakatak" keymanager="SunX509"{{TLS_OCSP_ATTR}}>{{CRL_ELEMENTS}}</tls>
+        <tls keystore="JKS" keystoreFile="/opt/tak/certs/files/takserver.jks" keystorePass="{{KEYSTORE_PASS}}" truststore="JKS" truststoreFile="/opt/tak/certs/files/truststore-intermediate-ca.jks" truststorePass="{{KEYSTORE_PASS}}" keymanager="SunX509"{{TLS_OCSP_ATTR}}>{{CRL_ELEMENTS}}</tls>
     </security>
     <federation allowFederatedDelete="false" allowMissionFederation="true" allowDataFeedFederation="true" enableMissionFederationDisruptionTolerance="true" missionFederationDisruptionToleranceRecencySeconds="43200" enableFederation="{{FEDERATION_ENABLED}}">
         {{FEDERATION_SERVER_SECTION}}

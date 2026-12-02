@@ -6,6 +6,8 @@
 # Secrets Manager, CloudWatch and ECS. Client certificates are signed with the real Enrollment CA key of each test stack.
 # Needs: openssl 3 with the libp11 "pkcs11" engine, softhsm2, opensc, jq, keytool.
 # Run from the repository root:  test/KmsCa/test-pki-crl.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
 BOOTSTRAP="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
@@ -27,7 +29,7 @@ crl_number() { openssl crl -in "$1" -noout -crlnumber 2> /dev/null | sed 's/crlN
 issue() { # name cn serial [p12 [capem]]
   local p12="${4:-${TMPFS}/intermediate-ca-signing.p12}" capem="${5:-${FILES}/enrollment-ca.pem}" k
   k="${WORK}/$1.cakey"
-  openssl pkcs12 -in "${p12}" -passin pass:atakatak -nodes -nocerts -out "${k}" 2> /dev/null
+  openssl pkcs12 -in "${p12}" -passin "pass:${TEST_KS_PASS}" -nodes -nocerts -out "${k}" 2> /dev/null
   openssl genrsa -out "${WORK}/$1.key" 2048 2> /dev/null
   openssl req -new -key "${WORK}/$1.key" -subj "/O=TAK.NZ/CN=$2" -out "${WORK}/$1.csr"
   printf '[ client ]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=critical,clientAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n' > "${WORK}/ext.cfg"
@@ -109,7 +111,7 @@ assert_eq "no key in tmpfs and no secret: exit 1" "$(PKI_ENROLLMENT_CA_SECRET=do
 mv "${WORK}/signer.p12" "${TMPFS}/intermediate-ca-signing.p12"
 assert_eq "the CRL and the index are unchanged" "$(sha256sum "$(crl enrollment-ca-01)" "${FILES}/crl/db/enrollment-ca-01/index.txt" | cut -c1-16 | tr '\n' ' ')" "${before} ${idx} "
 # a key that does not belong to the CA: openssl signs, the check of the new CRL fails, and the database must go back
-openssl pkcs12 -export -in "${WORK}/foreign.pem" -inkey "${WORK}/foreign.key" -name intermediate-ca -out "${WORK}/wrong.p12" -passout pass:atakatak 2> /dev/null
+openssl pkcs12 -export -in "${WORK}/foreign.pem" -inkey "${WORK}/foreign.key" -name intermediate-ca -out "${WORK}/wrong.p12" -passout "pass:${TEST_KS_PASS}" 2> /dev/null
 cp -p "${TMPFS}/intermediate-ca-signing.p12" "${WORK}/signer.good"
 cp "${WORK}/wrong.p12" "${TMPFS}/intermediate-ca-signing.p12"
 num="$(cat "${FILES}/crl/db/enrollment-ca-01/crlnumber")"
@@ -144,7 +146,7 @@ issue old "admin" 0xC001
 openssl genrsa -out "${WORK}/cl2.key" 2048 2> /dev/null
 openssl req -new -key "${WORK}/cl2.key" -subj "/O=TAK.NZ/CN=TAK.NZ Try Enrollment CA 02" -out "${WORK}/cl2.csr"
 "${PKI_KMS_CA_SCRIPT}" issue-ca intermediate-ca-01 "${FILES}/intermediate-ca.pem" "${WORK}/cl2.csr" "${WORK}/cl2.pem" 1000 > /dev/null
-openssl pkcs12 -export -in "${WORK}/cl2.pem" -inkey "${WORK}/cl2.key" -certfile <(cat "${FILES}/intermediate-ca.pem" "${FILES}/root-ca.pem") -name intermediate-ca -out "${WORK}/cl2.p12" -passout pass:atakatak 2> /dev/null
+openssl pkcs12 -export -in "${WORK}/cl2.pem" -inkey "${WORK}/cl2.key" -certfile <(cat "${FILES}/intermediate-ca.pem" "${FILES}/root-ca.pem") -name intermediate-ca -out "${WORK}/cl2.p12" -passout "pass:${TEST_KS_PASS}" 2> /dev/null
 "${TRUST}" add enrollment-ca-02 "${WORK}/cl2.pem" server > /dev/null 2>&1
 "${TRUST}" install-signing 2 "${WORK}/cl2.p12" > /dev/null 2>&1
 assert_eq "generation 2 is current" "$(jq -r .numbers.enrollment "${FILES}/pki-state.json")" "2"
@@ -164,19 +166,22 @@ assert_eq "the old CA's key was read from a secret and removed again" "$(no_left
 assert_eq "--list shows both CAs" "$(revoke --list)/$(grep -c -e '^enrollment-ca-01' -e '^enrollment-ca-02' "${WORK}/run.log")" "0/2"
 
 echo "CoreConfig.xml"
+# The <crl> children of <security><tls>, whatever the indentation of the generated file (the xmlstarlet/libxml2 version decides it)
+SECURITY_TLS="/*[local-name()='Configuration']/*[local-name()='security']/*[local-name()='tls']"
+security_tls() { xmllint --xpath "${SECURITY_TLS}/*[local-name()='crl']" "$1"; }
 export PostgresUsername=u PostgresPassword=p PostgresURL="postgresql://localhost:5432/db" TAK_VERSION="takserver-docker-5.8-RELEASE-103" \
   LDAP_DN="dc=example,dc=com" LDAP_SECURE_URL="ldaps://ldap.example.com:636" LDAP_Password=l
 for v in 5.4-RELEASE-19 5.5-RELEASE-1 5.8-RELEASE-103; do
   out="${WORK}/CoreConfig-${v}.xml"
   env TAK_VERSION="takserver-docker-${v}" TAK_CRL_DIR="${FILES}/crl" bash "${CORECONFIG}" "${out}" > "${WORK}/cc.log" 2>&1
-  tls="$(grep -A1 '<security>' "${out}" | tr -d '\n')"
+  tls="$(security_tls "${out}")"
   assert_eq "${v}: <security><tls> holds a <crl> for the combined file (first) and for each of the two CRL files" "$(grep -o '<crl _name="[^"]*" crlFile="[^"]*"/>' <<< "${tls}" | sed 's/crlFile="[^"]*"//' | tr '\n' ' ')" '<crl _name="00-all" /> <crl _name="enrollment-ca-01" /> <crl _name="enrollment-ca-02" /> '
   assert_contains "${v}: the file path is the CRL file" "${tls}" "crlFile=\"${FILES}/crl/enrollment-ca-01.crl\""
   assert_not_contains "${v}: the placeholder is gone" "$(cat "${out}")" "{{CRL_ELEMENTS}}"
 done
 env TAK_CRL_DIR="${WORK}/no-such-dir" bash "${CORECONFIG}" "${WORK}/CoreConfig-none.xml" > /dev/null 2>&1
-assert_eq "without CRL files the <tls> element is empty" "$(grep -A1 '<security>' "${WORK}/CoreConfig-none.xml" | grep -c '<crl')" "0"
-assert_contains "...and still closed" "$(grep -A1 '<security>' "${WORK}/CoreConfig-none.xml" | tr -d '\n')" "keymanager=\"SunX509\"></tls>"
+assert_eq "without CRL files the <tls> element is empty" "$(xmllint --xpath "count(${SECURITY_TLS}/*)" "${WORK}/CoreConfig-none.xml")" "0"
+assert_eq "...and still there, with its keymanager" "$(xmllint --xpath "string(${SECURITY_TLS}/@keymanager)" "${WORK}/CoreConfig-none.xml")" "SunX509"
 XSD="${REPO_ROOT}/test/CoreConfig/CoreConfig.xsd"
 if command -v xmllint > /dev/null && [[ -f "${XSD}" ]]; then
   xmllint --noout --schema "${XSD}" "${WORK}/CoreConfig-5.8-RELEASE-103.xml" > "${WORK}/xsd.log" 2>&1

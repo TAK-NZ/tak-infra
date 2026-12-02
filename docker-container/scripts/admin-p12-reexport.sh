@@ -19,13 +19,17 @@
 #
 # Exit status: 0 done, or nothing to do; 1 error; 64 usage; 75 another node is running it.
 #
-# Environment: PKI_FILES_DIR (/opt/tak/certs/files), P12_PASSWORD (atakatak), StackName (for the secret),
+# Environment: PKI_FILES_DIR (/opt/tak/certs/files), P12_PASSWORD (default: the keystore passphrase of the stack), StackName (for the secret),
 # CLUSTER_LOCK_* (docs/CLUSTER_LOCK.md).
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FILES_DIR="${PKI_FILES_DIR:-/opt/tak/certs/files}"
 P12="${FILES_DIR}/admin.p12"
-PASS="${P12_PASSWORD:-atakatak}"
+# shellcheck source=keystore-pass.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass.sh"
+keystore_pass_init || exit 1
+PASS="${P12_PASSWORD:-${KS_PASS}}"
+export PASS  # openssl reads it with env:PASS, never from a command line
 DRY_RUN=0
 UPDATE_SECRET=1
 WORK=""
@@ -39,7 +43,7 @@ die() { echo "TAK Server - admin.p12: ERROR: $*" >&2; exit 1; }
 cert_fps() { # p12 [openssl option...]
   local p12="$1" out buf="" line
   shift
-  out="$(openssl pkcs12 "$@" -in "${p12}" -passin "pass:${PASS}" -nokeys 2> /dev/null)" || return 0
+  out="$(openssl pkcs12 "$@" -in "${p12}" -passin env:PASS -nokeys 2> /dev/null)" || return 0
   while IFS= read -r line; do
     case "${line}" in
       "-----BEGIN CERTIFICATE-----") buf="${line}"$'\n' ;;
@@ -54,7 +58,7 @@ cert_fps() { # p12 [openssl option...]
 key_fp() { # p12 [openssl option...]
   local p12="$1"
   shift
-  openssl pkcs12 "$@" -in "${p12}" -passin "pass:${PASS}" -nocerts -nodes 2> /dev/null | openssl pkey -pubout 2> /dev/null | openssl sha256 2> /dev/null
+  openssl pkcs12 "$@" -in "${p12}" -passin env:PASS -nocerts -nodes 2> /dev/null | openssl pkey -pubout 2> /dev/null | openssl sha256 2> /dev/null
 }
 
 reexport() {
@@ -70,8 +74,8 @@ reexport() {
   if [[ -d /dev/shm && -w /dev/shm ]]; then WORK="$(mktemp -d /dev/shm/admin-p12.XXXXXX)"; else WORK="$(mktemp -d)"; fi
   local work="${WORK}"
   log "exporting ${P12} again (certificates 3DES, SHA-1 MAC)"
-  openssl pkcs12 -legacy -in "${P12}" -passin "pass:${PASS}" -nodes -out "${work}/all.pem" 2> /dev/null || die "cannot read ${P12}"
-  openssl pkcs12 -export -legacy -descert -in "${work}/all.pem" -name admin -out "${work}/admin.p12" -passout "pass:${PASS}" 2> /dev/null \
+  openssl pkcs12 -legacy -in "${P12}" -passin env:PASS -nodes -out "${work}/all.pem" 2> /dev/null || die "cannot read ${P12}"
+  openssl pkcs12 -export -legacy -descert -in "${work}/all.pem" -name admin -out "${work}/admin.p12" -passout env:PASS 2> /dev/null \
     || die "cannot export the new file"
   # Same certificates, same key, and readable without the legacy provider
   [[ -n "$(cert_fps "${work}/admin.p12")" ]] || die "check: the new file is not readable without the legacy provider"

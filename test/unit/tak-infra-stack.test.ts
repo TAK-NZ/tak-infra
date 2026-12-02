@@ -271,6 +271,63 @@ describe('TakInfraStack', () => {
     });
   });
 
+  describe('Keystore passphrase per stack (A-12)', () => {
+    const build = (pki?: any) => {
+      const stack = new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
+        environment: 'dev-test',
+        envConfig: { ...MOCK_CONFIGS.DEV_TEST, pki },
+        env: { account: '123456789012', region: 'ap-southeast-2' }
+      });
+      return Template.fromStack(stack);
+    };
+    const on = { kmsCa: { enabled: true, environmentLabel: 'Try' } };
+    const passSecrets = (template: Template) =>
+      Object.entries(template.findResources('AWS::SecretsManager::Secret')).filter(([, r]: any) => JSON.stringify(r.Properties.Name ?? '').includes('/TAK-Server/Keystore-Pass'));
+    const container = (template: Template) => {
+      const defs = Object.values(template.findResources('AWS::ECS::TaskDefinition')) as any[];
+      return defs[0].Properties.ContainerDefinitions[0];
+    };
+    test('with the first-boot PKI: a generated 32-character secret of letters and digits that is kept when the stack goes', () => {
+      const secrets = passSecrets(build(on));
+      expect(secrets).toHaveLength(1);
+      const [, res] = secrets[0] as [string, any];
+      expect(res.Properties.GenerateSecretString).toMatchObject({ PasswordLength: 32, ExcludePunctuation: true, IncludeSpace: false });
+      // a new value would not open the files on the EFS: never replaced or deleted with the stack
+      expect(res.DeletionPolicy).toBe('Retain');
+      expect(res.UpdateReplacePolicy).toBe('Retain');
+      // no Secrets Manager rotation
+      expect(Object.keys(build(on).findResources('AWS::SecretsManager::RotationSchedule'))).toHaveLength(0);
+    });
+    test('without the first-boot PKI: no secret, no variable, the stack keeps the PKI of the TAK Server scripts', () => {
+      for (const pki of [undefined, { kmsCa: { enabled: false, environmentLabel: 'Try' } }]) {
+        const template = build(pki);
+        expect(passSecrets(template)).toHaveLength(0);
+        expect(JSON.stringify(container(template).Secrets)).not.toContain('TAK_KEYSTORE_PASS');
+        expect(template.findOutputs('TakKeystorePassSecretArn')).toEqual({});
+      }
+    });
+    test('the container gets the secret as TAK_KEYSTORE_PASS, and nothing that prints CoreConfig variables sees it', () => {
+      const secrets = container(build(on)).Secrets as any[];
+      const entry = secrets.find(x => x.Name === 'TAK_KEYSTORE_PASS');
+      expect(entry).toBeDefined();
+      expect(JSON.stringify(entry.ValueFrom)).toContain('Keystore');
+      // createCoreConfig.sh prints every TAKSERVER_CoreConfig_ variable when DEBUG is on
+      expect(secrets.filter(x => /^TAKSERVER_CoreConfig_/.test(x.Name) && JSON.stringify(x.ValueFrom).includes('Keystore'))).toHaveLength(0);
+      const env = JSON.stringify(container(build(on)).Environment);
+      expect(env).not.toContain('TAK_KEYSTORE_PASS');
+    });
+    test('the export that CloudTAK and TAKTeamManager import', () => {
+      const out = build(on).findOutputs('TakKeystorePassSecretArn').TakKeystorePassSecretArn;
+      expect(out.Export.Name).toBe('TAK-Try-TakInfra-TakKeystorePassSecretArn');
+    });
+    test('the health check is a script: the passphrase is not in the task definition, and no template holds the default', () => {
+      for (const pki of [undefined, on]) {
+        const template = build(pki);
+        expect(container(template).HealthCheck.Command).toEqual(['CMD-SHELL', '/opt/tak/scripts/health-check.sh']);
+        expect(JSON.stringify(template.toJSON())).not.toContain('atakatak');
+      }
+    });
+  });
   test('knowledgeBaseOutputSuffix turns a knowledge base name into a PascalCase output suffix', () => {
     expect(knowledgeBaseOutputSuffix('nema-cdem')).toBe('NemaCdem');
     expect(knowledgeBaseOutputSuffix('nzdf')).toBe('Nzdf');

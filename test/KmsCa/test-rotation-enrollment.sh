@@ -9,6 +9,8 @@
 # the container.
 # Needs: openssl 3 with the libp11 "pkcs11" engine, softhsm2, opensc, jq, keytool.
 # Run from the repository root:  test/KmsCa/test-rotation-enrollment.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
 BOOTSTRAP="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
@@ -75,8 +77,8 @@ rot() { env PKI_ROTATION_NOW="$(at "${NOWDAY:-0}")" "${ROT}" "$@" > "${WORK}/run
 state() { jq -r "$1" "${FILES}/pki-state.json"; }
 rstate() { jq -r "$1" "${FILES}/rotation-state.json"; }
 fp() { openssl x509 -in "$1" -noout -fingerprint -sha256 | cut -d= -f2; }
-aliases() { keytool -list -keystore "$1" -storepass atakatak 2> /dev/null | grep -E 'trustedCertEntry|PrivateKeyEntry' | cut -d, -f1 | sort | tr '\n' ' ' | sed 's/ $//'; }
-signing_fp() { openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin pass:atakatak -clcerts -nokeys 2> /dev/null | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2; }
+aliases() { keytool -list -keystore "$1" -storepass "$([[ "$1" == *truststore-phone* ]] && echo "${TEST_KS_LEGACY}" || echo "${TEST_KS_PASS}")" 2> /dev/null | grep -E 'trustedCertEntry|PrivateKeyEntry' | cut -d, -f1 | sort | tr '\n' ' ' | sed 's/ $//'; }
+signing_fp() { openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin "pass:${TEST_KS_PASS}" -clcerts -nokeys 2> /dev/null | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2; }
 secret_file() { echo "${STUB_SECRETS}/$(echo "$1" | tr '/:' '__')"; }
 metric_count() { grep -c -- "--metric-name $1 " "${STUB_LOG}/metrics.log"; }
 ecs_count() { grep -c . "${STUB_LOG}/ecs.log"; }
@@ -161,7 +163,7 @@ assert_no_file "the CRL of the old Enrollment CA is deleted" "${FILES}/crl/enrol
 assert_no_file "and its database" "${FILES}/crl/db/enrollment-ca-01"
 assert_file "the CRL of the new one stays" "${FILES}/crl/enrollment-ca-02.crl"
 assert_eq "the combined CRL file holds only the new one" "$(cmp "${FILES}/crl/00-all.crl" "${FILES}/crl/enrollment-ca-02.crl" && echo same)" "same"
-assert_eq "the secret of the stack (generation 1) no longer holds a keystore" "$(openssl pkcs12 -in "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")" -passin pass:atakatak -nokeys > /dev/null 2>&1 && echo keystore || echo none)" "none"
+assert_eq "the secret of the stack (generation 1) no longer holds a keystore" "$(openssl pkcs12 -in "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")" -passin "pass:${TEST_KS_PASS}" -nokeys > /dev/null 2>&1 && echo keystore || echo none)" "none"
 assert_contains "it says what happened" "$(cat "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")")" "destroyed"
 assert_eq "it was overwritten twice (current and previous version)" "$(grep -c "put-secret-value --secret-id ${PKI_ENROLLMENT_CA_SECRET} " "${STUB_LOG}/aws.log")" "2"
 assert_eq "generation 1 is not deleted: it is a stack resource" "$(grep -c 'delete-secret' "${STUB_LOG}/aws.log")" "0"

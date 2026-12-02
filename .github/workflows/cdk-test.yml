@@ -37,10 +37,10 @@ jobs:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
 
       - name: Install system dependencies
-        # Required for TAK server XML configuration validation (xmllint)
+        # Required for TAK server XML configuration validation (xmllint) and the CoreConfig tests (xmlstarlet; python3 is on the runner)
         # Note: auth-infra doesn't need this, but tak-infra has XML validation tests.
         # softhsm2, opensc, libengine-pkcs11-openssl and jq are for the kms-ca.sh tests (SoftHSM stands in for KMS).
-        run: sudo apt-get update && sudo apt-get install -y libxml2-utils softhsm2 opensc libengine-pkcs11-openssl jq
+        run: sudo apt-get update && sudo apt-get install -y libxml2-utils xmlstarlet softhsm2 opensc libengine-pkcs11-openssl jq
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -108,6 +108,10 @@ jobs:
         run: test/KmsCa/test-admin-cert-rotate.sh
       - name: Test admin-p12-reexport.sh (admin.p12 readable by OpenSSL 3)
         run: test/KmsCa/test-admin-p12-reexport.sh
+      - name: Test createCoreConfig.sh (CoreConfig.xml generation)
+        run: test/CoreConfig/test-createCoreConfig.sh
+      - name: Test keystore-pass.sh (per-stack keystore passphrase, fail closed)
+        run: test/KmsCa/test-keystore-pass.sh
       - name: Test certbot-renew.sh (Let's Encrypt renewal, cron line, failure metric)
         run: test/KmsCa/test-certbot-renew.sh
       - name: Setup Go (enrollment signer)

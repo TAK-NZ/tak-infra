@@ -89,7 +89,8 @@ check_registered() { # pem: TAK Server lists it as ROLE_ADMIN with this fingerpr
 # One call that only an administrator may make, with the given certificate
 api_accepts() { # pem key [passphrase]
   local code
-  code="$("${CURL}" -sk --cert "$1" --key "$2" ${3:+--pass "$3"} -o /dev/null -w '%{http_code}' --max-time 30 "${API_URL}" 2> /dev/null)" || code="000"
+  # The passphrase goes to curl on its standard input (a config line), not on the command line
+  code="$({ [[ -z "${3:-}" ]] || printf 'pass = "%s"\n' "$3"; } | "${CURL}" -sk --cert "$1" --key "$2" -K - -o /dev/null -w '%{http_code}' --max-time 30 "${API_URL}" 2> /dev/null)" || code="000"
   [[ "${code}" == "200" ]] || { log "check: the TAK Server API answered ${code} to the new certificate, not 200"; return 1; }
 }
 
@@ -97,16 +98,16 @@ api_accepts() { # pem key [passphrase]
 check_set() { # dir
   local d="$1" fp
   [[ -s "${d}/admin.pem" && -s "${d}/admin.key" && -s "${d}/admin.p12" ]] || { log "check: a file is missing or empty in ${d}"; return 1; }
-  openssl rsa -in "${d}/admin.key" -passin "pass:${KS_PASS}" -check -noout > /dev/null 2>&1 || { log "check: admin.key does not open with the keystore password"; return 1; }
-  [[ -n "$(pub_of_cert "${d}/admin.pem")" && "$(pub_of_cert "${d}/admin.pem")" == "$(openssl pkey -in "${d}/admin.key" -passin "pass:${KS_PASS}" -pubout 2> /dev/null | openssl sha256 2> /dev/null)" ]] \
+  openssl rsa -in "${d}/admin.key" -passin env:KS_PASS -check -noout > /dev/null 2>&1 || { log "check: admin.key does not open with the keystore password"; return 1; }
+  [[ -n "$(pub_of_cert "${d}/admin.pem")" && "$(pub_of_cert "${d}/admin.pem")" == "$(openssl pkey -in "${d}/admin.key" -passin env:KS_PASS -pubout 2> /dev/null | openssl sha256 2> /dev/null)" ]] \
     || { log "check: admin.key does not match admin.pem"; return 1; }
   openssl verify -CAfile <(roots_cat) -untrusted <(cat "${FILES_DIR}/enrollment-ca.pem"; chain_without_last "$(enrollment_chain_file)") "${d}/admin.pem" > /dev/null 2>&1 \
     || { log "check: the certificate does not chain to Enrollment CA, Intermediate CA and Root CA"; return 1; }
   [[ "$(openssl x509 -in "${d}/admin.pem" -noout -subject -nameopt RFC2253 2> /dev/null)" == "subject=CN=admin,O=TAK.NZ" ]] || { log "check: the subject is not CN=admin,O=TAK.NZ"; return 1; }
   fp="$(fp_of_cert "${d}/admin.pem")"
-  openssl pkcs12 -in "${d}/admin.p12" -passin "pass:${KS_PASS}" -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null | grep -qxF "${fp}" \
+  openssl pkcs12 -in "${d}/admin.p12" -passin env:KS_PASS -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null | grep -qxF "${fp}" \
     || { log "check: admin.p12 does not open with the keystore password (without the legacy provider) or holds another certificate"; return 1; }
-  [[ "$(openssl pkcs12 -in "${d}/admin.p12" -passin "pass:${KS_PASS}" -nocerts -nodes 2> /dev/null | openssl pkey -pubout 2> /dev/null | openssl sha256 2> /dev/null)" == "$(pub_of_cert "${d}/admin.pem")" ]] \
+  [[ "$(openssl pkcs12 -in "${d}/admin.p12" -passin env:KS_PASS -nocerts -nodes 2> /dev/null | openssl pkey -pubout 2> /dev/null | openssl sha256 2> /dev/null)" == "$(pub_of_cert "${d}/admin.pem")" ]] \
     || { log "check: admin.p12 holds another key"; return 1; }
   return 0
 }
@@ -118,7 +119,7 @@ build_new() {
     in_kms=1   # the key is in KMS: kms-ca.sh signs, there is no key file
   else
     [[ -s "${signer}" ]] || { log "the Enrollment CA keystore ${signer} is not there (it is restored from Secrets Manager at start)"; return 1; }
-    openssl pkcs12 -in "${signer}" -passin "pass:${KS_PASS}" -nodes -nocerts -out enrollment-ca.key 2> /dev/null || { log "cannot read the Enrollment CA key"; return 1; }
+    openssl pkcs12 -in "${signer}" -passin env:KS_PASS -nodes -nocerts -out enrollment-ca.key 2> /dev/null || { log "cannot read the Enrollment CA key"; return 1; }
     [[ "$(pub_of_key enrollment-ca.key)" == "$(pub_of_cert "${FILES_DIR}/enrollment-ca.pem")" ]] || { log "the Enrollment CA key does not match ${FILES_DIR}/enrollment-ca.pem"; return 1; }
   fi
   write_ext_file ext.cfg
@@ -143,9 +144,9 @@ build_new() {
   # the chain above Cl: [S, R] normally, [A, S_old, R] during the bridge of an Intermediate CA rotation (#172)
   cat "${FILES_DIR}/enrollment-ca.pem" "$(enrollment_chain_file)" > cl-s-r.pem
   { cat admin.cert.pem "${FILES_DIR}/enrollment-ca.pem"; chain_without_last "$(enrollment_chain_file)"; } > admin.pem
-  openssl rsa -in admin.key.plain -aes256 -out admin.key -passout "pass:${KS_PASS}" 2> /dev/null || { log "could not write admin.key"; return 1; }
+  openssl rsa -in admin.key.plain -aes256 -out admin.key -passout env:KS_PASS 2> /dev/null || { log "could not write admin.key"; return 1; }
   openssl pkcs12 "${P12_OPTS[@]}" -export -in admin.cert.pem -inkey admin.key.plain -certfile cl-s-r.pem -name admin \
-    -out admin.p12 -passout "pass:${KS_PASS}" 2> /dev/null || { log "could not build admin.p12"; return 1; }
+    -out admin.p12 -passout env:KS_PASS 2> /dev/null || { log "could not build admin.p12"; return 1; }
   check_set "${WORK}"
 }
 

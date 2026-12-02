@@ -45,14 +45,18 @@ export CLUSTER_LOCK_DIR="${CLUSTER_LOCK_DIR:-${FILES_DIR}/.locks}"
 export CLUSTER_LOCK_WAIT="${CLUSTER_LOCK_WAIT:-600}"
 # shellcheck source=cluster-lock.sh
 source "$(dirname "${BASH_SOURCE[0]}")/cluster-lock.sh"
-# The keystore password CoreConfig.xml already uses for every keystore. It protects the JKS/PKCS#12
-# files, not the CA keys (R and S are in KMS, the Enrollment CA key is in Secrets Manager).
-KS_PASS="atakatak"
 STATE_FILE="${FILES_DIR}/pki-state.json"
 SIGNING_ALIAS="intermediate-ca"
 
 log() { echo "TAK Server - PKI: $*"; }
 die() { echo "TAK Server - PKI: ERROR: $*" >&2; exit 1; }
+# The passphrase of the JKS/PKCS#12 files that TAK Server and these scripts read: a per-stack secret (TAK_KEYSTORE_PASS), or
+# the TAK default on a stack that has the PKI of the old flow (keystore-pass.sh). It protects the files, not the CA keys (R and
+# S are in KMS, the Enrollment CA key is in KMS or in Secrets Manager). It depends on the files on the EFS, so it is decided
+# again under the cluster lock (run_locked).
+# shellcheck source=keystore-pass.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass.sh"
+keystore_pass_init || exit 1
 
 WORK=""
 cleanup() {
@@ -153,8 +157,8 @@ EOF
 
 
 jks_from_p12() { # p12 jks alias
-  keytool -importkeystore -srckeystore "$1" -srcstoretype PKCS12 -srcstorepass "${KS_PASS}" \
-    -destkeystore "$2" -deststoretype JKS -deststorepass "${KS_PASS}" -destkeypass "${KS_PASS}" -alias "$3" -noprompt > /dev/null 2>&1 \
+  keytool -importkeystore -srckeystore "$1" -srcstoretype PKCS12 -srcstorepass:env KS_PASS \
+    -destkeystore "$2" -deststoretype JKS -deststorepass:env KS_PASS -destkeypass:env KS_PASS -alias "$3" -noprompt > /dev/null 2>&1 \
     || die "could not build $2"
 }
 
@@ -252,17 +256,17 @@ bootstrap() {
   # Enrollment CA: p12 (AES, read by keytool) -> JKS; the p12 is what goes to Secrets Manager. Not with the key in KMS.
   if (( ! kms_cl )); then
     openssl pkcs12 -export -in enrollment-ca.pem -inkey enrollment-ca.key -certfile s-r.pem -name "${SIGNING_ALIAS}" \
-      -out intermediate-ca-signing.p12 -passout "pass:${KS_PASS}"
+      -out intermediate-ca-signing.p12 -passout env:KS_PASS
     jks_from_p12 intermediate-ca-signing.p12 intermediate-ca-signing.jks "${SIGNING_ALIAS}"
   fi
   # Server: p12 in the configured profile, JKS for TAK Server
   openssl pkcs12 "${P12_OPTS[@]}" -export -in takserver.pem -inkey takserver.key -certfile s-r.pem -name takserver \
-    -out takserver.p12 -passout "pass:${KS_PASS}"
+    -out takserver.p12 -passout env:KS_PASS
   jks_from_p12 takserver.p12 takserver.jks takserver
   # Admin: p12 in the configured profile (read by TAKTeamManager and CloudTAK), PEM pair for the health check
   openssl pkcs12 "${P12_OPTS[@]}" -export -in admin.cert.pem -inkey admin.key.plain -certfile cl-s-r.pem -name admin \
-    -out admin.p12 -passout "pass:${KS_PASS}"
-  openssl rsa -in admin.key.plain -aes256 -out admin.key -passout "pass:${KS_PASS}" 2> /dev/null
+    -out admin.p12 -passout env:KS_PASS
+  openssl rsa -in admin.key.plain -aes256 -out admin.key -passout env:KS_PASS 2> /dev/null
   cat admin.cert.pem enrollment-ca.pem intermediate-ca.pem > admin.pem
   # Truststores, built from a manifest that goes into the state file (pki-trust-lib.sh): the server trusts R, S
   # and every Enrollment CA (ATAK sends only its leaf cert, #133), phones get S and R only (the Enrollment CA is
@@ -336,6 +340,7 @@ bootstrap() {
 # has just written and take it for a PKI of the old flow.
 NOT_APPLICABLE=0
 run_locked() {
+  keystore_pass_init || die "no keystore passphrase"
   if [[ ! -f "${STATE_FILE}" && -f "${FILES_DIR}/ca.pem" ]]; then
     log "this stack already has a PKI from the old flow (ca.pem exists, no ${STATE_FILE}): leaving it alone"
     NOT_APPLICABLE=1

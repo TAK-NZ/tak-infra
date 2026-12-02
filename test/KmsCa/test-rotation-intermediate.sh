@@ -10,6 +10,8 @@
 # accepts a client certificate when it chains to an anchor of its server truststore (ATAK sends only its leaf).
 # Needs: openssl 3 with the libp11 "pkcs11" engine, softhsm2, opensc, jq, keytool.
 # Run from the repository root:  test/KmsCa/test-rotation-intermediate.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
 BOOTSTRAP="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
@@ -68,10 +70,10 @@ rot() { env PKI_ROTATION_NOW="$(at "${NOWDAY:-0}")" "${ROT}" "$@" > "${WORK}/run
 state() { jq -r "$1" "${FILES}/pki-state.json"; }
 rstate() { jq -r "$1" "${FILES}/rotation-state.json"; }
 fp() { openssl x509 -in "$1" -noout -fingerprint -sha256 | cut -d= -f2; }
-aliases() { keytool -list -keystore "$1" -storepass atakatak 2> /dev/null | grep -E 'trustedCertEntry|PrivateKeyEntry' | cut -d, -f1 | sort | tr '\n' ' ' | sed 's/ $//'; }
+aliases() { keytool -list -keystore "$1" -storepass "$([[ "$1" == *truststore-phone* ]] && echo "${TEST_KS_LEGACY}" || echo "${TEST_KS_PASS}")" 2> /dev/null | grep -E 'trustedCertEntry|PrivateKeyEntry' | cut -d, -f1 | sort | tr '\n' ' ' | sed 's/ $//'; }
 ncerts() { grep -c 'BEGIN CERTIFICATE' "$1"; }
-p12_ncerts() { openssl pkcs12 -in "$1" -passin pass:atakatak -nokeys 2> /dev/null | grep -c 'BEGIN CERTIFICATE'; }
-jks_chain() { keytool -list -v -keystore "$1" -storepass atakatak 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}'; }
+p12_ncerts() { openssl pkcs12 -in "$1" -passin "pass:${TEST_KS_PASS}" -nokeys 2> /dev/null | grep -c 'BEGIN CERTIFICATE'; }
+jks_chain() { keytool -list -v -keystore "$1" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}'; }
 secret_file() { echo "${STUB_SECRETS}/$(echo "$1" | tr '/:' '__')"; }
 metric_count() { grep -c -- "--metric-name $1 .*Phase=$2" "${STUB_LOG}/metrics.log"; }
 ecs_count() { grep -c . "${STUB_LOG}/ecs.log"; }
@@ -79,8 +81,8 @@ pem_of() { openssl x509 -in "$1"; }
 pubkey() { openssl x509 -in "$1" -noout -pubkey | openssl sha256 | cut -d' ' -f2; }
 # a client certificate from the signing key that this node has in tmpfs now
 issue_leaf() { # name -> ${WORK}/leaf-<name>.pem
-  openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin pass:atakatak -nodes -nocerts -out "${WORK}/sk.key" 2> /dev/null
-  openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin pass:atakatak -clcerts -nokeys -out "${WORK}/sk.pem" 2> /dev/null
+  openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin "pass:${TEST_KS_PASS}" -nodes -nocerts -out "${WORK}/sk.key" 2> /dev/null
+  openssl pkcs12 -in "${TMPFS}/intermediate-ca-signing.p12" -passin "pass:${TEST_KS_PASS}" -clcerts -nokeys -out "${WORK}/sk.pem" 2> /dev/null
   openssl genrsa -out "${WORK}/lk.key" 2048 2> /dev/null
   openssl req -new -key "${WORK}/lk.key" -subj "/O=TAK.NZ/CN=$1" -out "${WORK}/lk.csr"
   printf '[ client ]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=critical,clientAuth\nauthorityKeyIdentifier=keyid:always\n' > "${WORK}/lk.ext"
@@ -229,7 +231,7 @@ assert_no_file "the file of A is deleted" "${A}"
 assert_no_file "the file of Enrollment CA 01 is deleted" "${FILES}/trust-certs/enrollment-ca-01.pem"
 assert_no_file "the CRL of Enrollment CA 01 is deleted" "${FILES}/crl/enrollment-ca-01.crl"
 assert_eq "the combined CRL file holds only Enrollment CA 02" "$(cmp "${FILES}/crl/00-all.crl" "${FILES}/crl/enrollment-ca-02.crl" && echo same)" "same"
-assert_eq "the key of Enrollment CA 01 is destroyed (the secret of the stack holds a text)" "$(openssl pkcs12 -in "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")" -passin pass:atakatak -nokeys > /dev/null 2>&1 && echo keystore || echo none)" "none"
+assert_eq "the key of Enrollment CA 01 is destroyed (the secret of the stack holds a text)" "$(openssl pkcs12 -in "$(secret_file "${PKI_ENROLLMENT_CA_SECRET}")" -passin "pass:${TEST_KS_PASS}" -nokeys > /dev/null 2>&1 && echo keystore || echo none)" "none"
 assert_eq "one more restart, Phase=retire" "$(( $(ecs_count) - RESTARTS ))/$(metric_count IntermediateCARotationPhase retire)" "1/1"
 assert_contains "the log tells the operator what to do with the KMS key" "$(cat "${WORK}/run.log")" "remove generation 1 from pki.kmsCa.intermediateCaNumbers"
 SERVER="$(bundle_of server)"

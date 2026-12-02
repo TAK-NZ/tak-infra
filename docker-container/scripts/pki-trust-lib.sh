@@ -26,6 +26,10 @@
 TRUST_SETS=(server phone fed)
 trust_jks_name() { case "$1" in server) echo truststore-intermediate-ca.jks ;; phone) echo truststore-phone.jks ;; fed) echo fed-truststore.jks ;; esac; }
 trust_p12_name() { case "$1" in server) echo truststore-intermediate-ca.p12 ;; phone) echo truststore-phone.p12 ;; esac; }
+# The name of the variable that holds the passphrase of a truststore (a set, or a file name). The phone truststore goes into
+# data packages that a person imports by hand and holds public certificates only, so it keeps the documented constant
+# (keystore-pass.sh); every truststore that only TAK Server reads has the passphrase of the stack.
+trust_pass_var() { case "$1" in phone | *truststore-phone*) echo PHONE_TRUSTSTORE_PASS ;; *) echo KS_PASS ;; esac; }
 TRUST_MARKER="${FILES_DIR}/.trust-apply.pending"
 
 # The manifest of a new PKI: R and S for everyone, Enrollment CA 01 for the server only.
@@ -47,28 +51,29 @@ trust_state_set() { # jq arguments
 cert_fp() { openssl x509 -in "$1" -noout -fingerprint -sha256 2> /dev/null | cut -d= -f2; }
 # "alias fingerprint" for every entry of a JKS, sorted
 jks_entries() {
-  keytool -list -keystore "$1" -storepass "${KS_PASS}" 2> /dev/null \
+  keytool -list -keystore "$1" -storepass:env "$(trust_pass_var "$1")" 2> /dev/null \
     | awk '/trustedCertEntry|PrivateKeyEntry/ {split($0, a, ","); alias = a[1]} /SHA-256\)/ {print alias, $NF}' | sort
 }
 
 # Builds the truststores of a manifest into a directory. certdir is where the files of the manifest are.
 trust_build() { # manifest certdir outdir
-  local manifest="$1" certdir="$2" out="$3" set jks p12 alias file
+  local manifest="$1" certdir="$2" out="$3" set jks p12 alias file pv
   mkdir -p "${out}"
   for set in "${TRUST_SETS[@]}"; do
     jks="${out}/$(trust_jks_name "${set}")"
+    pv="$(trust_pass_var "${set}")"
     rm -f "${jks}"
     while IFS=$'\t' read -r alias file; do
       [[ -s "${certdir}/${file}" ]] || { log "trust: ${certdir}/${file} (${alias}) is missing"; return 1; }
-      keytool -import -trustcacerts -file "${certdir}/${file}" -alias "${alias}" -keystore "${jks}" -storepass "${KS_PASS}" -noprompt > /dev/null 2>&1 \
+      keytool -import -trustcacerts -file "${certdir}/${file}" -alias "${alias}" -keystore "${jks}" -storepass:env "${pv}" -noprompt > /dev/null 2>&1 \
         || { log "trust: could not add ${alias} to ${jks##*/}"; return 1; }
     done < <(jq -r --arg s "${set}" '.entries[] | select(.sets | index($s)) | [.alias, .file] | @tsv' "${manifest}")
     [[ -f "${jks}" ]] || { log "trust: the set ${set} would be empty"; return 1; }
     p12="$(trust_p12_name "${set}")"
     if [[ -n "${p12}" ]]; then
       rm -f "${out}/${p12}"
-      keytool -importkeystore -srckeystore "${jks}" -srcstoretype JKS -srcstorepass "${KS_PASS}" \
-        -destkeystore "${out}/${p12}" -deststoretype PKCS12 -deststorepass "${KS_PASS}" > /dev/null 2>&1 \
+      keytool -importkeystore -srckeystore "${jks}" -srcstoretype JKS -srcstorepass:env "${pv}" \
+        -destkeystore "${out}/${p12}" -deststoretype PKCS12 -deststorepass:env "${pv}" > /dev/null 2>&1 \
         || { log "trust: could not build ${p12}"; return 1; }
     fi
   done
@@ -245,7 +250,7 @@ chain_without_last() { # file
 # A PKCS#12 with the key and the chain, the file that TAK Server's CA config and the secret hold:
 # [Cl, the certificates of chain.pem]. chain.pem holds S and R (enrollment_chain_file).
 signing_keystore_build() { # cl.pem cl.key chain.pem out.p12
-  openssl pkcs12 -export -in "$1" -inkey "$2" -certfile "$3" -name "${SIGNING_ALIAS}" -out "$4" -passout "pass:${KS_PASS}" 2> /dev/null
+  openssl pkcs12 -export -in "$1" -inkey "$2" -certfile "$3" -name "${SIGNING_ALIAS}" -out "$4" -passout env:KS_PASS 2> /dev/null
 }
 # The keystore of generation N, from its secret, into a file (generation 1 is the secret of the stack)
 signing_fetch() { # number out.p12
@@ -294,10 +299,10 @@ signing_rechain() { # number p12
   old="$(mktemp "${TMPFS_DIR}/rechain.XXXXXX")" || return 1
   if ! signing_fetch "${n}" "${old}"; then log "ERROR: cannot read the secret ${secret}"; find "${old}" -delete; return 1; fi
   local keyold keynew certold certnew
-  keyold="$(openssl pkcs12 -in "${old}" -passin "pass:${KS_PASS}" -nodes -nocerts 2> /dev/null | openssl pkey -pubout 2> /dev/null | openssl sha256)"
-  keynew="$(openssl pkcs12 -in "${p12}" -passin "pass:${KS_PASS}" -nodes -nocerts 2> /dev/null | openssl pkey -pubout 2> /dev/null | openssl sha256)"
-  certold="$(openssl pkcs12 -in "${old}" -passin "pass:${KS_PASS}" -clcerts -nokeys 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null)"
-  certnew="$(openssl pkcs12 -in "${p12}" -passin "pass:${KS_PASS}" -clcerts -nokeys 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null)"
+  keyold="$(openssl pkcs12 -in "${old}" -passin env:KS_PASS -nodes -nocerts 2> /dev/null | openssl pkey -pubout 2> /dev/null | openssl sha256)"
+  keynew="$(openssl pkcs12 -in "${p12}" -passin env:KS_PASS -nodes -nocerts 2> /dev/null | openssl pkey -pubout 2> /dev/null | openssl sha256)"
+  certold="$(openssl pkcs12 -in "${old}" -passin env:KS_PASS -clcerts -nokeys 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null)"
+  certnew="$(openssl pkcs12 -in "${p12}" -passin env:KS_PASS -clcerts -nokeys 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null)"
   find "${old}" -delete
   if [[ -z "${keynew}" || "${keynew}" != "${keyold}" || -z "${certnew}" || "${certnew}" != "${certold}" ]]; then
     log "ERROR: the new keystore does not hold the key and certificate of Enrollment CA ${n}: not replacing it"

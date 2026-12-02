@@ -244,7 +244,7 @@ intermediate_cut_in() { # workdir
     # the key is in KMS: there is no keystore to rebuild, the enrollment signer reads the chain file at its next start
     log "intermediate: Enrollment CA ${cl} has its key in KMS: only the chain file changes"
   else
-    openssl pkcs12 -in "${TMPFS_DIR}/intermediate-ca-signing.p12" -passin "pass:${KS_PASS}" -nodes -nocerts -out "${w}/cl.key" 2> /dev/null || { log "ERROR: cannot read the signing key"; return 1; }
+    openssl pkcs12 -in "${TMPFS_DIR}/intermediate-ca-signing.p12" -passin env:KS_PASS -nodes -nocerts -out "${w}/cl.key" 2> /dev/null || { log "ERROR: cannot read the signing key"; return 1; }
     signing_keystore_build "${FILES_DIR}/enrollment-ca.pem" "${w}/cl.key" "${w}/chain-cut.pem" "${w}/cl-cut.p12" || { log "ERROR: could not build the keystore"; return 1; }
     signing_rechain "${cl}" "${w}/cl-cut.p12" || return 1
   fi

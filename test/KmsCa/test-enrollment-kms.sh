@@ -8,6 +8,8 @@
 # pki-rotate.sh, as in the container.
 # Needs: openssl 3 with the libp11 "pkcs11" engine, softhsm2, opensc, jq, keytool, curl.
 # Run from the repository root:  test/KmsCa/test-enrollment-kms.sh
+# shellcheck source=KmsCa/keystore-pass-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass-env.sh"
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pki-harness.sh"
 BOOTSTRAP="${REPO_ROOT}/docker-container/scripts/pki-bootstrap.sh"
@@ -87,7 +89,7 @@ echo "the admin certificate is signed with the KMS key"
 assert_eq "day 15, a task that started after the switch: exit 0" "$(orch 15 12)" "0"
 assert_eq "the admin certificate is signed by Enrollment CA 02" "$(issuer_ok "${FILES}/admin.pem" "${FILES}/enrollment-ca.pem")" "yes"
 assert_eq "TAK Server registered it" "$(grep -c 'certmod -A' "${STUB_LOG}/java.log")" "1"
-assert_eq "the chain in admin.p12 has Enrollment CA, S and R" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -nokeys 2> /dev/null | grep -c 'BEGIN CERTIFICATE')" "4"
+assert_eq "the chain in admin.p12 has Enrollment CA, S and R" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -nokeys 2> /dev/null | grep -c 'BEGIN CERTIFICATE')" "4"
 
 echo "revocation: the CRL of a KMS generation is signed through kms-ca.sh"
 openssl req -new -newkey rsa:2048 -nodes -keyout "${WORK}/c.key" -out "${WORK}/c.csr" -subj "/O=TAK.NZ/CN=client1" 2> /dev/null
@@ -117,16 +119,20 @@ mkdir -p "${WORK}/fakecurl"
 cat > "${WORK}/fakecurl/curl" <<'CURL'
 #!/bin/bash
 echo "$*" >> "${CURL_LOG}"
+# the config that curl reads from its standard input (-K -): the passphrase is there, not in the arguments
+case " $* " in *" -K - "*) cat >> "${CURL_LOG}.stdin" ;; esac
 case "$*" in
   *subscriptions/all*) echo '{"data":[{"dn":"CN=client1, OU=TAK Unit, O=TAK.NZ","subscriptionUid":"tls:1"},{"dn":"CN=other, O=TAK.NZ","subscriptionUid":"tls:2"},{"dn":"CN=client1,O=X","subscriptionUid":"tls:3"},{"dn":"CN=client10, O=X","subscriptionUid":"tls:4"}]}' ;;
 esac
 CURL
 chmod +x "${WORK}/fakecurl/curl"
 printf '#!/bin/bash\ncase "$1" in ocsp) exit 0 ;; ocsp-healthy) [ -z "${OCSP_UNHEALTHY:-}" ] ;; *) exit 1 ;; esac\n' > "${WORK}/ocsp-on.sh"; printf '#!/bin/bash\nexit 1\n' > "${WORK}/ocsp-off.sh"; chmod +x "${WORK}/ocsp-on.sh" "${WORK}/ocsp-off.sh"
-export CURL_LOG="${WORK}/curl.log"; : > "${CURL_LOG}"
+export CURL_LOG="${WORK}/curl.log"; : > "${CURL_LOG}"; : > "${CURL_LOG}.stdin"
 env PATH="${WORK}/fakecurl:${PATH}" ENROLLMENT_SIGNER_SCRIPT="${WORK}/ocsp-on.sh" PKI_ROTATION_NOW="$(at 16)" "${REVOKE}" "${WORK}/c2.pem" --no-restart > "${WORK}/run.log" 2>&1
 assert_eq "revoke-cert.sh with OCSP on: exit 0" "$?" "0"
-assert_contains "it lists the connections with the admin certificate" "$(cat "${CURL_LOG}")" "--cert-type P12 --cert ${FILES}/admin.p12:atakatak"
+assert_contains "it lists the connections with the admin certificate" "$(cat "${CURL_LOG}")" "--cert-type P12 -K -"
+assert_contains "the certificate and its passphrase reach curl on its standard input" "$(cat "${CURL_LOG}.stdin")" "cert = \"${FILES}/admin.p12:${TEST_KS_PASS}\""
+assert_not_contains "the passphrase is not in the arguments of curl" "$(cat "${CURL_LOG}")" "${TEST_KS_PASS}"
 assert_contains "it drops tls:1 (CN=client1)" "$(cat "${CURL_LOG}")" "-X DELETE"
 assert_eq "it drops the two connections of CN=client1 and no other" "$(grep -c -- '-X DELETE' "${CURL_LOG}"):$(grep -c 'delete/tls:1$\|delete/tls:3$' "${CURL_LOG}")" "2:2"
 assert_contains "the log says how many" "$(cat "${WORK}/run.log")" "dropped 2 live connection(s) of client1"
@@ -209,7 +215,7 @@ assert_eq "the service got the KMS key of enrollment-ca-02" "$(cat "${PKI_TMPFS_
 assert_eq "the service got user and password" "$(cat "${PKI_TMPFS_DIR}/creds-seen")" "takserver:${P1}"
 assert_eq "the chain file starts with the Enrollment CA certificate" "$(openssl x509 -in "${PKI_TMPFS_DIR}/enrollment-signer/ca-chain.pem" -noout -fingerprint -sha256 | cut -d= -f2)" "$(fp "${WORK}/main/files/enrollment-ca.pem")"
 assert_eq "the chain file has Enrollment CA, S and R" "$(grep -c 'BEGIN CERTIFICATE' "${PKI_TMPFS_DIR}/enrollment-signer/ca-chain.pem")" "3"
-assert_eq "TAK Server's truststore for the service trusts its certificate" "$(keytool -list -keystore "${PKI_TMPFS_DIR}/enrollment-signer/truststore.jks" -storepass atakatak 2> /dev/null | grep -c trustedCertEntry)" "1"
+assert_eq "TAK Server's truststore for the service trusts its certificate" "$(keytool -list -keystore "${PKI_TMPFS_DIR}/enrollment-signer/truststore.jks" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep -c trustedCertEntry)" "1"
 assert_eq "a TLS client with that truststore's certificate and the name localhost connects" \
   "$(curl -s -o /dev/null -w '%{http_code}' --cacert "${PKI_TMPFS_DIR}/enrollment-signer/tls.pem" "https://localhost:18447/")" "200"
 pkill -f "openssl s_server -accept 127.0.0.1:18447" 2> /dev/null
@@ -257,9 +263,9 @@ assert_contains "it is a CA with pathlen 0" "$(openssl x509 -in "${FILES}/enroll
 assert_eq "its public key is the one of the KMS token" "$(openssl x509 -in "${FILES}/enrollment-ca.pem" -noout -pubkey | openssl sha256)" \
   "$(pkcs11-tool --module "${SOFTHSM_LIB}" --token-label enrollment-ca-01 --login --pin 1234 --read-object --type pubkey --label enrollment-ca-01 2> /dev/null | openssl pkey -pubin -inform DER -pubout 2> /dev/null | openssl sha256)"
 assert_eq "the admin certificate is signed by it" "$(issuer_ok "${FILES}/admin.pem" "${FILES}/enrollment-ca.pem")" "yes"
-assert_eq "the chain in admin.p12 has Enrollment CA, S and R" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin pass:atakatak -nokeys 2> /dev/null | grep -c 'BEGIN CERTIFICATE')" "4"
+assert_eq "the chain in admin.p12 has Enrollment CA, S and R" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -nokeys 2> /dev/null | grep -c 'BEGIN CERTIFICATE')" "4"
 assert_eq "its CRL verifies against it" "$(openssl crl -in "${FILES}/crl/enrollment-ca-01.crl" -CAfile "${FILES}/enrollment-ca.pem" -noout -verify 2>&1 | head -1)" "verify OK"
-assert_eq "the server truststore has it" "$(keytool -list -keystore "${FILES}/truststore-intermediate-ca.jks" -storepass atakatak 2> /dev/null | grep -c 'enrollment-ca-01')" "1"
+assert_eq "the server truststore has it" "$(keytool -list -keystore "${FILES}/truststore-intermediate-ca.jks" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep -c 'enrollment-ca-01')" "1"
 assert_eq "the enrollment signer is active for this stack" "$("${SIGNER_SH}" active && echo yes || echo no)" "yes"
 find "${TMPFS}" -mindepth 1 -delete 2> /dev/null
 assert_eq "a later start restores nothing and exits 0" "$("${BOOTSTRAP}" > "${WORK}/bootstrap.log" 2>&1; echo $?)" "0"

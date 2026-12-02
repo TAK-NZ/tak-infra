@@ -246,6 +246,7 @@ export class TakInfraStack extends cdk.Stack {
       takserver: {
         adminCertificate: takSecrets.adminCertificate,
         federateCACertificate: takSecrets.federateCACertificate,
+        keystorePassphrase: takSecrets.keystorePassphrase,
         ldapServiceAccount: ldapServiceAccountSecret,
         oauthConfig: undefined, // Will be set if OAuth is configured
         webTakOidc: webTakOidcSetup ? {
@@ -364,6 +365,14 @@ export class TakInfraStack extends cdk.Stack {
       exportName: `${resolvedStackName}-TakAdminCertSecretArn`
     });
     
+    // The passphrase of admin.p12 (and of the other keystores): CloudTAK and TAKTeamManager read it with the admin certificate
+    if (takSecrets.keystorePassphrase) {
+      new CfnOutput(this, 'TakKeystorePassSecretArn', {
+        value: takSecrets.keystorePassphrase.secretArn,
+        description: 'TAK Server keystore passphrase (A-12) Secret ARN; the passphrase of admin.p12',
+        exportName: `${resolvedStackName}-TakKeystorePassSecretArn`
+      });
+    }
     // TAK Server Federate CA Certificate Secret ARN
     new CfnOutput(this, 'TakFederateCACertSecretArn', {
       value: takSecrets.federateCACertificate.secretArn,

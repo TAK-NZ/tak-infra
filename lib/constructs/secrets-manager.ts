@@ -43,6 +43,11 @@ export class TakSecretsManager extends Construct {
    * Federate Certificate Authority (PEM) secret
    */
   public readonly federateCACertificate: secretsmanager.Secret;
+  /**
+   * Passphrase of the TAK Server keystores (A-12): per stack, random, letters and digits. Only with the first-boot PKI
+   * (`pki.kmsCa.enabled`); a stack without it keeps the PKI of the TAK Server scripts and its default passphrase.
+   */
+  public readonly keystorePassphrase?: secretsmanager.Secret;
 
   /**
    * WebTAK OIDC client secret (optional)
@@ -72,6 +77,22 @@ export class TakSecretsManager extends Construct {
       removalPolicy: removalPolicy
     });
 
+    // The passphrase of the JKS and PKCS#12 files of the first-boot PKI. RETAIN, and no rotation: the files on the EFS are
+    // protected with this value, so a new value (a replaced secret, or Secrets Manager rotation) makes the next start fail
+    // closed (restore of the keystores) until the PKI is rebuilt. CloudTAK and TAKTeamManager read it for admin.p12.
+    if (props.contextConfig.pki?.kmsCa?.enabled) {
+      this.keystorePassphrase = new secretsmanager.Secret(this, 'KeystorePassphrase', {
+        secretName: `${stackName}/TAK-Server/Keystore-Pass`,
+        description: 'Passphrase of the TAK Server keystores and of admin.p12 (letters and digits)',
+        encryptionKey: props.kmsKey,
+        generateSecretString: {
+          passwordLength: 32,
+          excludePunctuation: true,
+          includeSpace: false
+        },
+        removalPolicy: RemovalPolicy.RETAIN
+      });
+    }
     // Create WebTAK OIDC client secret if OIDC is enabled
     if (props.contextConfig.webtak?.enableOidc) {
       this.webTakOidcClientSecret = new secretsmanager.Secret(this, 'WebTakOidcClientSecret', {
