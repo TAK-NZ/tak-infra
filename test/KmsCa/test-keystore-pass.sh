@@ -158,6 +158,13 @@ assert_eq "health-check.sh: the passphrase reaches curl on its standard input" "
 assert_not_contains "health-check.sh: the passphrase is not in the arguments of curl" "$(cat "${HC_ARGS}")" "${GOOD}"
 out="$(env -i PATH="${WORK}/bin:${PATH}" HC_ARGS="${HC_ARGS}" HC_STDIN="${HC_STDIN}" PKI_KMS_CA_KEYS=root-ca-01=x PKI_FILES_DIR="${FILES}" bash "${SCRIPTS}/health-check.sh" 2>&1; echo "rc=$?")"
 assert_contains "health-check.sh: without the secret on a first-boot PKI stack it fails (rc 1)" "${out}" "rc=1"
+# A stack without the first-boot PKI (the Demo pipeline: no PKI_KMS_CA_KEYS, no secret) keeps the default passphrase, as the
+# inline health check command had it
+: > "${HC_ARGS}"; : > "${HC_STDIN}"
+out="$(env -i PATH="${WORK}/bin:${PATH}" HC_ARGS="${HC_ARGS}" HC_STDIN="${HC_STDIN}" PKI_FILES_DIR="${FILES}" bash "${SCRIPTS}/health-check.sh" 2>&1; echo "rc=$?")"
+assert_contains "health-check.sh: a stack without the first-boot PKI works, rc 0" "${out}" "rc=0"
+assert_eq "health-check.sh: ...with the TAK default on curl's standard input" "$(cat "${HC_STDIN}")" "pass = \"${TEST_KS_LEGACY}\""
+assert_not_contains "health-check.sh: ...and not in the arguments of curl" "$(cat "${HC_ARGS}")" "${TEST_KS_LEGACY}"
 
 echo "upload-device-profile.sh (operator script)"
 mkdir -p "${WORK}/upl"
