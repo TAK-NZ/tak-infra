@@ -166,19 +166,22 @@ assert_eq "the old CA's key was read from a secret and removed again" "$(no_left
 assert_eq "--list shows both CAs" "$(revoke --list)/$(grep -c -e '^enrollment-ca-01' -e '^enrollment-ca-02' "${WORK}/run.log")" "0/2"
 
 echo "CoreConfig.xml"
+# The <crl> children of <security><tls>, whatever the indentation of the generated file (the xmlstarlet/libxml2 version decides it)
+SECURITY_TLS="/*[local-name()='Configuration']/*[local-name()='security']/*[local-name()='tls']"
+security_tls() { xmllint --xpath "${SECURITY_TLS}/*[local-name()='crl']" "$1"; }
 export PostgresUsername=u PostgresPassword=p PostgresURL="postgresql://localhost:5432/db" TAK_VERSION="takserver-docker-5.8-RELEASE-103" \
   LDAP_DN="dc=example,dc=com" LDAP_SECURE_URL="ldaps://ldap.example.com:636" LDAP_Password=l
 for v in 5.4-RELEASE-19 5.5-RELEASE-1 5.8-RELEASE-103; do
   out="${WORK}/CoreConfig-${v}.xml"
   env TAK_VERSION="takserver-docker-${v}" TAK_CRL_DIR="${FILES}/crl" bash "${CORECONFIG}" "${out}" > "${WORK}/cc.log" 2>&1
-  tls="$(grep -A1 '<security>' "${out}" | tr -d '\n')"
+  tls="$(security_tls "${out}")"
   assert_eq "${v}: <security><tls> holds a <crl> for the combined file (first) and for each of the two CRL files" "$(grep -o '<crl _name="[^"]*" crlFile="[^"]*"/>' <<< "${tls}" | sed 's/crlFile="[^"]*"//' | tr '\n' ' ')" '<crl _name="00-all" /> <crl _name="enrollment-ca-01" /> <crl _name="enrollment-ca-02" /> '
   assert_contains "${v}: the file path is the CRL file" "${tls}" "crlFile=\"${FILES}/crl/enrollment-ca-01.crl\""
   assert_not_contains "${v}: the placeholder is gone" "$(cat "${out}")" "{{CRL_ELEMENTS}}"
 done
 env TAK_CRL_DIR="${WORK}/no-such-dir" bash "${CORECONFIG}" "${WORK}/CoreConfig-none.xml" > /dev/null 2>&1
-assert_eq "without CRL files the <tls> element is empty" "$(grep -A1 '<security>' "${WORK}/CoreConfig-none.xml" | grep -c '<crl')" "0"
-assert_contains "...and still closed" "$(grep -A1 '<security>' "${WORK}/CoreConfig-none.xml" | tr -d '\n')" "keymanager=\"SunX509\"></tls>"
+assert_eq "without CRL files the <tls> element is empty" "$(xmllint --xpath "count(${SECURITY_TLS}/*)" "${WORK}/CoreConfig-none.xml")" "0"
+assert_eq "...and still there, with its keymanager" "$(xmllint --xpath "string(${SECURITY_TLS}/@keymanager)" "${WORK}/CoreConfig-none.xml")" "SunX509"
 XSD="${REPO_ROOT}/test/CoreConfig/CoreConfig.xsd"
 if command -v xmllint > /dev/null && [[ -f "${XSD}" ]]; then
   xmllint --noout --schema "${XSD}" "${WORK}/CoreConfig-5.8-RELEASE-103.xml" > "${WORK}/xsd.log" 2>&1
