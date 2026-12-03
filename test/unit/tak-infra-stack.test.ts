@@ -328,6 +328,75 @@ describe('TakInfraStack', () => {
       }
     });
   });
+  describe('Trust for the CloudTAK OIDC application', () => {
+    const build = (cloudtakOidc?: any, extra: any = {}) => {
+      const stack = new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
+        environment: 'dev-test',
+        envConfig: { ...MOCK_CONFIGS.DEV_TEST, takserver: { ...MOCK_CONFIGS.DEV_TEST.takserver, cloudtakOidc }, ...extra },
+        env: { account: '123456789012', region: 'ap-southeast-2' }
+      });
+      return Template.fromStack(stack);
+    };
+    const container = (template: Template) => {
+      const defs = Object.values(template.findResources('AWS::ECS::TaskDefinition')) as any[];
+      return defs[0].Properties.ContainerDefinitions[0];
+    };
+    const envNames = (template: Template) => (container(template).Environment as any[]).map(x => x.Name);
+    const oidcSecrets = (template: Template) =>
+      Object.values(template.findResources('AWS::SecretsManager::Secret')).filter((r: any) => JSON.stringify(r.Properties.Name ?? '').includes('CloudTAK-OIDC-Client-Secret'));
+    test('the secret and the exports for CloudTAK exist whether or not the trust entry is on', () => {
+      for (const cfg of [undefined, { enabled: false }, { enabled: true }]) {
+        const template = build(cfg);
+        const secrets = oidcSecrets(template) as any[];
+        expect(secrets).toHaveLength(1);
+        expect(secrets[0].Properties.GenerateSecretString).toMatchObject({ PasswordLength: 64, ExcludePunctuation: true, IncludeSpace: false });
+        expect(template.findOutputs('CloudTakOidcClientSecretArn').CloudTakOidcClientSecretArn.Export.Name).toBe('TAK-Try-TakInfra-CloudTakOidcClientSecretArn');
+        expect(template.findOutputs('CloudTakOidcClientId').CloudTakOidcClientId.Export.Name).toBe('TAK-Try-TakInfra-CloudTakOidcClientId');
+      }
+    });
+    test('the client ID is fixed: cloudtak-<stack name in lower case>, or the configured one', () => {
+      expect(build().findOutputs('CloudTakOidcClientId').CloudTakOidcClientId.Value).toBe('cloudtak-devtest');
+      expect(build({ clientId: 'cloudtak-custom' }).findOutputs('CloudTakOidcClientId').CloudTakOidcClientId.Value).toBe('cloudtak-custom');
+    });
+    test('off when it is not set or false: no OIDCDiscovery variable and no secret in the container', () => {
+      for (const cfg of [undefined, { enabled: false }]) {
+        const template = build(cfg);
+        expect(envNames(template).filter(n => n.startsWith('TAKSERVER_CoreConfig_OIDCDiscovery_'))).toEqual([]);
+        expect((container(template).Secrets as any[]).map(x => x.Name)).not.toContain('CLOUDTAK_OIDC_CLIENT_SECRET');
+      }
+    });
+    test('on: name, client ID, redirect URI and discovery URI in the environment, the secret as CLOUDTAK_OIDC_CLIENT_SECRET', () => {
+      const template = build({ enabled: true });
+      const env = Object.fromEntries((container(template).Environment as any[]).map(x => [x.Name, x.Value]));
+      expect(env.TAKSERVER_CoreConfig_OIDCDiscovery_Name).toBe('CloudTAK');
+      expect(env.TAKSERVER_CoreConfig_OIDCDiscovery_ClientId).toBe('cloudtak-devtest');
+      expect(JSON.stringify(env.TAKSERVER_CoreConfig_OIDCDiscovery_RedirectUri)).toContain('/api/login/oidc/callback');
+      expect(JSON.stringify(env.TAKSERVER_CoreConfig_OIDCDiscovery_RedirectUri)).toContain('https://map.');
+      expect(JSON.stringify(env.TAKSERVER_CoreConfig_OIDCDiscovery_ConfigurationUri)).toContain('/application/o/cloudtak/.well-known/openid-configuration');
+      const secrets = container(template).Secrets as any[];
+      const entry = secrets.find(x => x.Name === 'CLOUDTAK_OIDC_CLIENT_SECRET');
+      expect(entry).toBeDefined();
+      expect(JSON.stringify(entry.ValueFrom)).toContain('CloudTakOidcClientSecret');
+    });
+    test('the secret is never a TAKSERVER_CoreConfig_ variable (DEBUG prints those) and never a plain value', () => {
+      const template = build({ enabled: true });
+      const c = container(template);
+      expect((c.Secrets as any[]).filter(x => /^TAKSERVER_CoreConfig_.*(Secret|Pass)/.test(x.Name) && JSON.stringify(x.ValueFrom).includes('CloudTakOidc'))).toHaveLength(0);
+      expect(envNames(template)).not.toContain('CLOUDTAK_OIDC_CLIENT_SECRET');
+      expect(envNames(template)).not.toContain('TAKSERVER_CoreConfig_OIDCDiscovery_Secret');
+    });
+    test('the host name and the application slug can be set', () => {
+      const env = (build({ enabled: true, hostname: 'cloud', applicationSlug: 'ct' }).findResources('AWS::ECS::TaskDefinition'));
+      const text = JSON.stringify(env);
+      expect(text).toContain('https://cloud.');
+      expect(text).toContain('/application/o/ct/.well-known/openid-configuration');
+    });
+    test('the execution role may read the secret only when the entry is on', () => {
+      const reads = (template: Template) => JSON.stringify(template.findResources('AWS::IAM::Policy')).includes('CloudTakOidcClientSecret');
+      expect(reads(build({ enabled: true }))).toBe(true);
+      expect(reads(build({ enabled: false }))).toBe(false);
+    });
+  });
   test('knowledgeBaseOutputSuffix turns a knowledge base name into a PascalCase output suffix', () => {
     expect(knowledgeBaseOutputSuffix('nema-cdem')).toBe('NemaCdem');
     expect(knowledgeBaseOutputSuffix('nzdf')).toBe('Nzdf');

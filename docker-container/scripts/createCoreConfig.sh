@@ -465,11 +465,14 @@ EOF
     fi
 
     if [[ -n "$discovery_name" ]]; then
+        # The client secret of a stack with takserver.cloudtakOidc comes from Secrets Manager as CLOUDTAK_OIDC_CLIENT_SECRET (not a
+        # TAKSERVER_CoreConfig_* name, which DEBUG prints); the S3 file setting still works for a stack that sets it there.
+        local disc_secret="${CLOUDTAK_OIDC_CLIENT_SECRET:-$(get_env_value "TAKSERVER_CoreConfig_OIDCDiscovery_Secret" "")}"
         local disc_trust_all=$(get_env_value "TAKSERVER_CoreConfig_OIDCDiscovery_TrustAllCerts" "false" "boolean")
         local disc_trust_attr=""
         [[ "$disc_trust_all" == "true" ]] && disc_trust_attr=' trustAllCerts="true"'
         cat << EOF
-            <openIdDiscoveryConfiguration name="$discovery_name" clientId="$(get_env_value "TAKSERVER_CoreConfig_OIDCDiscovery_ClientId" "")" secret="$(get_env_value "TAKSERVER_CoreConfig_OIDCDiscovery_Secret" "")" redirectUri="$(get_env_value "TAKSERVER_CoreConfig_OIDCDiscovery_RedirectUri" "")" configurationUri="$(get_env_value "TAKSERVER_CoreConfig_OIDCDiscovery_ConfigurationUri" "")"$disc_trust_attr/>
+            <openIdDiscoveryConfiguration name="$discovery_name" clientId="$(get_env_value "TAKSERVER_CoreConfig_OIDCDiscovery_ClientId" "")" secret="$disc_secret" redirectUri="$(get_env_value "TAKSERVER_CoreConfig_OIDCDiscovery_RedirectUri" "")" configurationUri="$(get_env_value "TAKSERVER_CoreConfig_OIDCDiscovery_ConfigurationUri" "")"$disc_trust_attr/>
 EOF
     fi
 

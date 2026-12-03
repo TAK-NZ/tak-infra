@@ -86,6 +86,18 @@ export interface SecretsConfig {
      * WebTAK OIDC client secret (stored in Secrets Manager)
      */
     webTakOidcClientSecret?: secretsmanager.ISecret;
+    /**
+     * Trust for CloudTAK's OIDC application. Set only when `takserver.cloudtakOidc.enabled`.
+     */
+    cloudtakOidc?: {
+      clientId: string;
+      clientSecret: secretsmanager.ISecret;
+      /** Base URL of Authentik (from auth-infra) */
+      authentikUrl: string;
+      applicationSlug: string;
+      /** Host name of CloudTAK in the hosted zone */
+      cloudtakHostname: string;
+    };
   };
 }
 

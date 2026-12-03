@@ -48,6 +48,29 @@ export interface ContextEnvironmentConfig {
     enableFederation?: boolean;
     enableCloudWatchMetrics?: boolean;
     ldapGroupPrefix?: string;
+    /**
+     * Trust for CloudTAK's own Authentik OIDC application (an `<openIdDiscoveryConfiguration>` entry in CoreConfig.xml;
+     * CloudTAK enrols client certificates with a bearer token). The client secret is a generated secret of this stack that
+     * CloudTAK reads and sets on its Authentik provider, so nothing is copied by hand and no secret is in the S3 file.
+     * The secret and the exports for CloudTAK are always created; `enabled` only switches the trust entry on.
+     * On in both profiles of cdk.json: Deploy tak-infra before CloudTAK (CloudTAK imports its exports), nothing more.
+     */
+    cloudtakOidc?: {
+      /**
+       * Add the trust entry to CoreConfig.xml. `true` in both profiles of cdk.json. TAK Server fetches the discovery document
+       * of the application at request time, and a failed fetch drops the validation of every external bearer token, WebTAK's
+       * included (measured on Dev: a WebTAK token is refused while the application does not exist, and accepted again as
+       * soon as it does, with no restart). On a new stack that is the time between the TakInfra and the CloudTAK deploy,
+       * when nobody uses the stack yet; set false (context `cloudtakOidcEnabled=false`) to skip it.
+       */
+      enabled?: boolean;
+      /** Client ID of the Authentik provider. Default `cloudtak-<stack name in lower case>`. CloudTAK imports it. */
+      clientId?: string;
+      /** Slug of the CloudTAK application in Authentik. Default `cloudtak`. */
+      applicationSlug?: string;
+      /** Host name of CloudTAK in the hosted zone, for the redirect URI. Default `map`. */
+      hostname?: string;
+    };
   };
   ecr: {
     imageRetentionCount: number;

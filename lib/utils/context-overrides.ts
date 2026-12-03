@@ -51,6 +51,10 @@ export function applyContextOverrides(
       letsEncryptEmail: app.node.tryGetContext('letsEncryptEmail') ?? baseConfig.takserver.letsEncryptEmail,
       enableFederation: parseContextBoolean(app.node.tryGetContext('enableFederation')) ?? baseConfig.takserver.enableFederation,
       enableCloudWatchMetrics: parseContextBoolean(app.node.tryGetContext('enableCloudWatchMetrics')) ?? baseConfig.takserver.enableCloudWatchMetrics,
+      cloudtakOidc: {
+        ...baseConfig.takserver.cloudtakOidc,
+        enabled: parseContextBoolean(app.node.tryGetContext('cloudtakOidcEnabled')) ?? baseConfig.takserver.cloudtakOidc?.enabled,
+      },
     },
     ecr: {
       ...baseConfig.ecr,
