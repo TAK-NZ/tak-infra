@@ -92,8 +92,9 @@ If `webtak.enableOidc` is not set (or the WebTAK OIDC secret doesn't exist),
 CDK does not set the OAuth variables above, and the S3 file's OAuth settings
 (if any) take effect normally.
 
-`TAKSERVER_CoreConfig_OIDCDiscovery_*` (see below) is set by CDK only when
-`takserver.cloudtakOidc.enabled` is `true` (context `cloudtakOidcEnabled`):
+`TAKSERVER_CoreConfig_OIDCDiscovery_*` (see below) is set by CDK when
+`takserver.cloudtakOidc.enabled` is `true` (the default in both profiles of
+`cdk.json`; context `cloudtakOidcEnabled`):
 the trust entry for CloudTAK's own Authentik OIDC application. The client ID
 (`cloudtak-<stack>`), the redirect URI and the discovery URI are known when
 TAK Server is deployed, and the client secret is a generated secret of this
@@ -103,6 +104,8 @@ CloudTAK. The secret reaches the container as `CLOUDTAK_OIDC_CLIENT_SECRET`
 (not a `TAKSERVER_CoreConfig_*` name, which `DEBUG` prints). With the setting
 off, the S3 file's `OIDCDiscovery_*` settings (if any) take effect as before;
 with it on, CDK wins over the S3 file, so remove them from the file.
+Deploy TakInfra before CloudTAK: CloudTAK imports the client ID and the secret
+from TakInfra, and creates the Authentik application that the entry points to.
 
 ## Configuration Reference
 
@@ -241,10 +244,13 @@ This element is only generated if `TAKSERVER_CoreConfig_OIDCDiscovery_Name`
 is set. CDK sets `Name`, `ClientId`, `RedirectUri` and `ConfigurationUri`, and
 the client secret (as `CLOUDTAK_OIDC_CLIENT_SECRET`, which wins over
 `OIDCDiscovery_Secret`), when `takserver.cloudtakOidc.enabled` is `true`.
-**Switch it on after CloudTAK has been deployed**: TAK Server fetches the
-discovery document at request time, and a failed fetch (the CloudTAK
-application does not exist yet, or Authentik is down) makes TAK Server drop
-every external verifier for that request, WebTAK's included. Without CDK, the
+Note that TAK Server fetches the discovery document at request time, and a
+failed fetch (the CloudTAK application does not exist yet, or Authentik is
+down) makes TAK Server drop every external verifier for that request, WebTAK's
+included (measured on Dev: a WebTAK token is refused while the application
+does not exist and accepted again as soon as it does, with no restart). On a
+new stack that is the time between the TakInfra and the CloudTAK deploy; set
+`takserver.cloudtakOidc.enabled` to `false` to avoid it. Without CDK, the
 S3 `takserver-config.env` mechanism still works, including a client secret in
 the file, but a stack that sets the secret there must copy it from CloudTAK by
 hand; do not use it for a new stack. Leave the entry unset when running without

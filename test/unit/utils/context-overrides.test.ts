@@ -87,6 +87,15 @@ describe('Context Overrides', () => {
       expect(result.bedrock?.knowledgeBases).toBeUndefined();
     });
   });
+  describe('the CloudTAK OIDC trust default in cdk.json', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const cdkJson = require('../../../cdk.json');
+    test('is on in both profiles: the Demo pipeline deploys the prod profile and then reverts to dev-test, so both must agree', () => {
+      for (const profile of ['dev-test', 'prod']) {
+        expect(cdkJson.context[profile].takserver.cloudtakOidc.enabled).toBe(true);
+      }
+    });
+  });
   describe('takserver.cloudtakOidc.enabled', () => {
     const appWith = (values: Record<string, unknown>) => ({
       node: { tryGetContext: (key: string) => values[key] }

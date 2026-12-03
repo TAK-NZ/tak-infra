@@ -358,7 +358,7 @@ describe('TakInfraStack', () => {
       expect(build().findOutputs('CloudTakOidcClientId').CloudTakOidcClientId.Value).toBe('cloudtak-devtest');
       expect(build({ clientId: 'cloudtak-custom' }).findOutputs('CloudTakOidcClientId').CloudTakOidcClientId.Value).toBe('cloudtak-custom');
     });
-    test('off by default: no OIDCDiscovery variable and no secret in the container', () => {
+    test('off when it is not set or false: no OIDCDiscovery variable and no secret in the container', () => {
       for (const cfg of [undefined, { enabled: false }]) {
         const template = build(cfg);
         expect(envNames(template).filter(n => n.startsWith('TAKSERVER_CoreConfig_OIDCDiscovery_'))).toEqual([]);

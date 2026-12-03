@@ -48,7 +48,7 @@
         "version": "5.8-RELEASE-103",
         "useS3TAKServerConfigFile": false,
         "cloudtakOidc": {
-          "enabled": false,
+          "enabled": true,
           "applicationSlug": "cloudtak",
           "hostname": "map"
         },
@@ -126,7 +126,7 @@
         "version": "5.8-RELEASE-103",
         "useS3TAKServerConfigFile": true,
         "cloudtakOidc": {
-          "enabled": false,
+          "enabled": true,
           "applicationSlug": "cloudtak",
           "hostname": "map"
         },
