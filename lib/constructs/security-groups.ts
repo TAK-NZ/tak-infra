@@ -311,17 +311,7 @@ export class SecurityGroups extends Construct {
       'Allow HTTPS access IPv6'
     );
 
-    // LDAP/LDAPS access for authentication
-    securityGroup.addEgressRule(
-      ec2.Peer.anyIpv4(),
-      ec2.Port.tcp(389),
-      'Allow LDAP access'
-    );
-    securityGroup.addEgressRule(
-      ec2.Peer.anyIpv6(),
-      ec2.Port.tcp(389),
-      'Allow LDAP access IPv6'
-    );
+    // LDAPS access for authentication (TAK Server reads the LdapsEndpoint export; there is no plaintext LDAP on 389)
     securityGroup.addEgressRule(
       ec2.Peer.anyIpv4(),
       ec2.Port.tcp(636),
