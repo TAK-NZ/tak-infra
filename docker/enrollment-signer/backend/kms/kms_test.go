@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"errors"
 	"math/big"
 	"testing"
 	"time"
@@ -206,5 +207,77 @@ func TestOCSPAddressInCertificate(t *testing.T) {
 	res, _ = s.Enroll(context.Background(), csr, "")
 	if len(res.Certificate.OCSPServer) != 0 {
 		t.Fatal("without an address the certificate must not carry one")
+	}
+}
+
+// hungKMS accepts every call and never answers, until the context of the call ends (what a KMS endpoint that takes the
+// connection and says nothing does to the SDK).
+type hungKMS struct{}
+
+func (hungKMS) Sign(ctx context.Context, _ *kms.SignInput, _ ...func(*kms.Options)) (*kms.SignOutput, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+func (hungKMS) GetPublicKey(ctx context.Context, _ *kms.GetPublicKeyInput, _ ...func(*kms.Options)) (*kms.GetPublicKeyOutput, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// shortTimeout makes the KMS time-out 100 ms for one test, and requires that the call returns well before the test would
+// notice a hang.
+func shortTimeout(t *testing.T) {
+	t.Helper()
+	old := kmsTimeout
+	kmsTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { kmsTimeout = old })
+}
+func within(t *testing.T, what string, limit time.Duration, f func() error) error {
+	t.Helper()
+	start := time.Now()
+	done := make(chan error, 1)
+	go func() { done <- f() }()
+	select {
+	case err := <-done:
+		if d := time.Since(start); d > limit {
+			t.Errorf("%s took %s, more than %s", what, d, limit)
+		}
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s did not return: no time-out on the KMS call", what)
+		return nil
+	}
+}
+func TestStartGivesUpOnAHungKMS(t *testing.T) {
+	shortTimeout(t)
+	_, ca := newCA(t, time.Now().Add(24*time.Hour*365))
+	err := within(t, "New", time.Second, func() error {
+		_, err := New(context.Background(), hungKMS{}, "k", ca, nil, 365*24*time.Hour, true)
+		return err
+	})
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want a deadline error from New, got %v", err)
+	}
+	err = within(t, "NewKeySigner", time.Second, func() error {
+		_, err := NewKeySigner(context.Background(), hungKMS{}, "k")
+		return err
+	})
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want a deadline error from NewKeySigner (the OCSP responder), got %v", err)
+	}
+}
+func TestSignGivesUpOnAHungKMS(t *testing.T) {
+	shortTimeout(t)
+	ks := &keySigner{api: hungKMS{}, keyID: "k"}
+	err := within(t, "Sign", time.Second, func() error {
+		_, err := ks.Sign(nil, make([]byte, 32), crypto.SHA256)
+		return err
+	})
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want a deadline error from Sign, got %v", err)
+	}
+}
+func TestTheDefaultTimeoutIsTenSeconds(t *testing.T) {
+	if kmsTimeout != 10*time.Second {
+		t.Fatalf("kmsTimeout is %s; the documented value is 10 s", kmsTimeout)
 	}
 }
