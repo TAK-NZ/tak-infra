@@ -36,6 +36,12 @@ type API interface {
 	GetPublicKey(ctx context.Context, in *kms.GetPublicKeyInput, opts ...func(*kms.Options)) (*kms.GetPublicKeyOutput, error)
 }
 
+// kmsTimeout bounds every KMS call: GetPublicKey at the start of the service and every Sign. The deadline covers the
+// credential lookup and the retries of the SDK as well. Without it a KMS endpoint that accepts the connection and never
+// answers keeps a starting service from opening its port (and from logging anything), because the callers pass
+// context.Background(). A variable so that the tests can shorten it.
+var kmsTimeout = 10 * time.Second
+
 // keySigner implements crypto.Signer on top of a KMS RSA key.
 type keySigner struct {
 	api   API
@@ -44,6 +50,8 @@ type keySigner struct {
 }
 
 func newKeySigner(ctx context.Context, api API, keyID string) (*keySigner, error) {
+	ctx, cancel := context.WithTimeout(ctx, kmsTimeout)
+	defer cancel()
 	out, err := api.GetPublicKey(ctx, &kms.GetPublicKeyInput{KeyId: &keyID})
 	if err != nil {
 		return nil, fmt.Errorf("kms get public key: %w", err)
@@ -79,7 +87,7 @@ func (k *keySigner) Sign(_ io.Reader, digest []byte, opts crypto.SignerOpts) ([]
 	default:
 		return nil, errors.New("kms: unsupported hash")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), kmsTimeout)
 	defer cancel()
 	out, err := k.api.Sign(ctx, &kms.SignInput{
 		KeyId:            &k.keyID,
