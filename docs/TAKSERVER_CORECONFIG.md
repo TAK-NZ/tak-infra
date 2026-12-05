@@ -92,21 +92,26 @@ If `webtak.enableOidc` is not set (or the WebTAK OIDC secret doesn't exist),
 CDK does not set the OAuth variables above, and the S3 file's OAuth settings
 (if any) take effect normally.
 
-`TAKSERVER_CoreConfig_OIDCDiscovery_*` (see below) is set by CDK when
-`takserver.cloudtakOidc.enabled` is `true` (the default in both profiles of
-`cdk.json`; context `cloudtakOidcEnabled`):
-the trust entry for CloudTAK's own Authentik OIDC application. The client ID
-(`cloudtak-<stack>`), the redirect URI and the discovery URI are known when
-TAK Server is deployed, and the client secret is a generated secret of this
-stack (`<stack>/TAK-Server/CloudTAK-OIDC-Client-Secret`) that CloudTAK reads
-and sets on its Authentik provider, so TAK Server does not have to wait for
-CloudTAK. The secret reaches the container as `CLOUDTAK_OIDC_CLIENT_SECRET`
-(not a `TAKSERVER_CoreConfig_*` name, which `DEBUG` prints). With the setting
-off, the S3 file's `OIDCDiscovery_*` settings (if any) take effect as before;
-with it on, CDK wins over the S3 file, so remove them from the file.
-Deploy TakInfra before CloudTAK: CloudTAK imports the client ID and the secret
-from TakInfra, and creates the Authentik application that the entry points to.
-
+CloudTAK's bearer tokens (certificate enrolment) need no entry of their own when
+WebTAK OIDC is on: TAK Server validates an external token by its signature
+only, and the WebTAK and CloudTAK providers in Authentik sign with the same key
+pair, whose public key is the WebTAK entry's `oauth-public-key.pem`. So with
+`takserver.cloudtakOidc.enabled` (`true` in both profiles of `cdk.json`; context
+`cloudtakOidcEnabled`) and WebTAK OIDC, CDK sets no `OIDCDiscovery_*` variable
+and CoreConfig.xml has exactly one OAuth entry. It does require
+`webtak.signingKeyName`: the synth fails without it, because a provider without
+a signing key signs with its client secret and publishes no key. See
+[One OAuth entry](#one-oauth-entry).
+Only a stack **without** WebTAK OIDC gets the discovery entry from CDK
+(`TAKSERVER_CoreConfig_OIDCDiscovery_*`, see below), because it is then the only
+entry. Its client ID (`cloudtak-<stack>`), redirect URI and discovery URI are
+known when TAK Server is deployed, and the client secret is a generated secret
+of this stack (`<stack>/TAK-Server/CloudTAK-OIDC-Client-Secret`) that CloudTAK
+reads and sets on its Authentik provider. It reaches the container as
+`CLOUDTAK_OIDC_CLIENT_SECRET` (not a `TAKSERVER_CoreConfig_*` name, which `DEBUG`
+prints). The secret and the client ID are always created and exported for
+CloudTAK, with or without the entry. Deploy TakInfra before CloudTAK: CloudTAK
+imports them.
 ## Configuration Reference
 
 Every variable below is actually read by `createCoreConfig.sh` via
@@ -232,36 +237,28 @@ WebTAK OIDC is enabled — see [precedence table](#precedence-s3-file-vs-cdk-con
 
 ### OIDC Discovery Trust (`<auth><oauth><openIdDiscoveryConfiguration>`)
 
-A second, independent OIDC trust entry, resolved via a discovery document
+An OIDC trust entry resolved via a discovery document
 (`.well-known/openid-configuration`) rather than a manually-configured
-authorization/token endpoint pair. This is how TAK Server trusts bearer
-tokens signed by a *second* OIDC provider/application in addition to the
-`<authServer>` entry above -- e.g. CloudTAK has its own Authentik OIDC
-application (separate from WebTAK's), and needs TAK Server to trust its
-tokens for the `/Marti/api/tls/config` cert-enrollment M2M flow.
-
+authorization/token endpoint pair, for a provider that has no `<authServer>`
+next to it: for example CloudTAK's own Authentik OIDC application on a stack
+without WebTAK OIDC, so that TAK Server trusts its tokens for the
+`/Marti/api/tls/config` certificate enrolment (M2M) flow.
+**Never together with an `<authServer>`.** TAK Server sends its web login
+(`/login/auth`) to one entry, the first of a map that holds every
+`<authServer>` and every discovery entry keyed by name. The order follows the
+hash of the names, not the XML order, and no setting selects an entry. A discovery
+entry next to the WebTAK `<authServer>` can therefore send `ops.<domain>` logins
+to the other client and its redirect URI (seen on Test: the login ended on
+CloudTAK's callback with `jwt malformed`). Whether it did depended only on the
+name of the WebTAK entry (`takserver.branding`: "SSO Account" lost, "TAK.NZ
+Account" won). So `createCoreConfig.sh` drops the discovery entry, with a warning,
+whenever `OAuthServer_Name` is set, wherever the settings come from, and CDK
+sets it only without WebTAK OIDC. A failed fetch of a discovery document also
+drops the validation of every external bearer token, WebTAK's included, which is
+one more reason to avoid it where WebTAK's key already covers the tokens.
 This element is only generated if `TAKSERVER_CoreConfig_OIDCDiscovery_Name`
-is set. CDK sets `Name`, `ClientId`, `RedirectUri` and `ConfigurationUri`, and
-the client secret (as `CLOUDTAK_OIDC_CLIENT_SECRET`, which wins over
-`OIDCDiscovery_Secret`), when `takserver.cloudtakOidc.enabled` is `true`.
-Note that TAK Server fetches the discovery document at request time, and a
-failed fetch (the CloudTAK application does not exist yet, or Authentik is
-down) makes TAK Server drop every external verifier for that request, WebTAK's
-included (measured on Dev: a WebTAK token is refused while the application
-does not exist and accepted again as soon as it does, with no restart). On a
-new stack that is the time between the TakInfra and the CloudTAK deploy; set
-`takserver.cloudtakOidc.enabled` to `false` to avoid it. Without CDK, the
-S3 `takserver-config.env` mechanism still works, including a client secret in
-the file, but a stack that sets the secret there must copy it from CloudTAK by
-hand; do not use it for a new stack. Leave the entry unset when running without
-CloudTAK. If neither `OAuthServer_Name` nor
-`OIDCDiscovery_Name` is set, no `<oauth>` element is generated at all. If
-only one is set, the `<oauth>` element contains just that one entry. Per
-`CoreConfig.xsd`, `<authServer>` elements must precede
-`<openIdDiscoveryConfiguration>` elements within `<oauth>` --
-`createCoreConfig.sh` always emits them in that order regardless of which
-env vars are set.
-
+is set and `TAKSERVER_CoreConfig_OAuthServer_Name` is not. If neither is set, no
+`<oauth>` element is generated at all.
 | Variable | Default | Effect |
 |---|---|---|
 | `TAKSERVER_CoreConfig_OIDCDiscovery_Name` | unset | Display name for this trust entry. Setting this triggers generation of the `<openIdDiscoveryConfiguration>` element |
@@ -275,6 +272,26 @@ env vars are set.
 `<authServer>` and `<openIdDiscoveryConfiguration>` entries -- it's an
 attribute of `<oauth>` itself, not per-provider.
 
+### One OAuth entry
+CoreConfig.xml holds one OAuth entry, WebTAK's `<authServer>`, and CloudTAK's
+tokens are trusted through it:
+- TAK Server validates an external bearer token by its signature only
+  (`JwtUtils.getExternalParsers`: one parser per trusted RSA public key, no
+  issuer, audience or client ID check), then reads `usernameClaim` and the
+  groups claim.
+- The Authentik providers `TAK-WebTAK` and `TAK-CloudTAK` sign with the same
+  key pair (`authentik Self-signed Certificate`: `webtak.signingKeyName` here,
+  `SIGNING_KEY_NAME` of CloudTAK's OIDC setup Lambda, which fails the deploy when the
+  providers differ). TAK Server holds its public key from `getOIDCIssuerPubKey.sh`.
+- Measured with TAK Server's own parser (jjwt 0.9.1): a token that CloudTAK
+  obtained with the `client_credentials` exchange verifies with only the WebTAK
+  public key, and fails when the CloudTAK provider signs with another key pair.
+  See the study `tak-server-bearer-trust` in TAK-NZ/feasibility-studies.
+**Rotating the signing key** needs a TAK Server restart: the key file is written
+once at container start (`getOIDCIssuerPubKey.sh`, first key of the JWKS). Until
+then WebTAK logins and CloudTAK's bearer enrolment fail; CloudTAK falls back to
+the app-password enrolment. Keep one key pair for both providers, and rotate both
+in one step.
 ### Federation
 
 | Variable | Default | Effect |

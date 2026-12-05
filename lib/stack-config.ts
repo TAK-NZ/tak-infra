@@ -49,19 +49,19 @@ export interface ContextEnvironmentConfig {
     enableCloudWatchMetrics?: boolean;
     ldapGroupPrefix?: string;
     /**
-     * Trust for CloudTAK's own Authentik OIDC application (an `<openIdDiscoveryConfiguration>` entry in CoreConfig.xml;
-     * CloudTAK enrols client certificates with a bearer token). The client secret is a generated secret of this stack that
-     * CloudTAK reads and sets on its Authentik provider, so nothing is copied by hand and no secret is in the S3 file.
-     * The secret and the exports for CloudTAK are always created; `enabled` only switches the trust entry on.
-     * On in both profiles of cdk.json: Deploy tak-infra before CloudTAK (CloudTAK imports its exports), nothing more.
+     * Trust for CloudTAK's own Authentik OIDC application: CloudTAK enrols client certificates with a bearer token, and TAK Server
+     * must accept it. TAK Server validates an external token by its signature only, and its web login uses ONE OAuth entry (the
+     * first of a name-hashed map), so CoreConfig.xml must hold exactly one:
+     * - With WebTAK OIDC, no entry is added. The WebTAK and CloudTAK providers in Authentik sign with the same key pair, and TAK
+     *   Server holds its public key through the WebTAK entry. Needs `webtak.signingKeyName` (the synth fails without it).
+     * - Without WebTAK OIDC, CloudTAK's `<openIdDiscoveryConfiguration>` is added as the only entry.
+     * The secret (a generated secret of this stack that CloudTAK reads and sets on its Authentik provider) and the exports for
+     * CloudTAK are always created. On in both profiles of cdk.json: deploy tak-infra before CloudTAK (it imports the exports).
      */
     cloudtakOidc?: {
       /**
-       * Add the trust entry to CoreConfig.xml. `true` in both profiles of cdk.json. TAK Server fetches the discovery document
-       * of the application at request time, and a failed fetch drops the validation of every external bearer token, WebTAK's
-       * included (measured on Dev: a WebTAK token is refused while the application does not exist, and accepted again as
-       * soon as it does, with no restart). On a new stack that is the time between the TakInfra and the CloudTAK deploy,
-       * when nobody uses the stack yet; set false (context `cloudtakOidcEnabled=false`) to skip it.
+       * Trust CloudTAK's bearer tokens. `true` in both profiles of cdk.json. With WebTAK OIDC this adds no CoreConfig.xml entry
+       * (see above) and requires `webtak.signingKeyName`. A signing key rotation needs a TAK Server restart.
        */
       enabled?: boolean;
       /** Client ID of the Authentik provider. Default `cloudtak-<stack name in lower case>`. CloudTAK imports it. */
