@@ -35,11 +35,10 @@ export interface BedrockKnowledgeBaseProps {
  * Bedrock Knowledge Base backed by Amazon S3 Vectors, fed from `bedrock-kb/<name>/` in the
  * TAK Images bucket.
  *
- * S3 Vectors replaces the OpenSearch Serverless collection that `scripts/bedrock/setup-bedrock-agent.py`
- * used to create: no always-on OCUs, no cold start, and no collection, security policies or index
+ * S3 Vectors replaces the OpenSearch Serverless collection that the agent setup script used to
+ * create: no always-on OCUs, no cold start, and no collection, security policies or index
  * mapping to manage. Ingestion is not stack state. After the documents change, run an ingestion job
- * (`aws bedrock-agent start-ingestion-job`, or `setup-bedrock-agent.py`, which does so when the
- * knowledge base has never been synced).
+ * (`aws bedrock-agent start-ingestion-job`, or `scripts/sync-bedrock-documents.sh` in TAK-NZ/ai-infra).
  */
 export class BedrockKnowledgeBase extends Construct {
   public readonly knowledgeBase: bedrock.CfnKnowledgeBase;

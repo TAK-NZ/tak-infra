@@ -63,7 +63,7 @@ describe('TakInfraStack', () => {
       });
     });
 
-    test('outputs the knowledge base and data source IDs for setup-bedrock-agent.py', () => {
+    test('outputs the knowledge base and data source IDs for TAK-NZ/ai-infra', () => {
       const outputs = build(['nema-cdem']).toJSON().Outputs;
       expect(outputs.BedrockKbNemaCdemId.Export.Name).toBe('TAK-Test-TakInfra-BedrockKbNemaCdemId');
       expect(outputs.BedrockKbNemaCdemDataSourceId).toBeDefined();
@@ -107,6 +107,33 @@ describe('TakInfraStack', () => {
     });
   });
 
+  describe('TAK Server container', () => {
+    const template = () => Template.fromStack(new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
+      environment: 'dev-test',
+      envConfig: MOCK_CONFIGS.DEV_TEST,
+      env: { account: '123456789012', region: 'ap-southeast-2' }
+    }));
+    const taskDefinition = (t: Template) => (Object.values(t.findResources('AWS::ECS::TaskDefinition')) as any[])[0];
+    test('has no core dumps (ulimit core 0)', () => {
+      const container = taskDefinition(template()).Properties.ContainerDefinitions[0];
+      expect(container.Ulimits).toEqual([{ Name: 'core', SoftLimit: 0, HardLimit: 0 }]);
+    });
+    test('has no variable for the TAK-GPT plugin configuration bucket', () => {
+      const env = taskDefinition(template()).Properties.ContainerDefinitions[0].Environment as any[];
+      expect(env.map(e => e.Name)).not.toContain('S3_TAK_CONFIG_BUCKET');
+    });
+    test('task role has no Bedrock permissions and no read access to takserver-plugins/', () => {
+      const t = template();
+      const roleId = taskDefinition(t).Properties.TaskRoleArn['Fn::GetAtt'][0];
+      const statements = (Object.values(t.findResources('AWS::IAM::Policy')) as any[])
+        .filter(p => (p.Properties.Roles || []).some((r: any) => r.Ref === roleId))
+        .flatMap(p => p.Properties.PolicyDocument.Statement);
+      expect(statements.length).toBeGreaterThan(0);
+      const text = JSON.stringify(statements);
+      expect(text).not.toContain('bedrock:');
+      expect(text).not.toContain('takserver-plugins');
+    });
+  });
   describe('Root CA and Intermediate CA keys in KMS (#136)', () => {
     const build = (pki?: any) => {
       const stack = new TakInfraStack(new App(), 'TAK-Try-TakInfra', {

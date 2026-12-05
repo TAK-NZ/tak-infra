@@ -308,27 +308,6 @@ export class TakServer extends Construct {
       props.storage.s3.configBucket.grantRead(taskRole);
     }
 
-    // Grant read access to S3 config bucket for plugin configurations
-    props.storage.s3.configBucket.grantRead(taskRole, 'takserver-plugins/*');
-
-    // Add Bedrock permissions for TAK-GPT plugin (foundation models, inference profiles, knowledge bases, and agents)
-    taskRole.addToPolicy(new iam.PolicyStatement({
-      effect: iam.Effect.ALLOW,
-      actions: [
-        'bedrock:InvokeModel',
-        'bedrock:InvokeModelWithResponseStream',
-        'bedrock:Retrieve',
-        'bedrock:RetrieveAndGenerate',
-        'bedrock:InvokeAgent'
-      ],
-      resources: [
-        `arn:aws:bedrock:*::foundation-model/*`,
-        `arn:aws:bedrock:*:${Stack.of(this).account}:inference-profile/*`,
-        `arn:aws:bedrock:*:${Stack.of(this).account}:knowledge-base/*`,
-        `arn:aws:bedrock:*:${Stack.of(this).account}:agent/*`,
-        `arn:aws:bedrock:*:${Stack.of(this).account}:agent-alias/*/*`
-      ]
-    }));
 
     // Root CA and Intermediate CA signing keys in KMS (#136). Created after the task role because
     // the key policy names the role as the only principal allowed to sign.
@@ -518,8 +497,6 @@ export class TakServer extends Construct {
         TAKSERVER_QuickConnect_LetsEncrypt_CertType: props.contextConfig.takserver.letsEncryptMode || 'staging',
         TAKSERVER_QuickConnect_LetsEncrypt_Email: props.contextConfig.takserver.letsEncryptEmail || 'admin@tak.nz',
         TAKSERVER_CoreConfig_Network_CloudwatchEnable: props.contextConfig.takserver.enableCloudWatchMetrics?.toString() || 'false',
-        // S3 bucket for plugin configs
-        S3_TAK_CONFIG_BUCKET: props.storage.s3.configBucket.bucketName,
         // Pass actual Fargate task memory so start-tak.sh can calculate correct JVM heap sizes
         // (setenv.sh reads /proc/meminfo which reflects host RAM, not the container limit)
         ECS_TASK_MEMORY_MB: props.contextConfig.ecs.taskMemory.toString(),
@@ -593,6 +570,9 @@ export class TakServer extends Construct {
         retries: 3,
         startPeriod: Duration.seconds(240)  // Extended for TAK startup
       },
+      // No core dumps: a core file of a TAK Server JVM holds keys and passphrases in memory, and it would land on the
+      // task's storage. Heap dumps on OutOfMemoryError (JVM flag) and the GC log are not affected.
+      ulimits: [{ name: ecs.UlimitName.CORE, softLimit: 0, hardLimit: 0 }],
       essential: true
     };
 

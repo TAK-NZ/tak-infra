@@ -118,6 +118,16 @@
           <xs:documentation>Set the timeout for file downloads in milliseconds (sync/upload endpoint). Default is 600000 ms (5 minutes).</xs:documentation>
         </xs:annotation>
       </xs:attribute>
+      <xs:attribute name="pluginStreamingUploadSizeLimitMB" type="xs:int" default="10240">
+        <xs:annotation>
+          <xs:documentation>Maximum size, in MB, for a single upload through PluginStreamingUploadApi (POST /Marti/api/plugins/streamupload).</xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="pluginStreamingUploadWorkingDir" type="xs:string" default="plugin-upload-workspace">
+        <xs:annotation>
+          <xs:documentation>Directory PluginStreamingUploadApi saves plugin files to.</xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
       <xs:attribute name="missionPackageAutoExtractSizeLimitMB" type="xs:int" default="10"/>
       <xs:attribute name="httpSessionTimeoutMinutes" type="xs:int" default="130"/>
       <xs:attribute name="extWebContentDir" type="xs:string" default="webcontent"/>
@@ -126,6 +136,26 @@
       <xs:attribute name="allowAllOrigins" type="xs:boolean" default="false"/>
       <xs:attribute name="enableHSTS" type="xs:boolean" default="true"/>
       <xs:attribute name="esyncEnableCache" type="xs:int" default="0"/>
+      <xs:attribute name="esyncEnableConcurrentDownloads" type="xs:boolean" default="false">
+        <xs:annotation>
+          <xs:documentation>Reduce heap used by concurrent Enterprise Sync file downloads (/Marti/sync/content). When enabled, concurrent downloads of the same file share one in-memory copy, loaded once, and files that don't fit in the shared-content memory budget are streamed from the database in chunks. Content is only read from the database when the response body is written. Disabled by default.</xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="esyncConcurrentDownloadsBudgetMB" type="xs:int" default="0">
+        <xs:annotation>
+          <xs:documentation>With esyncEnableConcurrentDownloads: total heap, in MB, for whole-file copies shared between concurrent downloads. Files that don't fit are streamed in chunks. 0 (default) uses 25% of the API process's maximum heap.</xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="esyncConcurrentDownloadsMaxSharedFileMB" type="xs:int" default="-1">
+        <xs:annotation>
+          <xs:documentation>With esyncEnableConcurrentDownloads: largest single file, in MB, that is loaded whole and shared; larger files are always streamed in chunks. -1 (default) means no separate limit (any file that fits in the budget); 0 streams every file in chunks.</xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="esyncConcurrentDownloadsChunkKB" type="xs:int" default="512">
+        <xs:annotation>
+          <xs:documentation>With esyncEnableConcurrentDownloads: chunk size, in KB, for files streamed from the database in chunks.</xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
       <xs:attribute name="esyncEnableCotFilter" type="xs:boolean" default="false"/>
       <xs:attribute name="esyncCotFilter" type="xs:string" />
       <xs:attribute name="version" type="xs:string" default=""/>
@@ -195,7 +225,7 @@
           </xs:documentation>
         </xs:annotation>
       </xs:attribute>
-      <xs:attribute name="MissionStrictUidMissionMembership" type="xs:boolean" default="true">
+      <xs:attribute name="MissionStrictUidMissionMembership" type="xs:boolean" default="false">
         <xs:annotation>
           <xs:documentation>
             Prevents mission map items from being added to other missions or being broadcast.
@@ -216,6 +246,21 @@
           <xs:documentation>
             Adds a filter in messaging submission pipeline to prevent broadcasting of map items.
             The filter will drop any messages that have an archive detail, but are missing a dest detail.
+          </xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="disableBroadcastDataPackages" type="xs:boolean" default="false">
+        <xs:annotation>
+          <xs:documentation>
+            Adds a filter in messaging submission pipeline to prevent broadcasting of file download requests.
+            The filter will drop any file download requests from being broadcast to all connected users.
+          </xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="setServerTime" type="xs:boolean" default="true">
+        <xs:annotation>
+          <xs:documentation>
+            Controls whether TAK server will set the time on incoming messages to the local system clock
           </xs:documentation>
         </xs:annotation>
       </xs:attribute>
@@ -294,7 +339,7 @@
             </xs:sequence>
             <xs:attribute name="url" type="xs:string" use="required"/>
             <xs:attribute name="userstring" type="xs:string" use="required"/>
-            <xs:attribute name="updateinterval" type="xs:int" use="optional"/>
+            <xs:attribute name="updateinterval" type="xs:int" default="300"/>
             <xs:attribute name="groupprefix" type="xs:string" default=""/>
             <xs:attribute name="groupNameExtractorRegex" type="xs:string" default="CN=(.*?)(?:,|$)"/>
             <xs:attribute name="style" type="ldapStyle" default="DS"/>
@@ -320,15 +365,46 @@
             <xs:attribute name="readGroupSuffix" type="xs:string" default="_READ"/>
             <xs:attribute name="writeGroupSuffix" type="xs:string" default="_WRITE"/>
             <xs:attribute name="loginWithEmail" type="xs:boolean" default="false"/>
-            <xs:attribute name="callsignAttribute" type="xs:string" use="optional"/>
-            <xs:attribute name="colorAttribute" type="xs:string" use="optional"/>
-            <xs:attribute name="roleAttribute" type="xs:string" use="optional"/>
+            <xs:attribute name="callsignAttribute" type="xs:string" default="takCallSign"/>
+            <xs:attribute name="colorAttribute" type="xs:string" default="takColor"/>
+            <xs:attribute name="roleAttribute" type="xs:string" default="takRole"/>
             <xs:attribute name="enableConnectionPool" type="xs:boolean" default="false"/>
             <xs:attribute name="connectionPoolTimeout" type="xs:string" default="30000" />
             <xs:attribute name="dnAttributeName" type="xs:string" default="distinguishedName"/>
             <xs:attribute name="nameAttr" type="xs:string" default="cn"/>
             <xs:attribute name="nameAttrAD" type="xs:string" default="sAMAccountName"/>
             <xs:attribute name="adminGroup" type="xs:string"/>
+            <xs:attribute name="bulkImportEnabled" type="xs:boolean" default="false"/>
+            <xs:attribute name="userObjectClasses" type="xs:string" default="inetOrgPerson,organizationalPerson,person,top">
+              <xs:annotation>
+                <xs:documentation>Comma-separated objectClass chain used when creating a user via the LDAP user management API.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="groupObjectClasses" type="xs:string" default="groupOfNames">
+              <xs:annotation>
+                <xs:documentation>Comma-separated objectClass chain used when creating a group via the LDAP user management API.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="softDeleteUsers" type="xs:boolean" default="true">
+              <xs:annotation>
+                <xs:documentation>When true, deleting a user via the LDAP user management API moves the entry under deletedUsersBaseRDN instead of removing it from the directory</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="deletedUsersBaseRDN" type="xs:string" default="ou=Deleted Users">
+              <xs:annotation>
+                <xs:documentation>Base RDN that soft deleted users are moved under when softDeleteUsers is true. Created automatically on first use if it doesn't already exist.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="organizationBaseRDN" type="xs:string" default="ou=Organizations">
+              <xs:annotation>
+                <xs:documentation>Base RDN that organization entries created via the LDAP user management API are stored under. Created automatically on first use if it doesn't already exist.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="organizationAttribute" type="xs:string" default="o">
+              <xs:annotation>
+                <xs:documentation>LDAP attribute on a user entry that records which organization they belong to.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
           </xs:complexType>
         </xs:element>
         <xs:element name="File" minOccurs="0" maxOccurs="1">
@@ -348,6 +424,7 @@
       <xs:attribute name="x509addAnonymous" type="xs:boolean" default="false"/>
       <xs:attribute name="x509useGroupCache" type="xs:boolean" default="false"/>
       <xs:attribute name="x509useGroupCacheDefaultActive" type="xs:boolean" default="false"/>
+      <xs:attribute name="x509useGroupCacheDefaultUpdatesMatch" type="xs:boolean" default="false"/>
       <xs:attribute name="x509useGroupCacheDefaultUpdatesActive" type="xs:boolean" default="false"/>
       <xs:attribute name="x509useGroupCacheRequiresActiveGroup" type="xs:boolean" default="false"/>
       <xs:attribute name="x509useGroupCacheRequiresExtKeyUsage" type="xs:boolean" default="true"/>
@@ -613,7 +690,6 @@
     <xs:attribute name="truststorePass" type="xs:string" use="required"/>
     <xs:attribute name="svcUrl" type="xs:string" use="required"/>
     <xs:attribute name="templateName" type="xs:string" use="required"/>
-    <xs:attribute name="trustAllHosts" type="xs:boolean" default="false"/>
   </xs:complexType>
 
   <xs:simpleType name="CAType">
@@ -753,8 +829,15 @@
             <xs:attribute name="tokenEndpoint" type="xs:string" use="required"/>
             <xs:attribute name="accessTokenName" type="xs:string" default="access_token"/>
             <xs:attribute name="refreshTokenName" type="xs:string" default="refresh_token"/>
+            <xs:attribute name="identityTokenName" type="xs:string" default="id_token"/>
+            <xs:attribute name="truststore" type="xs:string" use="optional"/>
+            <xs:attribute name="truststoreFile" type="xs:string" use="optional"/>
+            <xs:attribute name="truststorePass" type="xs:string" use="optional"/>
+            <xs:attribute name="context" type="xs:string" default="TLSv1.2"/>
+            <xs:attribute name="hostnameVerification" type="xs:boolean" default="true"/>
             <xs:attribute name="trustAllCerts" type="xs:boolean" default="false"/>
-            <xs:attribute name="openIdConfiguration" type="xs:string" default="false"/>
+            <xs:attribute name="openIdConfiguration" type="xs:string"/>
+            <xs:attribute name="userInfoEndpoint" type="xs:string" use="optional"/>
           </xs:complexType>
         </xs:element>
         <xs:element name="openIdDiscoveryConfiguration" minOccurs="0" maxOccurs="unbounded">
@@ -769,6 +852,12 @@
               <xs:attribute name="configurationUri" type="xs:string" use="required"/>
               <xs:attribute name="accessTokenName" type="xs:string" default="access_token"/>
               <xs:attribute name="refreshTokenName" type="xs:string" default="refresh_token"/>
+              <xs:attribute name="identityTokenName" type="xs:string" default="id_token"/>
+              <xs:attribute name="truststore" type="xs:string" use="optional"/>
+              <xs:attribute name="truststoreFile" type="xs:string" use="optional"/>
+              <xs:attribute name="truststorePass" type="xs:string" use="optional"/>
+              <xs:attribute name="context" type="xs:string" default="TLSv1.2"/>
+              <xs:attribute name="hostnameVerification" type="xs:boolean" default="true"/>
               <xs:attribute name="trustAllCerts" type="xs:boolean" default="false"/>
           </xs:complexType>
         </xs:element>
@@ -790,8 +879,12 @@
       <xs:attribute name="allowAccessTokenRetrieval" type="xs:boolean" default="false"/>
       <xs:attribute name="adminTokenClaimName" type="xs:string"/>
       <xs:attribute name="adminTokenClaimValue" type="xs:string"/>
+      <xs:attribute name="adminGroup" type="xs:string"/>
       <xs:attribute name="callsignClaimAttribute" type="xs:string" default=""/>
-      
+      <xs:attribute name="groupsFromIdp" type="xs:boolean" default="false"/>
+      <xs:attribute name="idpGroupsCacheSeconds" type="xs:int" default="60"/>
+      <xs:attribute name="idpGroupsFallbackToToken" type="xs:boolean" default="false"/>
+
     </xs:complexType>
   </xs:element>
 
@@ -1404,19 +1497,19 @@
       <xs:attribute name="interceptorParallelismLevel" type="xs:int" default="-1">
       	<xs:annotation>
     		<xs:documentation>
-    			Default level of parallelism for Interceptor pluggins. Default (-1) will autodetect based on the number of available cores (processors). 
+    			Default level of parallelism for Interceptor pluggins. Default (-1) will autodetect based on the number of available cores (processors).
     		</xs:documentation>
   		</xs:annotation>
       </xs:attribute>
       <xs:attribute name="interceptorThreadPoolMaxSize" type="xs:int" default="-1">
       	<xs:annotation>
     		<xs:documentation>
-    			Default max size of thread pool used by Interceptor plugins. Default (-1) will autodetect based on the number of available cores (processors). 
+    			Default max size of thread pool used by Interceptor plugins. Default (-1) will autodetect based on the number of available cores (processors).
     		</xs:documentation>
   		</xs:annotation>
       </xs:attribute>
-      
-      
+
+
     </xs:complexType>
   </xs:element>
 
@@ -1432,6 +1525,11 @@
       <xs:attribute name="cacheConfig" type="xs:boolean" default="true" />
       <xs:attribute name="metricsIntervalDelaySeconds" type="xs:int" default="5" />
       <xs:attribute name="metricsIntervalSeconds" type="xs:int" default="60" />
+      <xs:attribute name="workLeaseSeconds" type="xs:int" default="15">
+        <xs:annotation>
+          <xs:documentation>How long a process's lease lasts</xs:documentation>
+        </xs:annotation>
+      </xs:attribute>
     </xs:complexType>
   </xs:element>
 

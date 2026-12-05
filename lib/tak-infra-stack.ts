@@ -431,7 +431,7 @@ export class TakInfraStack extends cdk.Stack {
     });
 
     // Bedrock knowledge bases (S3 Vectors), one per configured name. The documents live in the
-    // base-infra TAK Images bucket under bedrock-kb/<name>/. setup-bedrock-agent.py reads the
+    // base-infra TAK Images bucket under bedrock-kb/<name>/. TAK-NZ/ai-infra reads the
     // knowledge base ID from the BedrockKb<Name>Id output below.
     // They are skipped, with a warning, in regions where Bedrock Knowledge Bases do not exist.
     const configuredKnowledgeBases = envConfig.bedrock?.knowledgeBases ?? [];
@@ -494,7 +494,7 @@ export class TakInfraStack extends cdk.Stack {
 
 /**
  * CloudFormation output suffix for a knowledge base name: `nema-cdem` becomes `NemaCdem`.
- * scripts/bedrock/setup-bedrock-agent.py builds the same key when it looks the ID up.
+ * TAK-NZ/ai-infra (scripts/sync-bedrock-documents.sh) builds the same key when it looks the ID up.
  */
 export function knowledgeBaseOutputSuffix(name: string): string {
   return name

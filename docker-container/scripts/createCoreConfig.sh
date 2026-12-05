@@ -372,7 +372,7 @@ CERTIFICATE_SIGNING_CONFIG="<TAKServerCAConfig keystore=\"JKS\" keystoreFile=\"/
 ENROLLMENT_SIGNER_SCRIPT="${ENROLLMENT_SIGNER_SCRIPT:-/opt/tak/scripts/enrollment-signer.sh}"
 if [[ -x "$ENROLLMENT_SIGNER_SCRIPT" ]] && "$ENROLLMENT_SIGNER_SCRIPT" active; then
     CERTIFICATE_SIGNING_CA="MicrosoftCA"
-    CERTIFICATE_SIGNING_CONFIG="<MicrosoftCAConfig username=\"takserver\" password=\"$("$ENROLLMENT_SIGNER_SCRIPT" password)\" truststore=\"${ENROLLMENT_SIGNER_TRUSTSTORE:-/dev/shm/tak-pki/enrollment-signer/truststore.jks}\" truststorePass=\"${KS_PASS}\" svcUrl=\"https://localhost:${ENROLLMENT_SIGNER_PORT:-8447}\" templateName=\"TAKClient\" trustAllHosts=\"false\"/>"
+    CERTIFICATE_SIGNING_CONFIG="<MicrosoftCAConfig username=\"takserver\" password=\"$("$ENROLLMENT_SIGNER_SCRIPT" password)\" truststore=\"${ENROLLMENT_SIGNER_TRUSTSTORE:-/dev/shm/tak-pki/enrollment-signer/truststore.jks}\" truststorePass=\"${KS_PASS}\" svcUrl=\"https://localhost:${ENROLLMENT_SIGNER_PORT:-8447}\" templateName=\"TAKClient\"/>"
     echo "TAK Server - client certificates are signed by the enrollment signer (key in KMS)"
 fi
 # OCSP (enrollment-signer.sh ocsp: the current Enrollment CA is a KMS generation and PKI_ENROLLMENT_OCSP is on): TAK Server

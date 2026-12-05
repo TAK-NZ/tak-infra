@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # The base image of the TAK Server image (pinned by version and digest in the Dockerfiles). A change to a
+  # Dockerfile changes the content hash of the image tag, so a merged update is built and deployed.
+  - package-ecosystem: "docker"
+    directory: "/docker/tak-server"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # TAK Server 5.9 needs Java 25; do not move to another major version
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]

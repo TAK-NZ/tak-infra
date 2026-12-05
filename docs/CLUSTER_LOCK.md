@@ -1,6 +1,6 @@
 # Cluster lock for steps that run once per cluster
 
-Most of what `start-tak.sh` does is safe to run on every node at once: `CoreConfig.xml` is built from the same settings on each node, the OIDC key and plugin configuration are downloaded per node, and the schema migration is serialized by Flyway's PostgreSQL advisory lock. A few steps change shared state on the EFS and must run on one node at a time. They use `cluster-lock.sh` (#7).
+Most of what `start-tak.sh` does is safe to run on every node at once: `CoreConfig.xml` is built from the same settings on each node, the OIDC key is downloaded per node, and the schema migration is serialized by Flyway's PostgreSQL advisory lock. A few steps change shared state on the EFS and must run on one node at a time. They use `cluster-lock.sh` (#7).
 
 | Step | Lock name | Where | What a waiting node does |
 |---|---|---|---|

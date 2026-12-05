@@ -66,6 +66,9 @@ jobs:
 
       - name: Type check (ts-node compiles the app at deploy time; Jest does not catch every error)
         run: npx tsc --noEmit -p .
+      - name: Test find-tak-zip.sh and verify-tak-zip.sh (TAK Server zip name and pinned SHA-256)
+        run: test/TakZip/test-tak-zip.sh
+
       - name: Test kms-ca.sh (CA signing through PKCS#11)
         run: test/KmsCa/test-kms-ca.sh
 

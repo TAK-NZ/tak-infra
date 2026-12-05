@@ -5,56 +5,46 @@ WORKDIR /src
 COPY ./docker/enrollment-signer/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /enrollment-signer ./cmd/enrollment-signer
 
-FROM eclipse-temurin:17-jammy
-LABEL org.opencontainers.image.source=https://github.com/tak-nz/takserver
-LABEL org.opencontainers.image.description="TAK server for deployment with AWS ECS"
-LABEL org.opencontainers.image.licenses=MIT
-ARG TAK_VERSION=takserver-docker-5.8-RELEASE-103
-RUN apt update \
-    && apt-get install -y net-tools netcat gradle \
-        tini cron certbot curl libxml2-utils xmlstarlet unzip zip awscli jq postgresql-client \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/*
-
-# AWS KMS PKCS#11 module: lets OpenSSL sign CA certificates with the Root CA and Intermediate CA
-# keys in AWS KMS (#136). The keys never leave KMS. Pinned release with a checksum (GitHub also
-# publishes these digests for the release assets). libp11 provides the OpenSSL "pkcs11" engine.
-ARG KMS_PKCS11_VERSION=v0.0.19
-ARG KMS_PKCS11_SHA256_X86_64=b41b3cc0c339bf80a336adcd38818a75841e08a2d24ab225de617514407e8344
-ARG KMS_PKCS11_SHA256_AARCH64=08154b3298994d70cad0736b12edd7c47098146f67ab738617a1aa96e05aef88
+# AWS CLI 1.x with hash-checked dependencies, in a venv. Ubuntu 24.04 has no awscli package. Version 1 keeps what the
+# scripts have always had (output format, timestamps, blob arguments); version 2 changes some of that. To update:
+# regenerate docker/tak-server/requirements-awscli.txt (pip-compile --generate-hashes, see the header of that file).
+FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f AS aws-cli
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libengine-pkcs11-openssl libjson-c5 \
-    && ARCH="$(uname -m)" \
-    && case "${ARCH}" in \
-         x86_64)  SHA="${KMS_PKCS11_SHA256_X86_64}" ;; \
-         aarch64) SHA="${KMS_PKCS11_SHA256_AARCH64}" ;; \
-         *) echo "Unsupported architecture ${ARCH}" >&2; exit 1 ;; \
-       esac \
-    && mkdir -p /usr/lib/pkcs11 \
-    && curl -fsSL -o /usr/lib/pkcs11/aws_kms_pkcs11.so \
-         "https://github.com/JackOfMostTrades/aws-kms-pkcs11/releases/download/${KMS_PKCS11_VERSION}/aws_kms_pkcs11-ubuntu22.04-${ARCH}.so" \
-    && echo "${SHA}  /usr/lib/pkcs11/aws_kms_pkcs11.so" | sha256sum -c - \
-    && chmod 755 /usr/lib/pkcs11/aws_kms_pkcs11.so \
+    && apt-get install -y --no-install-recommends python3-venv \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
-ENV PKCS11_MODULE_PATH=/usr/lib/pkcs11/aws_kms_pkcs11.so
+COPY ./docker/tak-server/requirements-awscli.txt /tmp/
+RUN python3 -m venv /opt/aws-cli \
+    && /opt/aws-cli/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements-awscli.txt \
+    && /opt/aws-cli/bin/aws --version
+# The TAK Server distribution, unpacked and prepared (checked against its pinned SHA-256, the TAK.NZ scripts and the
+# enrollment signer added, branding and JVM flags patched). It is a separate stage so that the zip, and every other zip
+# in the build context, never ends up in a layer of the image: the final stage copies only /opt/tak.
+FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f AS tak-dist
+ARG TAK_VERSION=takserver-docker-5.9-RELEASE-24
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends unzip zip python3 \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 ENV HOME=/opt/tak
 WORKDIR $HOME
-
-COPY ./takserver-docker-*.zip $HOME/
-
-ENV TAK_VERSION=${TAK_VERSION}
-
-RUN unzip "./${TAK_VERSION}.zip" \
+COPY ./takserver-docker-*.zip /dist/
+COPY ./docker/tak-server/find-tak-zip.sh ./docker/tak-server/verify-tak-zip.sh ./docker/tak-server/takserver-zip.sha256 /tmp/
+# The zip is takserver-docker-<version>.zip or takserver-docker-hardened-<version>.zip.
+# It must match the SHA-256 pinned in takserver-zip.sha256, or the build stops.
+RUN TAK_ZIP="$(bash /tmp/find-tak-zip.sh /dist "${TAK_VERSION}")" \
+    && bash /tmp/verify-tak-zip.sh "${TAK_ZIP}" /tmp/takserver-zip.sha256 \
+    && unzip "${TAK_ZIP}" \
     && EXTRACTED_DIR=$(find . -maxdepth 1 -type d -name 'takserver-docker*' -not -name '.') \
     && rm -rf "${EXTRACTED_DIR}/docker" \
     && mv "${EXTRACTED_DIR}"/tak/* ./ \
     && rmdir "${EXTRACTED_DIR}/tak" \
-    && rmdir "${EXTRACTED_DIR}"
-
+    && rmdir "${EXTRACTED_DIR}" \
+    && rm -rf /opt/tak/security /opt/tak/docs /opt/tak/TakServer.bat
+# (security: the RHEL SCAP scripts, DoD CA bundles and repository files that the hardened image of TAK Product Center copies
+# but never runs; docs: the two PDF guides; TakServer.bat: the Windows launcher. Nothing in this image reads them.)
 COPY ./docker-container/ $HOME/
 COPY --from=enrollment-signer /enrollment-signer /opt/tak/bin/enrollment-signer
-
 # Patch JVM flags into configureInDocker.sh (merged into same RUN as chmod so that
 # Docker layer caching cannot skip the patch when docker-container/ is unchanged):
 #   -XX:G1HeapRegionSize=16m  raises the humongous allocation threshold from ~1MB to 16MB,
@@ -65,7 +55,6 @@ COPY --from=enrollment-signer /enrollment-signer /opt/tak/bin/enrollment-signer
 #   -Xlog:gc*                    GC log to EFS for diagnosing future GC pressure events
 COPY ./docker/tak-server/patch-jvm-flags.py /tmp/
 RUN chmod +x /opt/tak/scripts/start-tak.sh \
-    && chmod +x /opt/tak/scripts/download-plugin-config.sh \
     && chmod +x /opt/tak/scripts/kms-ca.sh \
     && chmod +x /opt/tak/scripts/enrollment-signer.sh \
     && chmod 755 /opt/tak/bin/enrollment-signer \
@@ -93,25 +82,52 @@ RUN chmod +x /opt/tak/scripts/start-tak.sh \
     && grep 'G1HeapRegionSize' /opt/tak/configureInDocker.sh \
     && rm /tmp/patch-jvm-flags.py
 
-# Build tak-gpt plugin
-COPY ./docker/tak-server/extract-tak-deps.sh /tmp/
-COPY ./docker/tak-server/plugin-build.gradle /tmp/
-COPY ./plugins/tak-gpt /tmp/tak-gpt
-RUN chmod +x /tmp/extract-tak-deps.sh \
-    && cd /tmp \
-    && ./extract-tak-deps.sh "${HOME}/${TAK_VERSION}.zip" /tmp/tak-plugin-libs || echo "Warning: Failed to extract TAK deps" \
-    && cd /tmp/tak-gpt \
-    && rm -rf ./lib/src/main/java/com/google/common \
-    && cp /tmp/plugin-build.gradle ./lib/build.gradle \
-    && cd /tmp/tak-gpt \
-    && chmod +x gradlew \
-    && ./gradlew :lib:clean :lib:shadowJar --no-daemon --no-configuration-cache --no-build-cache \
-    && mkdir -p /opt/tak/lib \
-    && cp lib/build/libs/tak-gpt-all.jar /opt/tak/lib/ \
-    && chown 1000:1000 /opt/tak/lib/tak-gpt-all.jar \
-    && cd / \
-    && rm -rf /tmp/tak-gpt /tmp/tak-plugin-libs /tmp/*.sh /tmp/*.gradle /root/.gradle \
-    && rm -f "${HOME}"/takserver-docker-*-RELEASE-*.zip
-
+# The base image is pinned by version and digest; Dependabot (.github/dependabot.yml) proposes the next one, and a
+# change here changes the content hash of the image tag, so the image is rebuilt.
+FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f
+LABEL org.opencontainers.image.source=https://github.com/tak-nz/takserver
+LABEL org.opencontainers.image.description="TAK server for deployment with AWS ECS"
+LABEL org.opencontainers.image.licenses=MIT
+ARG TAK_VERSION=takserver-docker-5.9-RELEASE-24
+RUN apt update \
+    && apt-get install -y net-tools netcat-openbsd \
+        tini cron certbot curl libxml2-utils xmlstarlet unzip jq postgresql-client \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=aws-cli /opt/aws-cli /opt/aws-cli
+RUN ln -s /opt/aws-cli/bin/aws /usr/local/bin/aws \
+    && aws --version
+# AWS KMS PKCS#11 module: lets OpenSSL sign CA certificates with the Root CA and Intermediate CA
+# keys in AWS KMS (#136). The keys never leave KMS. Pinned release with a checksum (GitHub also
+# publishes these digests for the release assets). libp11 provides the OpenSSL "pkcs11" engine.
+ARG KMS_PKCS11_VERSION=v0.0.19
+ARG KMS_PKCS11_SHA256_X86_64=75ce286818706e0e178e81a2006cbca2c735f221c5492ad410cd0d9288efeaf5
+ARG KMS_PKCS11_SHA256_AARCH64=8d5bb531d2b1bee51f268ea4282454e744c903755141560f7bbeb148906d95c9
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libengine-pkcs11-openssl libjson-c5 \
+    && ARCH="$(uname -m)" \
+    && case "${ARCH}" in \
+         x86_64)  SHA="${KMS_PKCS11_SHA256_X86_64}" ;; \
+         aarch64) SHA="${KMS_PKCS11_SHA256_AARCH64}" ;; \
+         *) echo "Unsupported architecture ${ARCH}" >&2; exit 1 ;; \
+       esac \
+    && mkdir -p /usr/lib/pkcs11 \
+    && curl -fsSL -o /usr/lib/pkcs11/aws_kms_pkcs11.so \
+         "https://github.com/JackOfMostTrades/aws-kms-pkcs11/releases/download/${KMS_PKCS11_VERSION}/aws_kms_pkcs11-ubuntu24.04-${ARCH}.so" \
+    && echo "${SHA}  /usr/lib/pkcs11/aws_kms_pkcs11.so" | sha256sum -c - \
+    && chmod 755 /usr/lib/pkcs11/aws_kms_pkcs11.so \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+# TAK Server has no NFS, mDNS, DNS-server, DHCP-server or SSH dependency. The build stops if a package that opens
+# such a listener (rpcbind 111, avahi 5353, dnsmasq/bind 53, dhcp/kea 67, sshd 22) is installed, whether it comes from
+# the base image or as a dependency of a package above. (The hardened image of TAK Product Center removes them.)
+RUN found="$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' rpcbind nfs-common avahi-daemon dnsmasq bind9 \
+        isc-dhcp-server kea-dhcp4-server openssh-server 2> /dev/null | grep '^ii' || true)" \
+    && if [ -n "${found}" ]; then echo "ERROR: listener packages installed: ${found}" >&2; exit 1; fi
+ENV PKCS11_MODULE_PATH=/usr/lib/pkcs11/aws_kms_pkcs11.so
+ENV HOME=/opt/tak
+WORKDIR $HOME
+COPY --from=tak-dist /opt/tak /opt/tak
+ENV TAK_VERSION=${TAK_VERSION}
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["/opt/tak/scripts/start-tak.sh"]

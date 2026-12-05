@@ -1,0 +1,13 @@
+# SHA-256 of the TAK Server Docker bundles this repository may build (sha256sum format).
+# verify-tak-zip.sh checks the zip against this file before the image build, in CI and in the
+# Dockerfile. A zip with no line here is refused. See docs/DEPLOYMENT_GUIDE.md, "Verifying the
+# TAK Server distribution", for how to add a version.
+#
+# TAK Product Center publishes no signature for these bundles, so each line is the hash of the
+# file as downloaded from tak.gov by the person who added it. The git history of this file is the
+# record of who accepted which file and when.
+#
+# 5.9-RELEASE-24: tak.gov MD5 ae89342ae20339aeecabce7ae0dc894c matched the downloaded file.
+4cf4271bb8040c117c862e01cfd7ba0bb739f14b12de5bf548c5309b2f7ecfc5  takserver-docker-hardened-5.9-RELEASE-24.zip
+# 5.8-RELEASE-103: taken from the copy already in use, not compared with a tak.gov value.
+3903d6e690162763303f577e5c6bce62ab2cb00e0f67dbf053c0d7dd231903b2  takserver-docker-5.8-RELEASE-103.zip

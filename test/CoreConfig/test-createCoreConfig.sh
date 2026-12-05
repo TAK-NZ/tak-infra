@@ -24,9 +24,10 @@ update_test_files() {
         return 0
     fi
     
-    local zip_file="$root_dir/takserver-docker-$tak_version.zip"
-    if [[ ! -f "$zip_file" ]]; then
-        echo "Info: TAK server zip file not found: $zip_file"
+    # Regular (takserver-docker-<v>.zip) or hardened (takserver-docker-hardened-<v>.zip) bundle
+    local zip_file
+    if ! zip_file=$(bash "$root_dir/docker/tak-server/find-tak-zip.sh" "$root_dir" "$tak_version" 2>/dev/null); then
+        echo "Info: TAK server zip file not found for $tak_version in $root_dir"
         return 0
     fi
     
@@ -777,7 +778,7 @@ test_certificate_signing_mode() {
         echo "❌ FAIL: $test_name - CA is not MicrosoftCA"; overall_pass=false
     elif grep -q 'TAKServerCAConfig' "$TEST_DIR/CoreConfig.xml"; then
         echo "❌ FAIL: $test_name - a TAKServerCAConfig is still there"; overall_pass=false
-    elif ! grep -q '<MicrosoftCAConfig username="takserver" password="secret-pw" truststore="[^"]*truststore.jks" truststorePass="'"${TEST_KS_LEGACY}"'" svcUrl="https://localhost:8447" templateName="TAKClient" trustAllHosts="false"/>' "$TEST_DIR/CoreConfig.xml"; then
+    elif ! grep -q '<MicrosoftCAConfig username="takserver" password="secret-pw" truststore="[^"]*truststore.jks" truststorePass="'"${TEST_KS_LEGACY}"'" svcUrl="https://localhost:8447" templateName="TAKClient"/>' "$TEST_DIR/CoreConfig.xml"; then
         echo "❌ FAIL: $test_name - MicrosoftCAConfig is not as expected"; grep -n 'MicrosoftCAConfig' "$TEST_DIR/CoreConfig.xml" || true; overall_pass=false
     elif ! (cd "$SCRIPT_DIR" && ./validateConfig.sh "$TEST_DIR/CoreConfig.xml" > "$TEST_DIR/validation.log" 2>&1); then
         echo "❌ FAIL: $test_name - signer case XML validation failed"; cat "$TEST_DIR/validation.log"; overall_pass=false
