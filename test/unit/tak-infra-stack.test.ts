@@ -263,6 +263,9 @@ describe('TakInfraStack', () => {
       const igniteId = Object.keys(t.findResources('AWS::ECS::Service')).find(id => igniteService(t) === t.findResources('AWS::ECS::Service')[id])!;
       const tak = takService(t);
       expect(JSON.stringify(tak.DependsOn)).toContain(igniteId);
+      // ... and only that service waits: not every other resource of the TAK construct (roles, keys, alarms)
+      const takDependsOnIgnite = Object.values(t.toJSON().Resources).filter((r: any) => JSON.stringify(r.DependsOn ?? []).includes(igniteId));
+      expect(takDependsOnIgnite).toHaveLength(1);
     });
   });
   describe('Root CA and Intermediate CA keys in KMS (#136)', () => {

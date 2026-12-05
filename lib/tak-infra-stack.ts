@@ -344,7 +344,7 @@ export class TakInfraStack extends cdk.Stack {
     });
     // The TAK JVMs are Ignite clients: the servers are created (and their records exist) before the TAK service starts
     if (ignite) {
-      takServerService.node.addDependency(ignite);
+      takServerService.ecsService.node.addDependency(ignite.service);
       new CfnOutput(this, 'IgniteHost', {
         value: ignite.igniteHost,
         description: 'Cloud Map name of the Ignite servers (TAKIgniteConfig.xml igniteHost)',
