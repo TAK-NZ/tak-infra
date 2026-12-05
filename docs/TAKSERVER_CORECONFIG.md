@@ -283,10 +283,11 @@ tokens are trusted through it:
   key pair (`authentik Self-signed Certificate`: `webtak.signingKeyName` here,
   `SIGNING_KEY_NAME` of CloudTAK's OIDC setup Lambda, which fails the deploy when the
   providers differ). TAK Server holds its public key from `getOIDCIssuerPubKey.sh`.
-- Measured with TAK Server's own parser (jjwt 0.9.1): a token that CloudTAK
-  obtained with the `client_credentials` exchange verifies with only the WebTAK
-  public key, and fails when the CloudTAK provider signs with another key pair.
-  See the study `tak-server-bearer-trust` in TAK-NZ/feasibility-studies.
+- Measured with TAK Server's own parser (jjwt 0.9.1) on a token from a local
+  Authentik 2026.8.7: a token that CloudTAK obtained with the `client_credentials`
+  exchange verifies with only the WebTAK public key, and fails when the CloudTAK
+  provider signs with another key pair. Re-check this after a TAK Server or
+  Authentik upgrade: the whole design depends on it.
 **Rotating the signing key** needs a TAK Server restart: the key file is written
 once at container start (`getOIDCIssuerPubKey.sh`, first key of the JWKS). Until
 then WebTAK logins and CloudTAK's bearer enrolment fail; CloudTAK falls back to
