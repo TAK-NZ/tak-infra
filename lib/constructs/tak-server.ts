@@ -73,7 +73,6 @@ export interface TakServerProps {
    * Target groups from load balancer
    */
   targetGroups: {
-    http: elbv2.NetworkTargetGroup;
     cotTcp: elbv2.NetworkTargetGroup;
     apiAdmin: elbv2.NetworkTargetGroup;
     webtakAdmin: elbv2.NetworkTargetGroup;
@@ -293,16 +292,36 @@ export class TakServer extends Construct {
       ]
     }));
 
-    // Add load balancer permissions for Certbot readiness checks
+
+    // Let's Encrypt DNS-01 validation through Route 53 (#247): certbot (dns-route53 plugin) writes and removes
+    // the TXT record _acme-challenge.<public name> in the hosted zone of the stack. The record name, type and
+    // action are fixed by condition keys, so the task role can change no other record. It finds the zone with
+    // ListHostedZones and polls the change with GetChange; neither supports resource-level restriction beyond
+    // the change ARN.
+    // Route 53 normalizes record names to lower case
+    const acmeChallengeName = `_acme-challenge.${props.contextConfig.takserver.servicename.toLowerCase()}.${Fn.importValue(props.network.hostedZoneName)}`;
     taskRole.addToPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
-      actions: [
-        'elasticloadbalancing:DescribeTargetGroups',
-        'elasticloadbalancing:DescribeTargetHealth'
-      ],
+      actions: ['route53:ChangeResourceRecordSets'],
+      resources: [`arn:${Stack.of(this).partition}:route53:::hostedzone/${Fn.importValue(props.network.hostedZoneId)}`],
+      conditions: {
+        'ForAllValues:StringEquals': {
+          'route53:ChangeResourceRecordSetsNormalizedRecordNames': [acmeChallengeName],
+          'route53:ChangeResourceRecordSetsRecordTypes': ['TXT'],
+          'route53:ChangeResourceRecordSetsActions': ['UPSERT', 'DELETE']
+        }
+      }
+    }));
+    taskRole.addToPolicy(new iam.PolicyStatement({
+      effect: iam.Effect.ALLOW,
+      actions: ['route53:ListHostedZones'],
       resources: ['*']
     }));
-
+    taskRole.addToPolicy(new iam.PolicyStatement({
+      effect: iam.Effect.ALLOW,
+      actions: ['route53:GetChange'],
+      resources: [`arn:${Stack.of(this).partition}:route53:::change/*`]
+    }));
     // Grant read access to S3 configuration bucket for environment files
     if (props.storage.s3.envFileKey) {
       props.storage.s3.configBucket.grantRead(taskRole);
@@ -593,7 +612,6 @@ export class TakServer extends Construct {
 
     // Add port mappings for all TAK Server ports
     container.addPortMappings(
-      { containerPort: TAK_SERVER_PORTS.HTTP, protocol: ecs.Protocol.TCP },
       { containerPort: TAK_SERVER_PORTS.HTTPS, protocol: ecs.Protocol.TCP },
       { containerPort: TAK_SERVER_PORTS.COT_TCP, protocol: ecs.Protocol.TCP },
       { containerPort: TAK_SERVER_PORTS.API_ADMIN, protocol: ecs.Protocol.TCP },
@@ -637,10 +655,6 @@ export class TakServer extends Construct {
     });
 
     // Register service with all target groups
-    props.targetGroups.http.addTarget(this.ecsService.loadBalancerTarget({
-      containerName: 'TakServer',
-      containerPort: TAK_SERVER_PORTS.HTTP
-    }));
 
     props.targetGroups.cotTcp.addTarget(this.ecsService.loadBalancerTarget({
       containerName: 'TakServer',

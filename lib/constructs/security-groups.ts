@@ -90,11 +90,6 @@ export class SecurityGroups extends Construct {
     // Add inbound rules for all TAK Server ports
     this.nlb.addIngressRule(
       ec2.Peer.anyIpv4(),
-      ec2.Port.tcp(TAK_SERVER_PORTS.HTTP),
-      'Allow HTTP traffic from internet'
-    );
-    this.nlb.addIngressRule(
-      ec2.Peer.anyIpv4(),
       ec2.Port.tcp(TAK_SERVER_PORTS.HTTPS),
       'Allow HTTPS traffic from internet'
     );
@@ -120,11 +115,6 @@ export class SecurityGroups extends Construct {
     );
 
     // IPv6 rules for NLB
-    this.nlb.addIngressRule(
-      ec2.Peer.anyIpv6(),
-      ec2.Port.tcp(TAK_SERVER_PORTS.HTTP),
-      'Allow HTTP traffic from internet IPv6'
-    );
     this.nlb.addIngressRule(
       ec2.Peer.anyIpv6(),
       ec2.Port.tcp(TAK_SERVER_PORTS.HTTPS),
@@ -157,11 +147,6 @@ export class SecurityGroups extends Construct {
     
     this.nlb.addEgressRule(
       ec2.Peer.ipv4(vpcCidrIpv4),
-      ec2.Port.tcp(TAK_SERVER_PORTS.HTTP),
-      'Health check to VPC HTTP'
-    );
-    this.nlb.addEgressRule(
-      ec2.Peer.ipv4(vpcCidrIpv4),
       ec2.Port.tcp(TAK_SERVER_PORTS.COT_TCP),
       'Health check to VPC CoT TCP'
     );
@@ -182,11 +167,6 @@ export class SecurityGroups extends Construct {
     );
     
     // IPv6 egress rules
-    this.nlb.addEgressRule(
-      ec2.Peer.ipv6(vpcCidrIpv6),
-      ec2.Port.tcp(TAK_SERVER_PORTS.HTTP),
-      'Health check to VPC HTTP IPv6'
-    );
     this.nlb.addEgressRule(
       ec2.Peer.ipv6(vpcCidrIpv6),
       ec2.Port.tcp(TAK_SERVER_PORTS.COT_TCP),
@@ -214,11 +194,6 @@ export class SecurityGroups extends Construct {
    */
   private addTakServerRules(): void {
     // Allow TAK Server traffic from NLB
-    this.takServer.addIngressRule(
-      ec2.Peer.securityGroupId(this.nlb.securityGroupId),
-      ec2.Port.tcp(TAK_SERVER_PORTS.HTTP),
-      'Allow HTTP traffic from NLB'
-    );
     this.takServer.addIngressRule(
       ec2.Peer.securityGroupId(this.nlb.securityGroupId),
       ec2.Port.tcp(TAK_SERVER_PORTS.HTTPS),

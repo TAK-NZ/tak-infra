@@ -47,7 +47,7 @@ Run commands in the container: `aws ecs execute-command --cluster TAK-<n>-BaseIn
 | A deploy fails with "built with the environment label 'X', but this deployment says 'Y'" (log group `TakServer-takserver`) | The label is part of the CA names. Deploy again with `--context pkiEnvironmentLabel=X`. The label of a stack is its stack output `PkiEnvironmentLabel` |
 | Alarm `RotationStepFailed` | Read the log group `TakServer-takserver` (`PKI:` lines). The step is retried daily; fix the cause |
 | `TakServerCertRotationFailed`, `AdminCertRotationFailed` | Same; run `server-cert-rotate.sh rotate` or `admin-cert-rotate.sh rotate` by hand after the fix |
-| `CertbotRenewalFailure` | Port 80 to the load balancer and DNS of `ops.<zone>` must work (HTTP-01). Run `certbot-renew.sh` |
+| `CertbotRenewalFailure` | The public delegation of the zone must work, and the task role must be allowed to change `_acme-challenge.ops.<zone>` in it (DNS-01, `docs/LETSENCRYPT.md`). Run `certbot-renew.sh` |
 | `RootCAExpiryWarning`, `IntermediateCAExpiryWarning` | The rotation starts by itself; check that the spare key exists (`plan` says) |
 | `CAExpired` (critical) | A CA has expired: rotate by hand now (`pki-rotate.sh start <scenario>`) and tell the users to enrol again |
 | Federation peers | When the log or mail says a new Root CA is in use, give the peers the fingerprints and the new CA certificate (secret `<stack>/TAK-Server/FederateCA`) before you approve the root `retire` step |

@@ -58,7 +58,6 @@ export class Elb extends Construct {
    * Target groups for different TAK Server services
    */
   public readonly targetGroups: {
-    http: elbv2.NetworkTargetGroup;
     cotTcp: elbv2.NetworkTargetGroup;
     apiAdmin: elbv2.NetworkTargetGroup;
     webtakAdmin: elbv2.NetworkTargetGroup;
@@ -84,7 +83,6 @@ export class Elb extends Construct {
 
     // Create target groups for all TAK Server services
     this.targetGroups = {
-      http: this.createTargetGroup('HttpTargetGroup', TAK_SERVER_PORTS.HTTP, props.infrastructure.vpc, props),
       cotTcp: this.createTargetGroup('CotTcpTargetGroup', TAK_SERVER_PORTS.COT_TCP, props.infrastructure.vpc, props),
       apiAdmin: this.createTargetGroup('ApiAdminTargetGroup', TAK_SERVER_PORTS.API_ADMIN, props.infrastructure.vpc, props),
       webtakAdmin: this.createTargetGroup('WebtakAdminTargetGroup', TAK_SERVER_PORTS.WEBTAK_ADMIN, props.infrastructure.vpc, props),
@@ -92,10 +90,6 @@ export class Elb extends Construct {
     };
 
     // Create listeners for all services
-    this.loadBalancer.addListener('HttpListener', {
-      port: TAK_SERVER_PORTS.HTTP,
-      defaultTargetGroups: [this.targetGroups.http]
-    });
 
     // Port 443 maps to WebTAK Admin (8446) without TLS termination
     this.loadBalancer.addListener('HttpsListener', {
@@ -143,11 +137,9 @@ export class Elb extends Construct {
    * Create a target group for TAK Server services
    */
   private createTargetGroup(id: string, port: number, vpc: ec2.IVpc, props: ELBProps): elbv2.NetworkTargetGroup {
-    const healthCheckPort = port === TAK_SERVER_PORTS.HTTP ? TAK_SERVER_PORTS.WEBTAK_ADMIN : port;
     
     // Create readable target group names
     const nameMap: { [key: string]: string } = {
-      'HttpTargetGroup': 'certbot',
       'CotTcpTargetGroup': 'cot-tcp',
       'ApiAdminTargetGroup': 'api-admin',
       'WebtakAdminTargetGroup': 'webtak-admin',
@@ -164,7 +156,7 @@ export class Elb extends Construct {
       preserveClientIp: true,
       healthCheck: {
         protocol: elbv2.Protocol.TCP,
-        port: healthCheckPort.toString(),
+        port: port.toString(),
         interval: Duration.seconds(30),
         timeout: Duration.seconds(10),
         healthyThresholdCount: 2,

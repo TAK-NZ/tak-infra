@@ -121,7 +121,6 @@ After successful deployment:
 
 | Port | Protocol | Purpose | Access |
 |------|----------|---------|--------|
-| 80 | HTTP | Web interface | Public via NLB |
 | 8089 | TCP | CoT (Cursor on Target) | Public via NLB |
 | 8443 | HTTPS | API Admin | Public via NLB |
 | 8446 | HTTPS | WebTAK Admin | Public via NLB |

@@ -65,7 +65,7 @@ npm run deploy:prod
 ### Compute & Services
 - **ECS Service** - TAK Server container with fixed desired count (1 for dev-test, 2 for production)
 - **Network Load Balancer** - Layer 4 load balancing for TAK protocols
-- **Target Groups** - HTTP, CoT TCP, API Admin, WebTAK Admin, and Federation endpoints
+- **Target Groups** - CoT TCP, API Admin, WebTAK Admin, and Federation endpoints
 
 ### Security & DNS
 - **AWS Secrets Manager** - Database credentials, TAK admin certificate, Enrollment CA keys

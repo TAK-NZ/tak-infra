@@ -86,7 +86,7 @@ exclusive.
   correct for single-node, but on a fresh multi-node bootstrap, multiple
   brand-new nodes could all pass that check before any of them finishes
   writing, generating conflicting root CAs.
-- **Let's Encrypt renewal**: HTTP-01 challenge requires port 80 on the
+- **Let's Encrypt renewal** (superseded by DNS-01, [#247](https://github.com/TAK-NZ/tak-infra/issues/247): no port 80, any node can ask; the lock only keeps two nodes from writing the same challenge record): HTTP-01 challenge requires port 80 on the
   requesting node, but the NLB distributes traffic across all nodes — the
   challenge may hit a different node than the one running certbot. Only one
   node should request/renew at a time.

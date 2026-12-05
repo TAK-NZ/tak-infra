@@ -1,5 +1,7 @@
 #!/bin/bash
 set -euo pipefail
+# LETSENCRYPT_DIR exists for the tests
+LETSENCRYPT_DIR="${LETSENCRYPT_DIR:-/etc/letsencrypt}"
 
 # Validate required environment variables
 validate_environment() {
@@ -84,9 +86,9 @@ execute_certbot() {
     local test_cert_flag="$3"
     
     if [[ -z "$email" || "$email" == "admin@example.com" ]]; then
-        echo "Certbot - Executing: certbot certonly -v ${test_cert_flag}--standalone -d \"$domain\" --register-unsafely-without-email --non-interactive --agree-tos"
+        echo "Certbot - Executing: certbot certonly -v ${test_cert_flag}--dns-route53 -d \"$domain\" --register-unsafely-without-email --non-interactive --agree-tos"
         
-        certbot certonly -v ${test_cert_flag}--standalone \
+        certbot certonly -v ${test_cert_flag}--dns-route53 \
             -d "$domain" \
             --register-unsafely-without-email \
             --non-interactive \
@@ -95,9 +97,9 @@ execute_certbot() {
             --deploy-hook /opt/tak/scripts/letsencrypt-deploy-hook-script.sh
     else
         local masked_email="${email%%@*}@***"
-        echo "Certbot - Executing: certbot certonly -v ${test_cert_flag}--standalone -d \"$domain\" --email \"$masked_email\" --non-interactive --agree-tos"
+        echo "Certbot - Executing: certbot certonly -v ${test_cert_flag}--dns-route53 -d \"$domain\" --email \"$masked_email\" --non-interactive --agree-tos"
         
-        certbot certonly -v ${test_cert_flag}--standalone \
+        certbot certonly -v ${test_cert_flag}--dns-route53 \
             -d "$domain" \
             --email "$email" \
             --non-interactive \
@@ -111,6 +113,23 @@ execute_certbot() {
 report_failure() {
     "$(dirname "${BASH_SOURCE[0]}")/cert-metrics.sh" emit CertbotRenewalFailure 1 || true
 }
+# A certificate issued before DNS-01 (#247) renews with the standalone authenticator (HTTP-01 on TCP/80), which
+# does not work behind a load balancer with more than one node. `certbot reconfigure` changes the stored renewal
+# configuration after a successful dry run of the new method, so no new certificate is issued.
+ensure_dns_authenticator() {
+    local domain="$1"
+    local conf="${LETSENCRYPT_DIR}/renewal/${domain}.conf"
+    [[ -f "$conf" ]] || return 0
+    if grep -Eq '^[[:space:]]*authenticator[[:space:]]*=[[:space:]]*dns-route53[[:space:]]*$' "$conf"; then
+        return 0
+    fi
+    echo "Certbot - Renewal of ${domain} does not use DNS-01 - switching it to Route 53"
+    if ! certbot reconfigure -v --cert-name "$domain" --dns-route53 --non-interactive; then
+        echo "Certbot - Switching the renewal of ${domain} to DNS-01 failed"
+        report_failure
+        return 1
+    fi
+}
 # Validate environment before proceeding
 validate_environment
 
@@ -122,7 +141,7 @@ if [[ -z "${TAKSERVER_QuickConnect_LetsEncrypt_Domain+x}" || \
     echo "TAK Server - Using self-signed certs instead of LetsEncrypt certs"
     
     # Clean up any existing LetsEncrypt certificates if switching away from LetsEncrypt
-    if [[ -n "${TAKSERVER_QuickConnect_LetsEncrypt_Domain:-}" && -f "/etc/letsencrypt/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/fullchain.pem" ]]; then
+    if [[ -n "${TAKSERVER_QuickConnect_LetsEncrypt_Domain:-}" && -f "${LETSENCRYPT_DIR}/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/fullchain.pem" ]]; then
         echo "Certbot - Cleaning up existing LetsEncrypt certificates"
         certbot delete --cert-name "${TAKSERVER_QuickConnect_LetsEncrypt_Domain}" --non-interactive || true
         trigger_ecs_deployment
@@ -134,18 +153,19 @@ if [[ -z "${TAKSERVER_QuickConnect_LetsEncrypt_Domain+x}" || \
 fi
 
 # If LetsEncrypt certs are present - check validity
-if [ -f "/etc/letsencrypt/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/fullchain.pem" ]; then
+if [ -f "${LETSENCRYPT_DIR}/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/fullchain.pem" ]; then
     echo "Certbot - Checking validity of existing certs for domain ${TAKSERVER_QuickConnect_LetsEncrypt_Domain}"
 
     # Extract the issuer from the certificate
-    ISSUER=$(openssl x509 -noout -issuer -in "/etc/letsencrypt/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/fullchain.pem")
+    ISSUER=$(openssl x509 -noout -issuer -in "${LETSENCRYPT_DIR}/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/fullchain.pem")
     
     # Determine action based on certificate type and request
     ACTION=$(determine_cert_action "$ISSUER")
     
     case "$ACTION" in
         "keep")
-            echo "Certbot - Certificate exists and matches request - Nothing to be done"
+            echo "Certbot - Certificate exists and matches request"
+            ensure_dns_authenticator "${TAKSERVER_QuickConnect_LetsEncrypt_Domain}" || exit 1
             exit 0
             ;;
         "regenerate")
@@ -161,118 +181,8 @@ if [ -f "/etc/letsencrypt/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/full
     esac
 fi
 
-# Function to check ECS service readiness and ensure this task is the only one receiving traffic
-check_ecs_service_ready() {
-    local max_wait_time=${ECS_READINESS_TIMEOUT:-900}
-    local check_interval=30
-    local max_attempts=$((max_wait_time / check_interval))
-    
-    echo "Certbot - Waiting for ECS service and load balancer readiness (timeout: ${max_wait_time}s)..."
-    
-    for i in $(seq 1 $max_attempts); do
-        # Step 1: Check exactly 1 task is running
-        local running_count
-        if ! running_count=$(aws ecs describe-services \
-            --cluster "${ECS_Cluster_Name}" \
-            --services "${ECS_Service_Name}" \
-            --query 'services[0].runningCount' \
-            --output text 2>/tmp/aws_error.log); then
-            
-            echo "Warning: Failed to check ECS service status"
-            cat /tmp/aws_error.log
-            sleep $check_interval
-            continue
-        fi
-        
-        if [[ "$running_count" != "1" ]]; then
-            echo "Certbot - Waiting for exactly 1 running task (current: $running_count)..."
-            sleep $check_interval
-            continue
-        fi
-        
-        # Step 2: Get this task's private IP
-        local task_arn
-        if ! task_arn=$(aws ecs list-tasks \
-            --cluster "${ECS_Cluster_Name}" \
-            --service-name "${ECS_Service_Name}" \
-            --query 'taskArns[0]' \
-            --output text 2>/tmp/aws_error.log); then
-            
-            echo "Warning: Failed to get task ARN"
-            cat /tmp/aws_error.log
-            sleep $check_interval
-            continue
-        fi
-        
-        local task_ip
-        if ! task_ip=$(aws ecs describe-tasks \
-            --cluster "${ECS_Cluster_Name}" \
-            --tasks "$task_arn" \
-            --query 'tasks[0].attachments[0].details[?name==`privateIPv4Address`].value' \
-            --output text 2>/tmp/aws_error.log); then
-            
-            echo "Warning: Failed to get task IP"
-            cat /tmp/aws_error.log
-            sleep $check_interval
-            continue
-        fi
-        
-        # Step 3: Find the HTTP target group (certbot target group)
-        local target_group_arn
-        if ! target_group_arn=$(aws elbv2 describe-target-groups \
-            --query 'TargetGroups[?contains(TargetGroupName, `certbot`)].TargetGroupArn | [0]' \
-            --output text 2>/tmp/aws_error.log); then
-            
-            echo "Warning: Failed to find certbot target group"
-            cat /tmp/aws_error.log
-            sleep $check_interval
-            continue
-        fi
-        
-        # Step 4: Check if this task is healthy in target group
-        local healthy_targets
-        if ! healthy_targets=$(aws elbv2 describe-target-health \
-            --target-group-arn "$target_group_arn" \
-            --query 'TargetHealthDescriptions[?TargetHealth.State==`healthy`].Target.Id' \
-            --output text 2>/tmp/aws_error.log); then
-            
-            echo "Warning: Failed to check target health"
-            cat /tmp/aws_error.log
-            sleep $check_interval
-            continue
-        fi
-        
-        # Step 5: Verify only this task's IP is healthy
-        local healthy_count=$(echo "$healthy_targets" | wc -w)
-        if [[ "$healthy_count" -eq 1 && "$healthy_targets" == "$task_ip" ]]; then
-            echo "Certbot - ECS service ready: 1 task running, this task ($task_ip) is sole healthy target"
-            return 0
-        fi
-        
-        echo "Certbot - Waiting for load balancer: healthy_targets=[$healthy_targets], this_task=$task_ip"
-        sleep $check_interval
-    done
-    
-    echo "Certbot - Load balancer check timed out, falling back to basic ECS check..."
-    
-    # Fallback to original simple check
-    local service_status
-    if service_status=$(aws ecs describe-services \
-        --cluster "${ECS_Cluster_Name}" \
-        --services "${ECS_Service_Name}" \
-        --query 'services[0].deployments[?status==`PRIMARY`].runningCount' \
-        --output text 2>/dev/null) && [[ "$service_status" =~ ^[0-9]+$ ]] && [ "$service_status" -gt 0 ]; then
-        
-        echo "Certbot - Proceeding with basic readiness check (load balancer verification failed)"
-        return 0
-    fi
-    
-    echo "Certbot - Service not ready after ${max_wait_time}s, proceeding anyway..."
-    return 0
-}
-
 # If no LetsEncrypt certs are present - either because they never were or they were just removed - generate a set
-if [ ! -f "/etc/letsencrypt/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/fullchain.pem" ]; then
+if [ ! -f "${LETSENCRYPT_DIR}/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/fullchain.pem" ]; then
     echo "Certbot - No existing certificates detected - Requesting new one for domain ${TAKSERVER_QuickConnect_LetsEncrypt_Domain}"
 
     # Validate certbot command before proceeding
@@ -281,8 +191,6 @@ if [ ! -f "/etc/letsencrypt/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/fu
         exit 1
     fi
     
-    # Wait for ECS service to be ready
-    check_ecs_service_ready
 
     CertbotParameter=""
     if [ "${TAKSERVER_QuickConnect_LetsEncrypt_CertType,,}" != "production" ]; then
@@ -296,15 +204,15 @@ if [ ! -f "/etc/letsencrypt/live/${TAKSERVER_QuickConnect_LetsEncrypt_Domain}/fu
             break
         fi
         if [ "$i" -eq "${ATTEMPTS}" ]; then
-            echo "Certbot - Failed after ${ATTEMPTS} attempts. Check firewall/security group settings for port 80."
+            echo "Certbot - Failed after ${ATTEMPTS} attempts. Check that the task role may change the _acme-challenge TXT record of the hosted zone (docs/LETSENCRYPT.md)."
             report_failure
             exit 1
         fi
-        echo "Certbot - Attempt $i/${ATTEMPTS} failed. Port TCP/80 not ready for HTTP-01 challenge - Retrying in ${CERTBOT_RETRY_DELAY:-30} seconds..."
+        echo "Certbot - Attempt $i/${ATTEMPTS} failed. DNS-01 validation failed - Retrying in ${CERTBOT_RETRY_DELAY:-30} seconds..."
         sleep "${CERTBOT_RETRY_DELAY:-30}"
     done
     # Save Certbot Cronjob
-    cp "/etc/cron.d/certbot" "/etc/letsencrypt/certbot.cron"
+    cp "/etc/cron.d/certbot" "${LETSENCRYPT_DIR}/certbot.cron"
 
     echo "Certbot - New LetsEncrypt certs issued - Deploying new ECS task..."
 
