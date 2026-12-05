@@ -180,7 +180,7 @@ Use CDK's built-in `--context` flag with **flat parameter names** to override an
 | `letsEncryptMode` | Let's Encrypt certificate mode | `staging` | `production` |
 | `letsEncryptEmail` | Let's Encrypt email address | `admin@tak.nz` | `admin@tak.nz` |
 | `enableFederation` | Enable TAK federation | `true` | `true` |
-| `cloudtakOidc.enabled` | CloudTAK's bearer tokens (certificate enrolment) are trusted by TAK Server. **On in both profiles.** With WebTAK OIDC no extra entry is needed: TAK Server checks the signature only and both Authentik providers sign with the same key pair, so CoreConfig.xml keeps the single WebTAK entry (a second entry can take over the web login of `ops.<domain>`). Requires `webtak.signingKeyName`; the synth fails without it. Without WebTAK OIDC, CDK adds CloudTAK's `<openIdDiscoveryConfiguration>` as the only entry. The client secret is the generated secret `<stack>/TAK-Server/CloudTAK-OIDC-Client-Secret` and the client ID is fixed; both are always created and exported for CloudTAK (`CloudTakOidcClientId`, `CloudTakOidcClientSecretArn`), so deploy TakInfra before CloudTAK. Context override `cloudtakOidcEnabled`. A signing key rotation needs a TAK Server restart | `true` | `true` |
+| `cloudtakOidc.enabled` | CloudTAK's bearer tokens (certificate enrolment) are trusted by TAK Server. **On in both profiles.** With WebTAK OIDC no extra entry is needed: TAK Server checks the signature only and both Authentik providers sign with the same key pair, so CoreConfig.xml keeps the single WebTAK entry (a second entry can take over the web login of `ops.<domain>`). Requires `webtak.signingKeyName` (a key pair used by the WebTAK and CloudTAK providers only); the synth fails without it. Without WebTAK OIDC, CDK adds CloudTAK's `<openIdDiscoveryConfiguration>` as the only entry. The client secret is the generated secret `<stack>/TAK-Server/CloudTAK-OIDC-Client-Secret` and the client ID is fixed; both are always created and exported for CloudTAK (`CloudTakOidcClientId`, `CloudTakOidcClientSecretArn`), so deploy TakInfra before CloudTAK. Context override `cloudtakOidcEnabled`. A signing key rotation needs a TAK Server restart | `true` | `true` |
 | `cloudtakOidc.clientId` | Client ID of the Authentik provider that CloudTAK creates. Default `cloudtak-<stack name in lower case>` | unset | unset |
 | `cloudtakOidc.applicationSlug` | Slug of the CloudTAK application in Authentik (discovery URI `<Authentik URL>/application/o/<slug>/.well-known/openid-configuration`) | `cloudtak` | `cloudtak` |
 | `cloudtakOidc.hostname` | Host name of CloudTAK in the hosted zone (redirect URI `https://<hostname>.<zone>/api/login/oidc/callback`) | `map` | `map` |
@@ -198,16 +198,6 @@ Use CDK's built-in `--context` flag with **flat parameter names** to override an
 | `removalPolicy` | Resource cleanup policy | `DESTROY` | `RETAIN` |
 | `enableDetailedLogging` | Enable detailed CloudWatch logging | `true` | `false` |
 | `enableContainerInsights` | Enable ECS Container Insights | `false` | `true` |
-
-### **Bedrock Knowledge Base Configuration**
-| Parameter | Description | dev-test | prod |
-|-----------|-------------|----------|------|
-| `bedrock.knowledgeBases` | Names of the TAK-GPT Bedrock knowledge bases to create (S3 Vectors storage). Each name is also the folder the documents are read from: `bedrock-kb/<name>/` in the BaseInfra TAK Images bucket | `["nema-cdem"]` | `["nema-cdem"]` |
-
-- Override on the command line with a comma-separated list: `--context bedrockKnowledgeBases=nema-cdem,nzdf`. An empty value (`--context bedrockKnowledgeBases=`) creates none.
-- Names use 3 to 63 lower-case letters, digits and hyphens.
-- In a region without Bedrock Knowledge Bases (today `ap-southeast-6`, Auckland; the list is `BEDROCK_KB_UNSUPPORTED_REGIONS` in `lib/utils/constants.ts`) the stack creates none and prints a synth warning. Set the list to `[]` to silence the warning. The TAK-GPT bot then needs an agent in a supported region: set the bot's `region`, for example `ap-southeast-2`.
-- The stack creates the vector index, the knowledge base role, the knowledge base (named `<name>-s3v`) and its S3 data source, and outputs the IDs as `BedrockKb<Name>Id` and `BedrockKb<Name>DataSourceId` (`nema-cdem` becomes `NemaCdem`). TAK-NZ/ai-infra reads them. Ingesting documents is not stack state: `scripts/sync-bedrock-documents.sh` in TAK-NZ/ai-infra copies them and starts the ingestion jobs.
 
 ### **KMS CA Keys**
 | Parameter | Description | Default |
@@ -246,7 +236,7 @@ Use CDK's built-in `--context` flag with **flat parameter names** to override an
 | `groupName` | LDAP group for WebTAK access | `Team Awareness Kit` | `Team Awareness Kit` |
 | `description` | Application description | `Web-based geospatial collaboration platform (Legacy system).` | `Web-based geospatial collaboration platform (Legacy system).` |
 | `iconPath` | Path to application icon | `src/webtak-oidc-setup/tak-logo.png` | `src/webtak-oidc-setup/tak-logo.png` |
-| `signingKeyName` | Authentik signing key name | `authentik Self-signed Certificate` | `authentik Self-signed Certificate` |
+| `signingKeyName` | Name of the Authentik key pair that signs the WebTAK and CloudTAK tokens, which TAK Server trusts. Created when missing (RSA, 10 years); the synth fails without it when `enableOidc` is on. Exported as `TakServerOidcSigningKeyName` for CloudTAK. Dedicated on purpose: TAK Server accepts any token signed by this key, so no other application may use it | `TAK Server OIDC signing key` | `TAK Server OIDC signing key` |
 
 ---
 
@@ -448,11 +438,6 @@ npm run deploy:dev -- --context tak-region="us-east-1"
 | `letsEncryptEmail` | string | Let's Encrypt email | Valid email address |
 | `enableFederation` | boolean | Enable TAK federation | `true`, `false` |
 | `enableCloudWatchMetrics` | boolean | Enable CloudWatch metrics | `true`, `false` |
-
-### **Bedrock Configuration**
-| Parameter | Type | Description | Valid Values |
-|-----------|------|-------------|-------------|
-| `bedrock.knowledgeBases` | string[] | Knowledge bases to create; override with `bedrockKnowledgeBases` (comma-separated) | Names of 3 to 63 lower-case letters, digits, hyphens |
 
 ## 📋 Deployment Examples
 

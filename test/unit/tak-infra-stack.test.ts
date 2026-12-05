@@ -4,7 +4,7 @@
 import { App } from 'aws-cdk-lib';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { Annotations, Match, Template } from 'aws-cdk-lib/assertions';
-import { TakInfraStack, knowledgeBaseOutputSuffix } from '../../lib/tak-infra-stack';
+import { TakInfraStack } from '../../lib/tak-infra-stack';
 import { MOCK_CONFIGS } from '../__fixtures__/mock-configs';
 
 // Prevent CDK from bundling real Lambda asset directories during unit tests
@@ -40,71 +40,6 @@ describe('TakInfraStack', () => {
     template.resourceCountIs('AWS::RDS::DBCluster', 1);
     template.resourceCountIs('AWS::EFS::FileSystem', 1);
     template.resourceCountIs('AWS::ElasticLoadBalancingV2::LoadBalancer', 1);
-  });
-
-  describe('Bedrock knowledge bases', () => {
-    const build = (knowledgeBases?: string[]) => {
-      const stack = new TakInfraStack(new App(), 'TAK-Test-TakInfra', {
-        environment: 'dev-test',
-        envConfig: { ...MOCK_CONFIGS.DEV_TEST, bedrock: { knowledgeBases } },
-        env: { account: '123456789012', region: 'ap-southeast-2' }
-      });
-      return Template.fromStack(stack);
-    };
-
-    test('creates one knowledge base per configured name, reading the TAK Images bucket export', () => {
-      const template = build(['nema-cdem', 'nzdf']);
-      template.resourceCountIs('AWS::Bedrock::KnowledgeBase', 2);
-      template.resourceCountIs('AWS::S3Vectors::Index', 2);
-      template.hasResourceProperties('AWS::Bedrock::DataSource', {
-        DataSourceConfiguration: {
-          S3Configuration: { BucketArn: { 'Fn::ImportValue': 'TAK-DevTest-BaseInfra-S3TAKImagesArn' }, InclusionPrefixes: ['bedrock-kb/nzdf/'] }
-        }
-      });
-    });
-
-    test('outputs the knowledge base and data source IDs for TAK-NZ/ai-infra', () => {
-      const outputs = build(['nema-cdem']).toJSON().Outputs;
-      expect(outputs.BedrockKbNemaCdemId.Export.Name).toBe('TAK-Test-TakInfra-BedrockKbNemaCdemId');
-      expect(outputs.BedrockKbNemaCdemDataSourceId).toBeDefined();
-    });
-
-    describe('in a region without Bedrock Knowledge Bases', () => {
-      const buildIn = (region: string, knowledgeBases: string[]) => {
-        const stack = new TakInfraStack(new App(), 'TAK-Test-TakInfra', {
-          environment: 'dev-test',
-          envConfig: { ...MOCK_CONFIGS.DEV_TEST, bedrock: { knowledgeBases } },
-          env: { account: '123456789012', region }
-        });
-        return { template: Template.fromStack(stack), annotations: Annotations.fromStack(stack) };
-      };
-
-      test('ap-southeast-6 creates no knowledge base and says so', () => {
-        const { template, annotations } = buildIn('ap-southeast-6', ['nema-cdem']);
-        template.resourceCountIs('AWS::Bedrock::KnowledgeBase', 0);
-        template.resourceCountIs('AWS::Bedrock::DataSource', 0);
-        template.resourceCountIs('AWS::S3Vectors::VectorBucket', 0);
-        expect(Object.keys(template.toJSON().Outputs ?? {}).filter(k => k.startsWith('BedrockKb'))).toEqual([]);
-        annotations.hasWarning('*', Match.stringLikeRegexp('Bedrock Knowledge Bases are not available in ap-southeast-6.*nema-cdem'));
-      });
-
-      test('no warning when no knowledge base is configured there', () => {
-        const { annotations } = buildIn('ap-southeast-6', []);
-        annotations.hasNoWarning('*', Match.stringLikeRegexp('Bedrock Knowledge Bases are not available'));
-      });
-
-      test('a supported region still creates them, without a warning', () => {
-        const { template, annotations } = buildIn('ap-southeast-2', ['nema-cdem']);
-        template.resourceCountIs('AWS::Bedrock::KnowledgeBase', 1);
-        annotations.hasNoWarning('*', Match.stringLikeRegexp('Bedrock Knowledge Bases are not available'));
-      });
-    });
-
-    test.each([[undefined], [[]]])('creates none when the list is %p', (list) => {
-      const template = build(list as string[] | undefined);
-      template.resourceCountIs('AWS::Bedrock::KnowledgeBase', 0);
-      template.resourceCountIs('AWS::S3Vectors::VectorBucket', 0);
-    });
   });
 
   describe('TAK Server container', () => {
@@ -484,12 +419,44 @@ describe('TakInfraStack', () => {
         expect(env.TAKSERVER_CoreConfig_OAuthServer_Name).toBeUndefined();
         expect(env.TAKSERVER_CoreConfig_OIDCDiscovery_Name).toBe('CloudTAK');
       });
-      test('the CloudTAK trust with WebTAK OIDC needs webtak.signingKeyName (a provider without a signing key signs with its client secret)', () => {
-        expect(() => build({ enabled: true }, { webtak: { enabled: true, enableOidc: true } })).toThrow(/webtak\.signingKeyName/);
-        expect(() => build({ enabled: true }, { webtak: webtakOidc })).not.toThrow();
-        // Nothing to check when the trust is off or WebTAK OIDC is off
-        expect(() => build({ enabled: false }, { webtak: { enabled: true, enableOidc: true } })).not.toThrow();
+      test('WebTAK OIDC needs webtak.signingKeyName, with the CloudTAK trust on or off (a provider without a signing key signs with its client secret)', () => {
+        for (const cloudtakOidc of [{ enabled: true }, { enabled: false }, undefined]) {
+          expect(() => build(cloudtakOidc, { webtak: { enabled: true, enableOidc: true } })).toThrow(/webtak\.signingKeyName/);
+          expect(() => build(cloudtakOidc, { webtak: webtakOidc })).not.toThrow();
+        }
+        // Nothing to check when WebTAK OIDC is off
         expect(() => build({ enabled: true }, { webtak: { enabled: true } })).not.toThrow();
+      });
+      describe('the key pair that TAK Server trusts', () => {
+        const dedicated = { enabled: true, enableOidc: true, signingKeyName: 'TAK Server OIDC signing key' };
+        test('the TAK Server task carries the fingerprint of the key pair, so that a new key pair replaces the task', () => {
+          const template = build({ enabled: true }, { webtak: dedicated });
+          const fingerprint = envOf(template).WEBTAK_OIDC_SIGNING_KEY_FINGERPRINT;
+          expect(JSON.stringify(fingerprint)).toContain('signingKeyFingerprint');
+          // It is an attribute of the setup resource, so it changes when the Lambda returns another one
+          expect(JSON.stringify(fingerprint)).toContain('Fn::GetAtt');
+        });
+        test('it is not a CoreConfig variable: TAK Server must not read it as one', () => {
+          const names = Object.keys(envOf(build({ enabled: true }, { webtak: dedicated })));
+          expect(names.filter(n => n.includes('FINGERPRINT') && n.startsWith('TAKSERVER_CoreConfig_'))).toEqual([]);
+        });
+        test('without WebTAK OIDC the task has no fingerprint', () => {
+          expect(envOf(build({ enabled: true })).WEBTAK_OIDC_SIGNING_KEY_FINGERPRINT).toBeUndefined();
+        });
+        test('the key pair name is passed to the setup Lambda, which also names the CloudTAK provider that may share the key pair', () => {
+          const template = build({ enabled: true }, { webtak: dedicated });
+          const fns = Object.values(template.findResources('AWS::Lambda::Function')) as any[];
+          const env = fns.map(f => f.Properties.Environment?.Variables).find(v => v?.SIGNING_KEY_NAME);
+          expect(env.SIGNING_KEY_NAME).toBe('TAK Server OIDC signing key');
+          expect(env.CLOUDTAK_PROVIDER_NAME).toBe('TAK-CloudTAK');
+        });
+        test('the name is exported for CloudTAK: the configured one with WebTAK OIDC, the Authentik default without', () => {
+          const withOidc = build({ enabled: true }, { webtak: dedicated }).findOutputs('TakServerOidcSigningKeyName').TakServerOidcSigningKeyName;
+          expect(withOidc.Value).toBe('TAK Server OIDC signing key');
+          expect(withOidc.Export.Name).toBe('TAK-Try-TakInfra-TakServerOidcSigningKeyName');
+          const without = build({ enabled: true }).findOutputs('TakServerOidcSigningKeyName').TakServerOidcSigningKeyName;
+          expect(without.Value).toBe('authentik Self-signed Certificate');
+        });
       });
       test('no configuration ever sets both OAuthServer_Name and OIDCDiscovery_Name', () => {
         for (const cloudtakOidc of [undefined, { enabled: false }, { enabled: true }]) {
@@ -502,12 +469,6 @@ describe('TakInfraStack', () => {
       });
     });
   });
-  test('knowledgeBaseOutputSuffix turns a knowledge base name into a PascalCase output suffix', () => {
-    expect(knowledgeBaseOutputSuffix('nema-cdem')).toBe('NemaCdem');
-    expect(knowledgeBaseOutputSuffix('nzdf')).toBe('Nzdf');
-    expect(knowledgeBaseOutputSuffix('a-b.c')).toBe('ABC');
-  });
-
   test('should create stack with prod configuration', () => {
     const app = new App();
     const stack = new TakInfraStack(app, 'TestTakInfraStack', {

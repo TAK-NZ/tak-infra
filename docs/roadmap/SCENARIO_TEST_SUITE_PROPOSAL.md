@@ -76,9 +76,9 @@ These three would have caught the actual 5.8 incident directly.
 
 7. Federation between two TAK Server instances.
 8. WebTAK/OIDC login round-trip.
-9. tak-gpt plugin chat/marker routing (would directly validate this session's
-   dest-UID fix, but requires a Bedrock-backed bot to be configured in the test
-   environment).
+9. TAK-GPT bot chat/marker routing (the bot is in TAK-NZ/ai-infra; it would directly
+   validate this session's dest-UID fix, but requires a bot to be configured in the
+   test environment).
 
 ## Architecture
 
@@ -229,7 +229,7 @@ true (post-deploy in `demo-deploy.yml`), never in the fast pre-deploy CI gate.
   time" (needs a first working version to calibrate against, not a guess).
 - Whether/how to run this suite against `production-deploy.yml` (deliberately
   deferred until Tier 1 is proven in demo).
-- tak-gpt/Bedrock-dependent scenarios (Tier 3) — these need a configured bot in
+- TAK-GPT bot scenarios (Tier 3, bot in TAK-NZ/ai-infra) — these need a configured bot in
   the test environment, a separate piece of setup from the core suite.
 
 ## Suggested next step
