@@ -185,7 +185,6 @@ npm run deploy:dev -- --context branding=generic
 - **[🔏 Certificate Management](docs/CERT_ROTATION.md)** - How certificates are renewed and rotated, and what an operator does when. Reference: [KMS CA keys and scripts](docs/KMS_CA_KEYS.md), [Let's Encrypt](docs/LETSENCRYPT.md), [cluster lock](docs/CLUSTER_LOCK.md)
 - **[🔐 WebTAK OIDC Integration](docs/WEBTAK_OIDC.md)** - Single sign-on authentication setup with Authentik
 - **[🐳 Docker Image Strategy](docs/DOCKER_IMAGE_STRATEGY.md)** - Hybrid image strategy for fast CI/CD and flexible development
-- **[📊 TAK-GPT Model Benchmark](docs/TAK_GPT_MODEL_BENCHMARK.md)** - Speed and accuracy comparison of Claude models in Sydney, and the Sonnet 5.5 rollout
 
 ## Security Features
 

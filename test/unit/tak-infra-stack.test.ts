@@ -63,7 +63,7 @@ describe('TakInfraStack', () => {
       });
     });
 
-    test('outputs the knowledge base and data source IDs for setup-bedrock-agent.py', () => {
+    test('outputs the knowledge base and data source IDs for TAK-NZ/ai-infra', () => {
       const outputs = build(['nema-cdem']).toJSON().Outputs;
       expect(outputs.BedrockKbNemaCdemId.Export.Name).toBe('TAK-Test-TakInfra-BedrockKbNemaCdemId');
       expect(outputs.BedrockKbNemaCdemDataSourceId).toBeDefined();
