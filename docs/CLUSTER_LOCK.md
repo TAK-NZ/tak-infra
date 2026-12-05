@@ -6,7 +6,7 @@ Most of what `start-tak.sh` does is safe to run on every node at once: `CoreConf
 |---|---|---|---|
 | First-boot PKI of `pki.kmsCa` stacks | `pki-bootstrap` | `pki-bootstrap.sh` | Finds `pki-state.json` of the first node and only restores the Enrollment CA key into its own tmpfs |
 | First-boot certificates of the TAK Server scripts (stacks without `pki.kmsCa`) | `first-boot-certs` | `start-tak.sh` | Finds `ca.pem` and skips |
-| Let's Encrypt request, change or removal | `letsencrypt` | `start-tak.sh`, around `letsencrypt-request-cert.sh` | Finds the certificate the first node got and keeps it. Waits up to 30 minutes |
+| Let's Encrypt request, change or removal | `letsencrypt` | `start-tak.sh`, around `letsencrypt-request-cert.sh` | Finds the certificate the first node got and keeps it. Waits up to 30 minutes (a request takes about a minute with DNS-01, `docs/LETSENCRYPT.md`) |
 | Let's Encrypt renewal (cron, twice a day) | `certbot-renew` | `certbot-renew.sh`, run by `/etc/cron.d/certbot` (`docs/LETSENCRYPT.md`) | Skips this round (`--wait 0`); the other node renews, and the certificate is on the shared EFS |
 
 The certificate rotations of the CA overhaul (#131, #132, #135, #169, #171, #172) take the same lock with their own names.

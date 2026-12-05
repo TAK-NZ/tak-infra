@@ -233,9 +233,10 @@ fi
 # Request LetsEncrypt certs in background (with small delay to avoid race conditions)
 (
     sleep 5
-    # One node at a time requests or changes the certificate (HTTP-01 goes through the load balancer to one
-    # node). A node that waited finds the certificate the other one got and keeps it. The wait covers a
-    # request with its readiness check and ten retries.
+    # One node at a time requests or changes the certificate (the validation is DNS-01 through Route 53, so
+    # it does not matter which node asks; the lock keeps two nodes from writing the same challenge record).
+    # A node that waited finds the certificate the other one got and keeps it. The wait covers a request
+    # with ten retries.
     /opt/tak/scripts/cluster-lock.sh run --wait 1800 letsencrypt -- /opt/tak/scripts/letsencrypt-request-cert.sh
 ) &
 LETSENCRYPT_PID=$!
