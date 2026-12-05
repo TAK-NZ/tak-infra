@@ -85,14 +85,6 @@ export interface ContextEnvironmentConfig {
     takImageTag?: string;
   };
   /**
-   * TAK-GPT Bedrock knowledge bases to create (S3 Vectors storage). Each name is also the folder
-   * the source documents are read from: `bedrock-kb/<name>/` in the TAK Images bucket.
-   * Unset or empty creates none.
-   */
-  bedrock?: {
-    knowledgeBases?: string[];
-  };
-  /**
    * PKI settings for new stacks (#136, #171, #189).
    */
   pki?: {

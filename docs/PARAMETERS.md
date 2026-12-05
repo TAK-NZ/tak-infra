@@ -199,16 +199,6 @@ Use CDK's built-in `--context` flag with **flat parameter names** to override an
 | `enableDetailedLogging` | Enable detailed CloudWatch logging | `true` | `false` |
 | `enableContainerInsights` | Enable ECS Container Insights | `false` | `true` |
 
-### **Bedrock Knowledge Base Configuration**
-| Parameter | Description | dev-test | prod |
-|-----------|-------------|----------|------|
-| `bedrock.knowledgeBases` | Names of the TAK-GPT Bedrock knowledge bases to create (S3 Vectors storage). Each name is also the folder the documents are read from: `bedrock-kb/<name>/` in the BaseInfra TAK Images bucket | `["nema-cdem"]` | `["nema-cdem"]` |
-
-- Override on the command line with a comma-separated list: `--context bedrockKnowledgeBases=nema-cdem,nzdf`. An empty value (`--context bedrockKnowledgeBases=`) creates none.
-- Names use 3 to 63 lower-case letters, digits and hyphens.
-- In a region without Bedrock Knowledge Bases (today `ap-southeast-6`, Auckland; the list is `BEDROCK_KB_UNSUPPORTED_REGIONS` in `lib/utils/constants.ts`) the stack creates none and prints a synth warning. Set the list to `[]` to silence the warning. The TAK-GPT bot then needs an agent in a supported region: set the bot's `region`, for example `ap-southeast-2`.
-- The stack creates the vector index, the knowledge base role, the knowledge base (named `<name>-s3v`) and its S3 data source, and outputs the IDs as `BedrockKb<Name>Id` and `BedrockKb<Name>DataSourceId` (`nema-cdem` becomes `NemaCdem`). TAK-NZ/ai-infra reads them. Ingesting documents is not stack state: `scripts/sync-bedrock-documents.sh` in TAK-NZ/ai-infra copies them and starts the ingestion jobs.
-
 ### **KMS CA Keys**
 | Parameter | Description | Default |
 |-----------|-------------|---------|
@@ -448,11 +438,6 @@ npm run deploy:dev -- --context tak-region="us-east-1"
 | `letsEncryptEmail` | string | Let's Encrypt email | Valid email address |
 | `enableFederation` | boolean | Enable TAK federation | `true`, `false` |
 | `enableCloudWatchMetrics` | boolean | Enable CloudWatch metrics | `true`, `false` |
-
-### **Bedrock Configuration**
-| Parameter | Type | Description | Valid Values |
-|-----------|------|-------------|-------------|
-| `bedrock.knowledgeBases` | string[] | Knowledge bases to create; override with `bedrockKnowledgeBases` (comma-separated) | Names of 3 to 63 lower-case letters, digits, hyphens |
 
 ## 📋 Deployment Examples
 
