@@ -248,11 +248,6 @@ else
     echo "TAK Server - No OIDC issuer public certificate configured, skipping download"
 fi
 
-# Download TAK-GPT plugin configuration from S3
-if [ -n "${S3_TAK_CONFIG_BUCKET:-}" ]; then
-    echo "TAK Server - Downloading TAK-GPT plugin configuration"
-    /opt/tak/scripts/download-plugin-config.sh || echo "Warning: Failed to download plugin config"
-fi
 
 
 echo "TAK Server - Generating config file"
@@ -375,7 +370,7 @@ echo "TAK Server - Starting server"
 # across processes, so multiple JVMs can race to create the file at the same time.
 # The loser of that race hits FileAlreadyExistsException from Files.copy() and its
 # JVM exits immediately with an uncaught exception - this has been observed to kill
-# the plugin manager (takserver-pm.jar) on startup, disabling TAK-GPT until manually
+# the plugin manager (takserver-pm.jar) on startup, disabling the plugins until manually
 # restarted. Creating the file here, before any JVM is launched, means every JVM's
 # existence check finds the file already present and skips the copy entirely.
 if [ ! -f /opt/tak/TAKIgniteConfig.xml ]; then

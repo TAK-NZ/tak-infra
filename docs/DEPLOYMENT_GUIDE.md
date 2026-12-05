@@ -9,7 +9,7 @@
 - Public Route 53 hosted zone for your domain
 - Node.js 18+ and npm installed
 - Development tools (see [Development Environment Setup](#development-environment-setup) below)
-- **TAK Server Distribution**: `takserver-docker-<version>.zip` either in repository root OR uploaded to S3 TAK Images bucket
+- **TAK Server Distribution**: `takserver-docker-<version>.zip` or `takserver-docker-hardened-<version>.zip` (as published, no renaming) either in repository root OR uploaded to S3 TAK Images bucket
 
 ### **One-Command Deployment**
 ```bash
@@ -86,7 +86,7 @@ All settings are stored in [`cdk.json`](../cdk.json) under the `context` section
       "takserver": {
         "hostname": "tak",
         "servicename": "ops",
-        "version": "5.8-RELEASE-103"
+        "version": "5.9-RELEASE-24"
       }
     }
   }
@@ -145,7 +145,7 @@ npm install
 #   BUCKET_ARN=$(aws cloudformation describe-stacks --stack-name TAK-<n>-BaseInfra \
 #     --query 'Stacks[0].Outputs[?OutputKey==`S3TAKImagesArnOutput`].OutputValue' --output text)
 #   BUCKET_NAME=$(echo $BUCKET_ARN | sed 's|arn:aws:s3:::|s3://|')
-#   aws s3 cp takserver-docker-5.8-RELEASE-103.zip $BUCKET_NAME/
+#   aws s3 cp takserver-docker-hardened-5.9-RELEASE-24.zip $BUCKET_NAME/
 
 # 3. Set environment variables (if using AWS profiles)
 export CDK_DEFAULT_ACCOUNT=$(aws sts get-caller-identity --query Account --output text --profile your-profile)
@@ -154,6 +154,22 @@ export CDK_DEFAULT_REGION=$(aws configure get region --profile your-profile)
 # 4. Deploy TAK Server infrastructure
 npm run deploy:dev -- --context stackName=YourStackName
 ```
+
+### **Verifying the TAK Server distribution**
+
+TAK Product Center publishes no signature for the Docker bundle. The GPG key `takserver-public-gpg.key` signs the RPM and DEB packages only, so it cannot verify the zip. Instead, each zip this repository may build is pinned by SHA-256 in `docker/tak-server/takserver-zip.sha256`.
+
+- **Where it is checked:** `verify-tak-zip.sh` runs in the Docker build (`Dockerfile.tak-nz`, `Dockerfile.generic`), so a local `cdk deploy` is covered, and in the download step of `demo-build.yml` and `production-build.yml`, which fails before the image build starts. A zip with no line in the file is refused, and there is no switch to skip the check.
+- **What it protects against:** a zip that was altered or replaced after it was accepted, for example a changed copy in the S3 TAK Images bucket or on a developer machine. It does not prove that the file the pin was taken from was genuine; that is the check below, done once per version.
+
+To add a version (a new `takserver.version` in `cdk.json`):
+
+1. Download the zip from https://tak.gov/products/tak-server (as published, with its name, `takserver-docker-<version>.zip` or `takserver-docker-hardened-<version>.zip`).
+2. Compare it with the checksum shown on the tak.gov download page: `md5sum <zip>` (or `sha1sum`/`sha256sum`, whichever tak.gov shows). Stop if it differs.
+3. Add the line `sha256sum <zip>` prints to `docker/tak-server/takserver-zip.sha256`, with a comment naming the tak.gov value that matched. Commit it in the same pull request as the `cdk.json` change; the reviewer of that pull request is the second pair of eyes, and the git history is the record.
+4. Upload the zip to the S3 TAK Images bucket if CI builds from there (unchanged name).
+
+`test/TakZip/test-tak-zip.sh` checks that every `takserver.version` in `cdk.json` has a pinned line. If TAK Product Center starts publishing signatures, replace the pin with a `gpg --verify` against `takserver-public-gpg.key`, after checking its fingerprint (`71C0 3345 F393 DBD0 E03A EB2B F062 3793 6851 F5B5`) against tak.gov.
 
 ---
 
