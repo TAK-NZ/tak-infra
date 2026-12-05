@@ -48,7 +48,7 @@ All configurations are stored in [`cdk.json`](../cdk.json) under the `context` s
         "hostname": "tak",
         "servicename": "ops",
         "branding": "tak-nz",
-        "version": "5.8-RELEASE-103",
+        "version": "5.9-RELEASE-24",
         "useS3TAKServerConfigFile": false,
         "letsEncryptMode": "staging",
         "letsEncryptEmail": "admin@tak.nz",
@@ -89,7 +89,7 @@ All configurations are stored in [`cdk.json`](../cdk.json) under the `context` s
         "hostname": "tak",
         "servicename": "ops",
         "branding": "tak-nz",
-        "version": "5.8-RELEASE-103",
+        "version": "5.9-RELEASE-24",
         "useS3TAKServerConfigFile": true,
         "letsEncryptMode": "production",
         "letsEncryptEmail": "admin@tak.nz",
@@ -175,7 +175,7 @@ Use CDK's built-in `--context` flag with **flat parameter names** to override an
 | `hostname` | Hostname for TAK Server service | `tak` | `tak` |
 | `servicename` | Service name for TAK Server | `ops` | `ops` |
 | `branding` | Docker image branding variant | `tak-nz` | `tak-nz` |
-| `version` | TAK Server version | `5.8-RELEASE-103` | `5.8-RELEASE-103` |
+| `version` | TAK Server version | `5.9-RELEASE-24` | `5.9-RELEASE-24` |
 | `useS3TAKServerConfigFile` | Use S3 configuration file | `false` | `true` |
 | `letsEncryptMode` | Let's Encrypt certificate mode | `staging` | `production` |
 | `letsEncryptEmail` | Let's Encrypt email address | `admin@tak.nz` | `admin@tak.nz` |
@@ -207,7 +207,7 @@ Use CDK's built-in `--context` flag with **flat parameter names** to override an
 - Override on the command line with a comma-separated list: `--context bedrockKnowledgeBases=nema-cdem,nzdf`. An empty value (`--context bedrockKnowledgeBases=`) creates none.
 - Names use 3 to 63 lower-case letters, digits and hyphens.
 - In a region without Bedrock Knowledge Bases (today `ap-southeast-6`, Auckland; the list is `BEDROCK_KB_UNSUPPORTED_REGIONS` in `lib/utils/constants.ts`) the stack creates none and prints a synth warning. Set the list to `[]` to silence the warning. The TAK-GPT bot then needs an agent in a supported region: set the bot's `region`, for example `ap-southeast-2`.
-- The stack creates the vector index, the knowledge base role, the knowledge base (named `<name>-s3v`) and its S3 data source, and outputs the IDs as `BedrockKb<Name>Id` and `BedrockKb<Name>DataSourceId` (`nema-cdem` becomes `NemaCdem`). `scripts/bedrock/setup-bedrock-agent.py` reads them. Ingesting documents is not stack state: see `scripts/bedrock/README.md`.
+- The stack creates the vector index, the knowledge base role, the knowledge base (named `<name>-s3v`) and its S3 data source, and outputs the IDs as `BedrockKb<Name>Id` and `BedrockKb<Name>DataSourceId` (`nema-cdem` becomes `NemaCdem`). TAK-NZ/ai-infra reads them. Ingesting documents is not stack state: `scripts/sync-bedrock-documents.sh` in TAK-NZ/ai-infra copies them and starts the ingestion jobs.
 
 ### **KMS CA Keys**
 | Parameter | Description | Default |
@@ -442,7 +442,7 @@ npm run deploy:dev -- --context tak-region="us-east-1"
 | `hostname` | string | TAK Server hostname | Any valid hostname |
 | `servicename` | string | TAK Service name | Any valid hostname |
 | `branding` | string | Docker image branding | `tak-nz`, `generic` |
-| `version` | string | TAK Server version | `5.8-RELEASE-103`, etc. |
+| `version` | string | TAK Server version | `5.9-RELEASE-24`, etc. |
 | `useS3TAKServerConfigFile` | boolean | Use S3 configuration file | `true`, `false` |
 | `letsEncryptMode` | string | Let's Encrypt mode | `staging`, `production` |
 | `letsEncryptEmail` | string | Let's Encrypt email | Valid email address |

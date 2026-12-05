@@ -29,7 +29,7 @@ so it stays current as layers are added.
 - Public Route 53 hosted zone (e.g., `tak.nz`)
 - [Node.js](https://nodejs.org/) and npm installed
 - Development tools: `libxml2-utils` for XML validation (see [Deployment Guide](docs/DEPLOYMENT_GUIDE.md#development-environment-setup))
-- **TAK Server Distribution**: Download `takserver-docker-<version>.zip` from https://tak.gov/products/tak-server and either:
+- **TAK Server Distribution**: Download `takserver-docker-<version>.zip` (or `takserver-docker-hardened-<version>.zip`, the only form from 5.9) from https://tak.gov/products/tak-server and either:
   - Place it in the root directory of this repository, OR
   - Upload it to the S3 TAK Images bucket (exported as `TAK-<n>-BaseInfra-S3TAKImagesArn`)
 
@@ -92,7 +92,7 @@ This stack uses a **hybrid Docker image strategy** that supports both pre-built 
 The TAK Server Docker images require the official TAK Server distribution file. You have two options:
 
 #### Option 1: Local Repository (Default)
-Place `takserver-docker-<version>.zip` in the root directory of this repository.
+Place `takserver-docker-<version>.zip` or `takserver-docker-hardened-<version>.zip` in the root directory of this repository. Keep the name TAK Product Center gave it; the build finds either form for the version in `cdk.json`. Only one of the two may exist for a version.
 
 #### Option 2: S3 Bucket (Recommended for CI/CD)
 Upload the [TAK Server distribution](https://tak.gov/products/tak-server) to the S3 bucket created by BaseInfra:
@@ -104,10 +104,12 @@ BUCKET_ARN=$(aws cloudformation describe-stacks --stack-name TAK-<n>-BaseInfra \
 BUCKET_NAME=$(echo $BUCKET_ARN | sed 's|arn:aws:s3:::|s3://|')
 
 # Upload TAK Server distribution
-aws s3 cp takserver-docker-5.8-RELEASE-103.zip $BUCKET_NAME/
+aws s3 cp takserver-docker-hardened-5.9-RELEASE-24.zip $BUCKET_NAME/
 ```
 
 **Note**: The Docker build process will automatically check the local repository first, then fall back to downloading from S3 if the file is not found locally.
+
+The zip must match the SHA-256 pinned in `docker/tak-server/takserver-zip.sha256`, or the build stops. To add a version, see [Verifying the TAK Server distribution](docs/DEPLOYMENT_GUIDE.md#verifying-the-tak-server-distribution).
 
 ### Branding Support
 
@@ -120,7 +122,7 @@ The stack supports different Docker image variants via the `branding` configurat
 Docker images are built with the TAK Server version specified in configuration:
 ```json
 "takserver": {
-  "version": "5.8-RELEASE-103"
+  "version": "5.9-RELEASE-24"
 }
 ```
 
@@ -183,8 +185,6 @@ npm run deploy:dev -- --context branding=generic
 - **[🔏 Certificate Management](docs/CERT_ROTATION.md)** - How certificates are renewed and rotated, and what an operator does when. Reference: [KMS CA keys and scripts](docs/KMS_CA_KEYS.md), [Let's Encrypt](docs/LETSENCRYPT.md), [cluster lock](docs/CLUSTER_LOCK.md)
 - **[🔐 WebTAK OIDC Integration](docs/WEBTAK_OIDC.md)** - Single sign-on authentication setup with Authentik
 - **[🐳 Docker Image Strategy](docs/DOCKER_IMAGE_STRATEGY.md)** - Hybrid image strategy for fast CI/CD and flexible development
-- **[🤖 TAK-GPT Plugin](docs/TAK_GPT_PLUGIN.md)** - AI-powered chat assistant integration
-- **[📊 TAK-GPT Model Benchmark](docs/TAK_GPT_MODEL_BENCHMARK.md)** - Speed and accuracy comparison of Claude models in Sydney, and the Sonnet 5.5 rollout
 
 ## Security Features
 
