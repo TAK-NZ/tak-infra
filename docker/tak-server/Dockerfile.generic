@@ -1,6 +1,6 @@
 # The enrollment signer (docker/enrollment-signer): signs client certificates with an Enrollment CA key in AWS KMS when
 # TAK Server runs in its Microsoft CA mode. Static Go binary, built from the source in this repository.
-FROM golang:1.26.4-bookworm AS enrollment-signer
+FROM golang:1.27.4-bookworm AS enrollment-signer
 WORKDIR /src
 COPY ./docker/enrollment-signer/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /enrollment-signer ./cmd/enrollment-signer
