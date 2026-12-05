@@ -423,6 +423,47 @@ describe('TakInfraStack', () => {
       expect(reads(build({ enabled: true }))).toBe(true);
       expect(reads(build({ enabled: false }))).toBe(false);
     });
+    // TAK Server uses one OAuth entry for its web login (the first of a map keyed by the entry names, so the order follows the
+    // name hash). A second entry next to WebTAK's sent logins at ops.<domain> to CloudTAK's client ("jwt malformed" on Test).
+    describe('one OAuth entry in CoreConfig.xml', () => {
+      const webtakOidc = { enabled: true, enableOidc: true, signingKeyName: 'authentik Self-signed Certificate' };
+      const envOf = (template: Template) => Object.fromEntries((container(template).Environment as any[]).map(x => [x.Name, x.Value]));
+      test('with WebTAK OIDC the CloudTAK trust adds no second entry: the WebTAK entry is the only one', () => {
+        const template = build({ enabled: true }, { webtak: webtakOidc });
+        const env = envOf(template);
+        expect(typeof env.TAKSERVER_CoreConfig_OAuthServer_Name).toBe('string');
+        expect(Object.keys(env).filter(n => n.startsWith('TAKSERVER_CoreConfig_OIDCDiscovery_'))).toEqual([]);
+        expect((container(template).Secrets as any[]).map(x => x.Name)).not.toContain('CLOUDTAK_OIDC_CLIENT_SECRET');
+      });
+      test('with WebTAK OIDC the task does not read the CloudTAK secret, but the secret and the exports for CloudTAK still exist', () => {
+        const template = build({ enabled: true }, { webtak: webtakOidc });
+        expect(JSON.stringify(template.findResources('AWS::IAM::Policy'))).not.toContain('CloudTakOidcClientSecret');
+        expect(oidcSecrets(template)).toHaveLength(1);
+        expect(template.findOutputs('CloudTakOidcClientId').CloudTakOidcClientId.Value).toBe('cloudtak-devtest');
+        expect(template.findOutputs('CloudTakOidcClientSecretArn').CloudTakOidcClientSecretArn.Export.Name).toBe('TAK-Try-TakInfra-CloudTakOidcClientSecretArn');
+      });
+      test('without WebTAK OIDC the CloudTAK discovery entry is the only entry', () => {
+        const env = envOf(build({ enabled: true }));
+        expect(env.TAKSERVER_CoreConfig_OAuthServer_Name).toBeUndefined();
+        expect(env.TAKSERVER_CoreConfig_OIDCDiscovery_Name).toBe('CloudTAK');
+      });
+      test('the CloudTAK trust with WebTAK OIDC needs webtak.signingKeyName (a provider without a signing key signs with its client secret)', () => {
+        expect(() => build({ enabled: true }, { webtak: { enabled: true, enableOidc: true } })).toThrow(/webtak\.signingKeyName/);
+        expect(() => build({ enabled: true }, { webtak: webtakOidc })).not.toThrow();
+        // Nothing to check when the trust is off or WebTAK OIDC is off
+        expect(() => build({ enabled: false }, { webtak: { enabled: true, enableOidc: true } })).not.toThrow();
+        expect(() => build({ enabled: true }, { webtak: { enabled: true } })).not.toThrow();
+      });
+      test('no configuration ever sets both OAuthServer_Name and OIDCDiscovery_Name', () => {
+        for (const cloudtakOidc of [undefined, { enabled: false }, { enabled: true }]) {
+          for (const webtak of [undefined, { enabled: true }, webtakOidc]) {
+            const env = envOf(build(cloudtakOidc, webtak ? { webtak } : {}));
+            const entries = ['TAKSERVER_CoreConfig_OAuthServer_Name', 'TAKSERVER_CoreConfig_OIDCDiscovery_Name'].filter(n => env[n] !== undefined);
+            expect(entries.length).toBeLessThanOrEqual(1);
+          }
+        }
+      });
+    });
   });
   test('knowledgeBaseOutputSuffix turns a knowledge base name into a PascalCase output suffix', () => {
     expect(knowledgeBaseOutputSuffix('nema-cdem')).toBe('NemaCdem');

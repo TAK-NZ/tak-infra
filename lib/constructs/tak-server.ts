@@ -531,8 +531,11 @@ export class TakServer extends Construct {
           TAKSERVER_CoreConfig_OAuthServer_AuthEndpoint: props.secrets.takserver.webTakOidc.authorizeUrl,
           TAKSERVER_CoreConfig_OAuthServer_TokenEndpoint: props.secrets.takserver.webTakOidc.tokenUrl
         }),
-        // Trust for CloudTAK's own OIDC application (second <oauth> entry, resolved through its discovery document). The client ID
-        // is fixed and CloudTAK creates the provider with it; the secret is below. Only with takserver.cloudtakOidc.enabled.
+        // Trust for CloudTAK's own OIDC application as an <openIdDiscoveryConfiguration> entry, resolved through its discovery
+        // document. Set ONLY when the stack has no WebTAK OAuth entry (takserver.cloudtakOidc.enabled without WebTAK OIDC): TAK
+        // Server uses one entry for its web login, picked by the hash of the entry names, so a second entry next to WebTAK's can
+        // send ops.<domain> logins to CloudTAK. With WebTAK OIDC, CloudTAK's tokens are trusted through WebTAK's key (see
+        // tak-infra-stack.ts). The client ID is fixed and CloudTAK creates the provider with it; the secret is below.
         ...(props.secrets.takserver.cloudtakOidc && {
           TAKSERVER_CoreConfig_OIDCDiscovery_Name: 'CloudTAK',
           TAKSERVER_CoreConfig_OIDCDiscovery_ClientId: props.secrets.takserver.cloudtakOidc.clientId,
