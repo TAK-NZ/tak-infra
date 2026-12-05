@@ -25,6 +25,11 @@ export class WebTakOidcSetup extends Construct {
   public readonly tokenUrl: string;
   public readonly userInfoUrl: string;
   public readonly jwksUri: string;
+  /**
+   * Fingerprint of the key pair that signs the tokens of the WebTAK provider. TAK Server reads the public key once, at start, so
+   * the TAK Server task carries it as an environment value: a new key pair replaces the task.
+   */
+  public readonly signingKeyFingerprint: string;
 
   constructor(scope: Construct, id: string, props: WebTakOidcSetupProps) {
     super(scope, id);
@@ -81,6 +86,8 @@ export class WebTakOidcSetup extends Construct {
         ...(stackConfig.takserver?.ldapGroupPrefix ? { LDAP_GROUP_PREFIX: stackConfig.takserver.ldapGroupPrefix } : {}),
         ...(props.webTakOidcClientSecret ? { WEBTAK_OIDC_CLIENT_SECRET_ARN: props.webTakOidcClientSecret.secretArn } : {}),
         ...(webTakConfig?.signingKeyName ? { SIGNING_KEY_NAME: webTakConfig.signingKeyName } : {}),
+        // The CloudTAK provider (created by the CloudTAK stack) is allowed on the same key pair
+        CLOUDTAK_PROVIDER_NAME: 'TAK-CloudTAK',
       },
     });
 
@@ -146,6 +153,7 @@ export class WebTakOidcSetup extends Construct {
       this.tokenUrl = customResource.getAttString('tokenUrl');
       this.userInfoUrl = customResource.getAttString('userInfoUrl');
       this.jwksUri = customResource.getAttString('jwksUri');
+      this.signingKeyFingerprint = customResource.getAttString('signingKeyFingerprint');
       directAccess = true;
     } catch (error) {
       // Try with Data prefix if direct access failed
@@ -157,6 +165,7 @@ export class WebTakOidcSetup extends Construct {
         this.tokenUrl = customResource.getAttString('Data.tokenUrl') || customResource.getAttString('Data.token_endpoint');
         this.userInfoUrl = customResource.getAttString('Data.userInfoUrl') || customResource.getAttString('Data.userinfo_endpoint');
         this.jwksUri = customResource.getAttString('Data.jwksUri') || customResource.getAttString('Data.jwks_uri');
+        this.signingKeyFingerprint = customResource.getAttString('Data.signingKeyFingerprint');
       } catch (nestedError) {
         // Fallback values if both access methods fail
         this.clientId = 'error-retrieving-client-id';
@@ -166,6 +175,7 @@ export class WebTakOidcSetup extends Construct {
         this.tokenUrl = `${authentikUrl}/application/o/token/`;
         this.userInfoUrl = `${authentikUrl}/application/o/userinfo/`;
         this.jwksUri = `${authentikUrl}/application/o/jwks/`;
+        this.signingKeyFingerprint = 'error-retrieving-signing-key-fingerprint';
       }
     }
     

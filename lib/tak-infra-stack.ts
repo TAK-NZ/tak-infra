@@ -251,11 +251,11 @@ export class TakInfraStack extends cdk.Stack {
     //   provider without a signing key signs with its client secret (HS256) and publishes no key.
     // - Without WebTAK OIDC there is no other entry, so CloudTAK's discovery entry is the only one and cannot take over a login.
     const cloudtakTrustEnabled = cloudtakOidcConfig?.enabled === true;
-    if (cloudtakTrustEnabled && envConfig.webtak?.enableOidc && !envConfig.webtak.signingKeyName) {
+    if (envConfig.webtak?.enableOidc && !envConfig.webtak.signingKeyName) {
       throw new Error(
-        'takserver.cloudtakOidc.enabled needs webtak.signingKeyName: TAK Server trusts the tokens of CloudTAK through the key pair ' +
-        'of the WebTAK provider, so both Authentik providers must sign with the same named key pair ' +
-        '(for example "authentik Self-signed Certificate", the default of CloudTAK).'
+        'webtak.enableOidc needs webtak.signingKeyName: the WebTAK provider must sign with a named key pair, because TAK Server ' +
+        'validates its tokens (and, through the same key, the tokens of CloudTAK) with the public key of that pair. The setup creates ' +
+        'a dedicated key pair with that name when it is missing, so that no other application\'s tokens verify at TAK Server.'
       );
     }
     const cloudtakDiscoveryEntry = cloudtakTrustEnabled && !webTakOidcSetup;
@@ -275,7 +275,8 @@ export class TakInfraStack extends cdk.Stack {
           authorizeUrl: webTakOidcSetup.authorizeUrl,
           tokenUrl: webTakOidcSetup.tokenUrl,
           userInfoUrl: webTakOidcSetup.userInfoUrl,
-          jwksUri: webTakOidcSetup.jwksUri
+          jwksUri: webTakOidcSetup.jwksUri,
+          signingKeyFingerprint: webTakOidcSetup.signingKeyFingerprint
         } : undefined,
         webTakOidcClientSecret: takSecrets.webTakOidcClientSecret,
         // Only when no WebTAK OAuth entry exists (see above): never a second entry next to WebTAK's
@@ -418,6 +419,14 @@ export class TakInfraStack extends cdk.Stack {
       exportName: `${resolvedStackName}-TakFederateCACertSecretArn`
     });
 
+    // The key pair that signs the tokens of the WebTAK provider, which TAK Server trusts. CloudTAK imports the name and signs the
+    // tokens of its own provider with the same key pair (its setup fails the deploy otherwise), so the name lives in one place.
+    // Without WebTAK OIDC no key is trusted through the WebTAK entry, and CloudTAK keeps the default key pair of Authentik.
+    new CfnOutput(this, 'TakServerOidcSigningKeyName', {
+      value: envConfig.webtak?.enableOidc ? envConfig.webtak.signingKeyName! : 'authentik Self-signed Certificate',
+      description: 'Name of the Authentik key pair that signs the tokens that TAK Server trusts (WebTAK and CloudTAK providers)',
+      exportName: `${resolvedStackName}-TakServerOidcSigningKeyName`
+    });
     // TAK Service Name (hostname without https://)
     new CfnOutput(this, 'TakServiceName', {
       value: route53.serviceFqdn,
