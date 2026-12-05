@@ -374,9 +374,11 @@ echo "TAK Server - Starting server"
 # the plugin manager (takserver-pm.jar) on startup, disabling the plugins until manually
 # restarted. Creating the file here, before any JVM is launched, means every JVM's
 # existence check finds the file already present and skips the copy entirely.
+# Cluster mode (TAK_IGNITE_HOST, #8): every JVM is an Ignite client of the Ignite server service, so the file has clusterEnabled and
+# igniteHost instead of being the example file (write-ignite-config.sh).
 if [ ! -f /opt/tak/TAKIgniteConfig.xml ]; then
-    echo "TAK Server - Pre-creating TAKIgniteConfig.xml to avoid startup race between TAK Server processes"
-    cp /opt/tak/TAKIgniteConfig.example.xml /opt/tak/TAKIgniteConfig.xml
+    echo "TAK Server - Pre-creating TAKIgniteConfig.xml to avoid startup race between TAK Server processes${TAK_IGNITE_HOST:+ (cluster mode, Ignite servers at $TAK_IGNITE_HOST)}"
+    /opt/tak/scripts/write-ignite-config.sh /opt/tak/TAKIgniteConfig.xml /opt/tak/TAKIgniteConfig.example.xml
 fi
 
 # Setup retention config backup cron job

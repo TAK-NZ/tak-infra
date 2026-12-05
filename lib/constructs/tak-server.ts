@@ -93,6 +93,13 @@ export interface TakServerProps {
    * Optional container image URI for pre-built images
    */
   containerImageUri?: string;
+
+  /**
+   * Cloud Map name of the Ignite servers (#8). Set in cluster mode: the TAK JVMs then run as Ignite clients of them
+   * (`TAKIgniteConfig.xml` with `clusterEnabled`, written by start-tak.sh). Unset: the single-node stack, the messaging JVM is
+   * the Ignite server.
+   */
+  igniteHost?: string;
 }
 
 /**
@@ -509,6 +516,7 @@ export class TakServer extends Construct {
             };
           })(),
         } : {}),
+        ...(props.igniteHost ? { TAK_IGNITE_HOST: props.igniteHost } : {}),
         ECS_Cluster_Name: props.infrastructure.ecsCluster.clusterName,
         ECS_Service_Name: `${Stack.of(this).stackName}-TakServer`,
         PostgresURL: `jdbc:postgresql://${props.network.databaseHostname}:5432/takserver`,

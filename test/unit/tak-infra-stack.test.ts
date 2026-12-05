@@ -171,6 +171,100 @@ describe('TakInfraStack', () => {
       });
     });
   });
+  describe('Ignite server tier for cluster mode (#8)', () => {
+    const build = (cluster?: any, stackId = 'TAK-Try-TakInfra') => {
+      const stack = new TakInfraStack(new App(), stackId, {
+        environment: 'dev-test',
+        envConfig: { ...MOCK_CONFIGS.DEV_TEST, cluster },
+        env: { account: '123456789012', region: 'ap-southeast-2' }
+      });
+      return Template.fromStack(stack);
+    };
+    const services = (t: Template) => Object.values(t.findResources('AWS::ECS::Service')) as any[];
+    const igniteService = (t: Template) => services(t).find(s => (s.Properties.ServiceRegistries ?? []).length > 0);
+    const takService = (t: Template) => services(t).find(s => (s.Properties.LoadBalancers ?? []).length > 0);
+    const containerEnv = (t: Template, serviceName: 'ignite' | 'tak') => {
+      const defs = Object.values(t.findResources('AWS::ECS::TaskDefinition')) as any[];
+      const def = defs.find(d => d.Properties.ContainerDefinitions[0].Name === (serviceName === 'ignite' ? 'Ignite' : 'TakServer'));
+      return Object.fromEntries((def.Properties.ContainerDefinitions[0].Environment as any[]).map(e => [e.Name, e.Value]));
+    };
+    const ignitePorts = (t: Template) => {
+      const rules = [
+        ...Object.values(t.findResources('AWS::EC2::SecurityGroupIngress')),
+        ...Object.values(t.findResources('AWS::EC2::SecurityGroupEgress'))
+      ].map((r: any) => r.Properties).filter((r: any) => r.FromPort === 47500 || r.FromPort === 47100);
+      return rules;
+    };
+    test('creates nothing and leaves the TAK task in standalone mode by default', () => {
+      for (const cluster of [undefined, { enabled: false }]) {
+        const t = build(cluster);
+        t.resourceCountIs('AWS::ServiceDiscovery::PrivateDnsNamespace', 0);
+        t.resourceCountIs('AWS::ServiceDiscovery::Service', 0);
+        expect(igniteService(t)).toBeUndefined();
+        expect(containerEnv(t, 'tak').TAK_IGNITE_HOST).toBeUndefined();
+        expect(ignitePorts(t)).toHaveLength(0);
+        expect(t.findOutputs('IgniteHost')).toEqual({});
+      }
+    });
+    test('enabled: a Cloud Map A record of the Ignite servers, found at <ignite>.<namespace>', () => {
+      const t = build({ enabled: true });
+      t.hasResourceProperties('AWS::ServiceDiscovery::PrivateDnsNamespace', { Name: 'tak-devtest.local' });
+      t.hasResourceProperties('AWS::ServiceDiscovery::Service', {
+        Name: 'ignite',
+        DnsConfig: { DnsRecords: [{ Type: 'A', TTL: 10 }] }
+      });
+      expect(containerEnv(t, 'tak').TAK_IGNITE_HOST).toBe('ignite.tak-devtest.local');
+      expect(containerEnv(t, 'ignite').DISCOVERY_HOST).toBe('ignite.tak-devtest.local');
+      expect(t.toJSON().Outputs.IgniteHost.Value).toBe('ignite.tak-devtest.local');
+    });
+    test('the defaults: 2 servers, 1 vCPU, 2 GB, TAK\'s failure detection timeout of 600 s, half the memory as heap', () => {
+      const t = build({ enabled: true });
+      const svc = igniteService(t);
+      expect(svc.Properties.DesiredCount).toBe(2);
+      expect(svc.Properties.DeploymentConfiguration).toMatchObject({ MinimumHealthyPercent: 100, MaximumPercent: 200 });
+      const def = Object.values(t.findResources('AWS::ECS::TaskDefinition')).find((d: any) => d.Properties.ContainerDefinitions[0].Name === 'Ignite') as any;
+      expect(def.Properties.Cpu).toBe('1024');
+      expect(def.Properties.Memory).toBe('2048');
+      expect(containerEnv(t, 'ignite')).toMatchObject({ FAILURE_DETECTION_MS: '600000', HEAP_MB: '1024' });
+    });
+    test('the settings: server count, size and failure detection timeout', () => {
+      const t = build({ enabled: true, ignite: { desiredCount: 3, cpu: 2048, memoryMiB: 4096, failureDetectionTimeoutSeconds: 30 } });
+      expect(igniteService(t).Properties.DesiredCount).toBe(3);
+      expect(containerEnv(t, 'ignite')).toMatchObject({ FAILURE_DETECTION_MS: '30000', HEAP_MB: '2048' });
+    });
+    test('a count or timeout that cannot work fails the synth', () => {
+      expect(() => build({ enabled: true, ignite: { desiredCount: 0 } })).toThrow(/desiredCount/);
+      expect(() => build({ enabled: true, ignite: { failureDetectionTimeoutSeconds: 0 } })).toThrow(/failureDetectionTimeoutSeconds/);
+    });
+    test('the whole port ranges are open, not only 47500 and 47100 (TAK probes 100 ports; a dropped probe hangs a join)', () => {
+      const rules = ignitePorts(build({ enabled: true }));
+      expect(rules.length).toBeGreaterThan(0);
+      for (const r of rules) {
+        expect([[47500, 47600], [47100, 47200]]).toContainEqual([r.FromPort, r.ToPort]);
+        expect(r.IpProtocol).toBe('tcp');
+      }
+      // Ignite <-> Ignite, TAK <-> Ignite in both directions, both ranges; TAK <-> TAK only the communication range
+      expect(rules.filter(r => r.FromPort === 47500)).toHaveLength(6);
+      expect(rules.filter(r => r.FromPort === 47100)).toHaveLength(8);
+    });
+    test('no rule opens the Ignite ports to an address range', () => {
+      const text = JSON.stringify(ignitePorts(build({ enabled: true })));
+      expect(text).not.toContain('CidrIp');
+    });
+    test('the ECS health check asks the JVM (a frozen server accepts TCP but does not answer) and has a start period for the DNS wait', () => {
+      const t = build({ enabled: true });
+      const def = Object.values(t.findResources('AWS::ECS::TaskDefinition')).find((d: any) => d.Properties.ContainerDefinitions[0].Name === 'Ignite') as any;
+      const hc = def.Properties.ContainerDefinitions[0].HealthCheck;
+      expect(hc.Command).toEqual(['CMD-SHELL', '/opt/tak-ignite/healthcheck.sh']);
+      expect(hc.StartPeriod).toBeGreaterThanOrEqual(180);
+    });
+    test('the TAK service is created after the Ignite service', () => {
+      const t = build({ enabled: true });
+      const igniteId = Object.keys(t.findResources('AWS::ECS::Service')).find(id => igniteService(t) === t.findResources('AWS::ECS::Service')[id])!;
+      const tak = takService(t);
+      expect(JSON.stringify(tak.DependsOn)).toContain(igniteId);
+    });
+  });
   describe('Root CA and Intermediate CA keys in KMS (#136)', () => {
     const build = (pki?: any) => {
       const stack = new TakInfraStack(new App(), 'TAK-Try-TakInfra', {

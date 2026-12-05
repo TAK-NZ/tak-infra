@@ -85,6 +85,30 @@ export interface ContextEnvironmentConfig {
     takImageTag?: string;
   };
   /**
+   * Multi-node cluster (#6). Unset or `enabled: false` is today's single-node stack: the messaging JVM is the Ignite server inside
+   * the one TAK task. With `enabled` the stack adds an Ignite server tier (an ECS service of the stock Apache Ignite distribution,
+   * #8) behind a Cloud Map name, and the TAK JVMs run as Ignite clients of it (`TAKIgniteConfig.xml` with `clusterEnabled`).
+   * Not in cdk.json: switch it on with `--context clusterEnabled=true`. Cluster mode also needs NATS (#9) and more than one TAK task
+   * (#125) to be a cluster; the Ignite tier alone can be checked first.
+   */
+  cluster?: {
+    enabled: boolean;
+    ignite?: {
+      /** Number of Ignite servers. Default 2. */
+      desiredCount?: number;
+      /** Fargate CPU units per server. Default 1024. */
+      cpu?: number;
+      /** Fargate memory per server in MiB. Default 2048; the JVM heap is half of it. */
+      memoryMiB?: number;
+      /**
+       * Failure detection timeout of the servers in seconds. Default 600 (TAK's own default). A killed server is noticed at once, but a
+       * frozen one blocks every join until the timeout has passed (feasibility study ignite-cloudmap-discovery: a client joined after
+       * 541 s at 600 s and after 36 s at 30 s). Lower values detect a hung server sooner and tolerate long GC pauses less.
+       */
+      failureDetectionTimeoutSeconds?: number;
+    };
+  };
+  /**
    * TAK-GPT Bedrock knowledge bases to create (S3 Vectors storage). Each name is also the folder
    * the source documents are read from: `bedrock-kb/<name>/` in the TAK Images bucket.
    * Unset or empty creates none.
