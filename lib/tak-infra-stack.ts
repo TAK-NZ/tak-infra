@@ -1,6 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
-import { RemovalPolicy, StackProps, Fn, CfnOutput, Token } from 'aws-cdk-lib';
+import { StackProps, Fn, CfnOutput, Token } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as kms from 'aws-cdk-lib/aws-kms';
@@ -18,15 +18,11 @@ import { Elb } from './constructs/elb';
 import { Route53 } from './constructs/route53';
 import { TakServer } from './constructs/tak-server';
 import { WebTakOidcSetup } from './constructs/webtak-oidc-setup';
-import { BedrockGeoJsonLambda } from './constructs/bedrock-geojson-lambda';
-import { BedrockArcGisLambda } from './constructs/bedrock-arcgis-lambda';
-import { BedrockKnowledgeBase } from './constructs/bedrock-knowledge-base';
 
 // Utility imports
 import { createBaseImportValue, BASE_EXPORT_NAMES, createAuthImportValue, AUTH_EXPORT_NAMES } from './cloudformation-imports';
 import { ContextEnvironmentConfig } from './stack-config';
 import { validateEnvType, validateStackName } from './utils';
-import { BEDROCK_KB_UNSUPPORTED_REGIONS } from './utils/constants';
 import type { InfrastructureConfig, NetworkConfig, StorageConfig, SecretsConfig } from './construct-configs';
 
 export interface TakInfraStackProps extends StackProps {
@@ -434,66 +430,6 @@ export class TakInfraStack extends cdk.Stack {
       exportName: `${resolvedStackName}-TakServiceName`
     });
 
-    // Bedrock GeoJSON query Lambda
-    const bedrockGeoJsonLambda = new BedrockGeoJsonLambda(this, 'BedrockGeoJsonLambda');
-    new CfnOutput(this, 'BedrockGeoJsonLambdaArn', {
-      value: bedrockGeoJsonLambda.fn.functionArn,
-      description: 'Bedrock Agent GeoJSON query Lambda ARN',
-      exportName: `${resolvedStackName}-BedrockGeoJsonLambdaArn`
-    });
-
-    // Bedrock ArcGIS geocode Lambda
-    const bedrockArcGisLambda = new BedrockArcGisLambda(this, 'BedrockArcGisLambda', { kmsKey });
-    new CfnOutput(this, 'BedrockArcGisLambdaArn', {
-      value: bedrockArcGisLambda.fn.functionArn,
-      description: 'Bedrock Agent ArcGIS geocode Lambda ARN',
-      exportName: `${resolvedStackName}-BedrockArcGisLambdaArn`
-    });
-    new CfnOutput(this, 'BedrockArcGisSecretArn', {
-      value: bedrockArcGisLambda.secret.secretArn,
-      description: 'ArcGIS credentials secret ARN',
-      exportName: `${resolvedStackName}-BedrockArcGisSecretArn`
-    });
-
-    // Bedrock knowledge bases (S3 Vectors), one per configured name. The documents live in the
-    // base-infra TAK Images bucket under bedrock-kb/<name>/. TAK-NZ/ai-infra reads the
-    // knowledge base ID from the BedrockKb<Name>Id output below.
-    // They are skipped, with a warning, in regions where Bedrock Knowledge Bases do not exist.
-    const configuredKnowledgeBases = envConfig.bedrock?.knowledgeBases ?? [];
-    const kbUnsupported = !Token.isUnresolved(region) && BEDROCK_KB_UNSUPPORTED_REGIONS.includes(region);
-    if (kbUnsupported && configuredKnowledgeBases.length > 0) {
-      cdk.Annotations.of(this).addWarning(
-        `Bedrock Knowledge Bases are not available in ${region}, so ${configuredKnowledgeBases.length} configured ` +
-        `knowledge base(s) (${configuredKnowledgeBases.join(', ')}) were not created. Set bedrock.knowledgeBases to [] ` +
-        `to silence this warning. The TAK-GPT bot then needs an agent in a supported region (bot setting "region").`
-      );
-    }
-    const knowledgeBaseNames = kbUnsupported ? [] : configuredKnowledgeBases;
-    if (knowledgeBaseNames.length > 0) {
-      const takImagesBucket = s3.Bucket.fromBucketArn(this, 'ImportedTakImagesBucket',
-        Fn.importValue(createBaseImportValue(stackNameComponent, BASE_EXPORT_NAMES.S3_TAK_IMAGES))
-      );
-      for (const kbName of knowledgeBaseNames) {
-        const knowledgeBase = new BedrockKnowledgeBase(this, `BedrockKnowledgeBase-${kbName}`, {
-          name: kbName,
-          sourceBucket: takImagesBucket,
-          sourceBucketKey: kmsKey,
-          removalPolicy: envConfig.general.removalPolicy === 'RETAIN' ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY
-        });
-        const outputSuffix = knowledgeBaseOutputSuffix(kbName);
-        new CfnOutput(this, `BedrockKb${outputSuffix}Id`, {
-          value: knowledgeBase.knowledgeBase.attrKnowledgeBaseId,
-          description: `Bedrock knowledge base ID for ${kbName} (S3 Vectors)`,
-          exportName: `${resolvedStackName}-BedrockKb${outputSuffix}Id`
-        });
-        new CfnOutput(this, `BedrockKb${outputSuffix}DataSourceId`, {
-          value: knowledgeBase.dataSource.attrDataSourceId,
-          description: `Bedrock knowledge base data source ID for ${kbName}`,
-          exportName: `${resolvedStackName}-BedrockKb${outputSuffix}DataSourceId`
-        });
-      }
-    }
-
     // WebTAK OIDC outputs (if enabled)
     if (webTakOidcSetup) {
       new CfnOutput(this, 'WebTakOidcClientId', {
@@ -515,16 +451,4 @@ export class TakInfraStack extends cdk.Stack {
       });
     }
   }
-}
-
-/**
- * CloudFormation output suffix for a knowledge base name: `nema-cdem` becomes `NemaCdem`.
- * TAK-NZ/ai-infra (scripts/sync-bedrock-documents.sh) builds the same key when it looks the ID up.
- */
-export function knowledgeBaseOutputSuffix(name: string): string {
-  return name
-    .split(/[^a-zA-Z0-9]+/)
-    .filter(part => part.length > 0)
-    .map(part => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join('');
 }
