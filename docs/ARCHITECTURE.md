@@ -71,7 +71,7 @@ The TAK Server Infrastructure provides centralized TAK communication services wi
 
 #### 2. Load Balancing
 - **Network Load Balancer**: Layer 4 load balancing for TAK protocols
-- **Target Groups**: Separate target groups for HTTP, CoT TCP, API Admin, WebTAK Admin, and Federation
+- **Target Groups**: Separate target groups for CoT TCP, API Admin, WebTAK Admin, and Federation
 - **Health Checks**: Custom health check endpoints for TAK Server
 
 #### 3. Security Groups
@@ -118,14 +118,12 @@ The infrastructure implements a layered security model with dedicated security g
 #### Application Services
 
 **TAK Server Security Group**
-- **Port 80/TCP** from NLB Security Group only - HTTP traffic from NLB
 - **Port 8089/TCP** from NLB Security Group only - CoT TCP traffic from NLB
 - **Port 8443/TCP** from NLB Security Group only - API Admin traffic from NLB
 - **Port 8446/TCP** from NLB Security Group only - WebTAK Admin traffic from NLB
 - **Port 9001/TCP** from NLB Security Group only - Federation traffic from NLB
 
 **Network Load Balancer Security Group**
-- **Port 80/TCP** from `0.0.0.0/0` (IPv4) and `::/0` (IPv6) - HTTP access
 - **Port 8089/TCP** from `0.0.0.0/0` (IPv4) and `::/0` (IPv6) - CoT TCP access
 - **Port 8443/TCP** from `0.0.0.0/0` (IPv4) and `::/0` (IPv6) - API Admin access
 - **Port 8446/TCP** from `0.0.0.0/0` (IPv4) and `::/0` (IPv6) - WebTAK Admin access

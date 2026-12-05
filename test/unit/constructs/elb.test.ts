@@ -34,7 +34,7 @@ describe('ELB Construct', () => {
 
     expect(elb.loadBalancer).toBeDefined();
     expect(elb.targetGroups).toBeDefined();
-    expect(Object.keys(elb.targetGroups)).toHaveLength(5);
+    expect(Object.keys(elb.targetGroups)).toHaveLength(4);
 
     const template = Template.fromStack(stack);
     template.hasResourceProperties('AWS::ElasticLoadBalancingV2::LoadBalancer', {
@@ -55,7 +55,7 @@ describe('ELB Construct', () => {
     });
 
     const template = Template.fromStack(stack);
-    template.resourceCountIs('AWS::ElasticLoadBalancingV2::TargetGroup', 5);
+    template.resourceCountIs('AWS::ElasticLoadBalancingV2::TargetGroup', 4);
   });
 
   test('should create listeners', () => {
@@ -69,6 +69,10 @@ describe('ELB Construct', () => {
     });
 
     const template = Template.fromStack(stack);
-    template.resourceCountIs('AWS::ElasticLoadBalancingV2::Listener', 6);
+    template.resourceCountIs('AWS::ElasticLoadBalancingV2::Listener', 5);
+    const ports = Object.values(template.findResources('AWS::ElasticLoadBalancingV2::Listener')).map((l: any) => l.Properties.Port);
+    // Let's Encrypt validates with DNS-01 (#247): nothing listens on TCP/80
+    expect(ports).not.toContain(80);
+    expect(ports.sort()).toEqual([443, 8089, 8443, 8446, 9001]);
   });
 });

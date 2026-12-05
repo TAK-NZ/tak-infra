@@ -73,7 +73,6 @@ export interface TakServerProps {
    * Target groups from load balancer
    */
   targetGroups: {
-    http: elbv2.NetworkTargetGroup;
     cotTcp: elbv2.NetworkTargetGroup;
     apiAdmin: elbv2.NetworkTargetGroup;
     webtakAdmin: elbv2.NetworkTargetGroup;
@@ -293,15 +292,6 @@ export class TakServer extends Construct {
       ]
     }));
 
-    // Add load balancer permissions for Certbot readiness checks
-    taskRole.addToPolicy(new iam.PolicyStatement({
-      effect: iam.Effect.ALLOW,
-      actions: [
-        'elasticloadbalancing:DescribeTargetGroups',
-        'elasticloadbalancing:DescribeTargetHealth'
-      ],
-      resources: ['*']
-    }));
 
     // Let's Encrypt DNS-01 validation through Route 53 (#247): certbot (dns-route53 plugin) writes and removes
     // the TXT record _acme-challenge.<public name> in the hosted zone of the stack. The record name, type and
@@ -622,7 +612,6 @@ export class TakServer extends Construct {
 
     // Add port mappings for all TAK Server ports
     container.addPortMappings(
-      { containerPort: TAK_SERVER_PORTS.HTTP, protocol: ecs.Protocol.TCP },
       { containerPort: TAK_SERVER_PORTS.HTTPS, protocol: ecs.Protocol.TCP },
       { containerPort: TAK_SERVER_PORTS.COT_TCP, protocol: ecs.Protocol.TCP },
       { containerPort: TAK_SERVER_PORTS.API_ADMIN, protocol: ecs.Protocol.TCP },
@@ -666,10 +655,6 @@ export class TakServer extends Construct {
     });
 
     // Register service with all target groups
-    props.targetGroups.http.addTarget(this.ecsService.loadBalancerTarget({
-      containerName: 'TakServer',
-      containerPort: TAK_SERVER_PORTS.HTTP
-    }));
 
     props.targetGroups.cotTcp.addTarget(this.ecsService.loadBalancerTarget({
       containerName: 'TakServer',

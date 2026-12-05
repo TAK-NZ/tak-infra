@@ -153,6 +153,16 @@ describe('TakInfraStack', () => {
         expect(cond['route53:ChangeResourceRecordSetsRecordTypes']).toEqual(['TXT']);
         expect(cond['route53:ChangeResourceRecordSetsActions']).toEqual(['UPSERT', 'DELETE']);
       });
+      test('the task has no load balancer permission and no container port 80 any more', () => {
+        const t = template();
+        const roleId = taskDefinition(t).Properties.TaskRoleArn['Fn::GetAtt'][0];
+        const text = JSON.stringify((Object.values(t.findResources('AWS::IAM::Policy')) as any[])
+          .filter(p => (p.Properties.Roles || []).some((r: any) => r.Ref === roleId))
+          .flatMap(p => p.Properties.PolicyDocument.Statement));
+        expect(text).not.toContain('elasticloadbalancing:');
+        const ports = taskDefinition(t).Properties.ContainerDefinitions[0].PortMappings.map((m: any) => m.ContainerPort);
+        expect(ports).not.toContain(80);
+      });
       test('the task role finds the zone and follows the change, and has no other Route 53 permission', () => {
         expect(byAction('route53:ListHostedZones').Resource).toBe('*');
         expect(JSON.stringify(byAction('route53:GetChange').Resource)).toContain('route53:::change/*');

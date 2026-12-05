@@ -35,6 +35,15 @@ describe('SecurityGroups construct', () => {
     expect(allEgress.filter((rule) => rule.FromPort === 636 && rule.ToPort === 636)).toHaveLength(2);
   });
 
+  test('has no rule for TCP/80 anywhere: Let\'s Encrypt validates with DNS-01 (#247)', () => {
+    const rules = Object.values(json.Resources)
+      .filter((r) => r.Type === 'AWS::EC2::SecurityGroupIngress' || r.Type === 'AWS::EC2::SecurityGroupEgress')
+      .map((r) => r.Properties as Rule);
+    const inline = Object.values(json.Resources)
+      .filter((r) => r.Type === 'AWS::EC2::SecurityGroup')
+      .flatMap((r) => [...((r.Properties.SecurityGroupIngress as Rule[]) ?? []), ...((r.Properties.SecurityGroupEgress as Rule[]) ?? [])]);
+    expect([...rules, ...inline].filter((rule) => rule.FromPort === 80 || rule.ToPort === 80)).toHaveLength(0);
+  });
   test('has no egress rule for plaintext LDAP (389)', () => {
     expect(allEgress.filter((rule) => rule.FromPort === 389 || rule.ToPort === 389)).toHaveLength(0);
   });

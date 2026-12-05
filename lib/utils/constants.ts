@@ -20,7 +20,6 @@ export const DATABASE_CONSTANTS = {
 } as const;
 
 export const TAK_SERVER_PORTS = {
-  HTTP: 80,
   HTTPS: 443,
   COT_TCP: 8089,
   API_ADMIN: 8443,
