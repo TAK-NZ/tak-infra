@@ -255,8 +255,20 @@ describe('TakInfraStack', () => {
       const t = build({ enabled: true });
       const def = Object.values(t.findResources('AWS::ECS::TaskDefinition')).find((d: any) => d.Properties.ContainerDefinitions[0].Name === 'Ignite') as any;
       const hc = def.Properties.ContainerDefinitions[0].HealthCheck;
-      expect(hc.Command).toEqual(['CMD-SHELL', '/opt/tak-ignite/healthcheck.sh']);
+      expect(hc.Command).toEqual(['CMD-SHELL', '/opt/tak/scripts/ignite-healthcheck.sh']);
       expect(hc.StartPeriod).toBeGreaterThanOrEqual(180);
+    });
+    test('the Ignite servers run from the TAK image with their own command, not start-tak.sh (the TAK classes and the Ignite version come with it)', () => {
+      const t = build({ enabled: true });
+      const defs = Object.values(t.findResources('AWS::ECS::TaskDefinition')) as any[];
+      const ignite = defs.find(d => d.Properties.ContainerDefinitions[0].Name === 'Ignite').Properties.ContainerDefinitions[0];
+      const tak = defs.find(d => d.Properties.ContainerDefinitions[0].Name === 'TakServer').Properties.ContainerDefinitions[0];
+      expect(ignite.Image).toEqual(tak.Image);
+      expect(ignite.Command).toEqual(['/opt/tak/scripts/ignite-server.sh']);
+    });
+    test('tak-profile of the Ignite servers is set only when configured', () => {
+      expect(containerEnv(build({ enabled: true }), 'ignite').IGNITE_TAK_PROFILE).toBeUndefined();
+      expect(containerEnv(build({ enabled: true, ignite: { takProfile: 'messaging' } }), 'ignite').IGNITE_TAK_PROFILE).toBe('messaging');
     });
     test('the TAK service is created after the Ignite service', () => {
       const t = build({ enabled: true });

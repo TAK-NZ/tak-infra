@@ -106,6 +106,11 @@ export interface ContextEnvironmentConfig {
        * 541 s at 600 s and after 36 s at 30 s). Lower values detect a hung server sooner and tolerate long GC pauses less.
        */
       failureDetectionTimeoutSeconds?: number;
+      /**
+       * Value of the node attribute `tak-profile` of the Ignite servers (`messaging` or `api`). TAK Server 5.9 places two replicated
+       * caches on the nodes whose `tak-profile` is messaging or api (IgniteCacheHolder$ProfileNodeFilter). Unset: no attribute.
+       */
+      takProfile?: string;
     };
   };
   /**

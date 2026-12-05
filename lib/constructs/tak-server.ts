@@ -123,6 +123,8 @@ export class TakServer extends Construct {
    * The ECS service for TAK Server
    */
   public readonly ecsService: ecs.FargateService;
+  /** The container image of the TAK task (the Ignite servers of cluster mode run from it too) */
+  public readonly containerImage: ecs.ContainerImage;
 
   constructor(scope: Construct, id: string, props: TakServerProps) {
     super(scope, id);
@@ -619,6 +621,7 @@ export class TakServer extends Construct {
       };
     }
 
+    this.containerImage = containerImage;
     const container = this.taskDefinition.addContainer('TakServer', containerDefinitionOptions);
 
     // Add port mappings for all TAK Server ports

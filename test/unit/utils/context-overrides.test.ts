@@ -273,9 +273,9 @@ describe('Context Overrides: cluster (#8)', () => {
   });
   test('the Ignite settings are numbers', () => {
     const result = applyContextOverrides(appWith({
-      clusterEnabled: 'true', igniteDesiredCount: '3', igniteCpu: '2048', igniteMemoryMiB: '4096', igniteFailureDetectionTimeoutSeconds: '30'
+      clusterEnabled: 'true', igniteDesiredCount: '3', igniteCpu: '2048', igniteMemoryMiB: '4096', igniteFailureDetectionTimeoutSeconds: '30', igniteTakProfile: 'messaging'
     }), MOCK_CONFIGS.DEV_TEST);
-    expect(result.cluster).toEqual({ enabled: true, ignite: { desiredCount: 3, cpu: 2048, memoryMiB: 4096, failureDetectionTimeoutSeconds: 30 } });
+    expect(result.cluster).toEqual({ enabled: true, ignite: { desiredCount: 3, cpu: 2048, memoryMiB: 4096, failureDetectionTimeoutSeconds: 30, takProfile: 'messaging' } });
   });
   test('false switches off a setting of the configuration', () => {
     const base = { ...MOCK_CONFIGS.DEV_TEST, cluster: { enabled: true, ignite: { desiredCount: 3 } } };

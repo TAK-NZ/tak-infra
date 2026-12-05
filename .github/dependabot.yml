@@ -10,13 +10,3 @@ updates:
       # TAK Server 5.9 needs Java 25; do not move to another major version
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
-  # The Ignite server image of the TAK Server cluster (#8). The Ignite version itself is not a base image: it must follow the TAK Server
-  # release (docker/ignite/check-ignite-version.sh), so it is bumped by hand with takserver.version.
-  - package-ecosystem: "docker"
-    directory: "/docker/ignite"
-    schedule:
-      interval: "weekly"
-    ignore:
-      # The Ignite distribution is tested on Java 17; do not move to another major version on its own
-      - dependency-name: "eclipse-temurin"
-        update-types: ["version-update:semver-major"]

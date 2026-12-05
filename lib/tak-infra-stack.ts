@@ -18,7 +18,7 @@ import { SecurityGroups } from './constructs/security-groups';
 import { Elb } from './constructs/elb';
 import { Route53 } from './constructs/route53';
 import { TakServer } from './constructs/tak-server';
-import { Ignite } from './constructs/ignite';
+import { Ignite, igniteHostName } from './constructs/ignite';
 import { WebTakOidcSetup } from './constructs/webtak-oidc-setup';
 import { BedrockGeoJsonLambda } from './constructs/bedrock-geojson-lambda';
 import { BedrockArcGisLambda } from './constructs/bedrock-arcgis-lambda';
@@ -307,18 +307,12 @@ export class TakInfraStack extends cdk.Stack {
 
     // Multi-node cluster (#6, #8): an Ignite server tier behind a Cloud Map name. Off unless `cluster.enabled` (the stack stays the
     // single-node stack with the Ignite server inside the messaging JVM).
-    let ignite: Ignite | undefined;
+    let clusterNamespace: servicediscovery.PrivateDnsNamespace | undefined;
     if (envConfig.cluster?.enabled) {
-      const clusterNamespace = new servicediscovery.PrivateDnsNamespace(this, 'ClusterNamespace', {
+      clusterNamespace = new servicediscovery.PrivateDnsNamespace(this, 'ClusterNamespace', {
         name: `tak-${stackNameComponent.toLowerCase()}.local`,
         vpc,
         description: 'Service discovery of the TAK Server cluster (Ignite servers)'
-      });
-      ignite = new Ignite(this, 'Ignite', {
-        environment: props.environment,
-        contextConfig: envConfig,
-        infrastructure,
-        namespace: clusterNamespace
       });
     }
     // Create ECS service
@@ -340,10 +334,18 @@ export class TakInfraStack extends cdk.Stack {
       takFqdn: route53.takFqdn,
       database: database.cluster,
       containerImageUri,
-      igniteHost: ignite?.igniteHost
+      igniteHost: clusterNamespace ? igniteHostName(clusterNamespace.namespaceName) : undefined
     });
     // The TAK JVMs are Ignite clients: the servers are created (and their records exist) before the TAK service starts
-    if (ignite) {
+    if (clusterNamespace) {
+      // The Ignite servers run from the TAK image
+      const ignite = new Ignite(this, 'Ignite', {
+        environment: props.environment,
+        contextConfig: envConfig,
+        infrastructure,
+        namespace: clusterNamespace,
+        containerImage: takServerService.containerImage
+      });
       takServerService.ecsService.node.addDependency(ignite.service);
       new CfnOutput(this, 'IgniteHost', {
         value: ignite.igniteHost,

@@ -95,7 +95,7 @@ function defaultEnvironmentLabel(stackName: string | undefined, enabled: boolean
 }
 /**
  * Cluster overrides (#6, #8): `--context clusterEnabled=true|false`, `igniteDesiredCount`, `igniteCpu`, `igniteMemoryMiB`,
- * `igniteFailureDetectionTimeoutSeconds`. Unset everywhere leaves the cluster setting unset (single-node stack).
+ * `igniteFailureDetectionTimeoutSeconds`, `igniteTakProfile`. Unset everywhere leaves the cluster setting unset (single-node stack).
  */
 function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['cluster']): ContextEnvironmentConfig['cluster'] {
   const enabled = parseContextBoolean(app.node.tryGetContext('clusterEnabled'));
@@ -103,8 +103,9 @@ function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['clu
   const cpu = parseContextNumber(app.node.tryGetContext('igniteCpu'));
   const memoryMiB = parseContextNumber(app.node.tryGetContext('igniteMemoryMiB'));
   const failureDetectionTimeoutSeconds = parseContextNumber(app.node.tryGetContext('igniteFailureDetectionTimeoutSeconds'));
+  const takProfile = app.node.tryGetContext('igniteTakProfile');
   if (!base && enabled === undefined && desiredCount === undefined && cpu === undefined && memoryMiB === undefined &&
-      failureDetectionTimeoutSeconds === undefined) {
+      failureDetectionTimeoutSeconds === undefined && takProfile === undefined) {
     return undefined;
   }
   return {
@@ -116,6 +117,7 @@ function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['clu
       ...(cpu !== undefined ? { cpu } : {}),
       ...(memoryMiB !== undefined ? { memoryMiB } : {}),
       ...(failureDetectionTimeoutSeconds !== undefined ? { failureDetectionTimeoutSeconds } : {}),
+      ...(takProfile !== undefined ? { takProfile: String(takProfile) } : {}),
     },
   };
 }

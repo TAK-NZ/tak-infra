@@ -2,17 +2,18 @@
  * Ignite Construct - the Apache Ignite server tier of the TAK Server cluster (#8)
  *
  * With `clusterEnabled="true"` every TAK JVM is an Ignite client (IgniteConfigurationHolder.getIgniteConfiguration), so a cluster
- * needs Ignite server nodes of its own. They run as an ECS service of the stock Apache Ignite distribution (docker/ignite) and
- * register in AWS Cloud Map as an A record; the TAK JVMs find them with `TcpDiscoveryVmIpFinder` at `<igniteHost>:47500..47600`.
+ * needs Ignite server nodes of its own. They run as an ECS service from the TAK Server image (scripts/ignite-server.sh starts the
+ * Ignite command line starter from takserver.war): the TAK classes that the clients put into the cache configuration are then on the
+ * servers, and the Ignite version cannot differ from the clients'. They register in AWS Cloud Map as an A record; the TAK JVMs find
+ * them with `TcpDiscoveryVmIpFinder` at `<igniteHost>:47500..47600`.
  * The three conditions from the feasibility study ignite-cloudmap-discovery (TAK-NZ/feasibility-studies, tak-infra#124) are met here:
- * - the entrypoint waits for the task's own address in DNS before Ignite starts (docker/ignite/entrypoint.sh)
+ * - the server waits for the task's own address in DNS before Ignite starts (ignite-server.sh)
  * - the security groups allow the whole discovery and communication port ranges
  * - the failure detection timeout of the servers is a setting (`cluster.ignite.failureDetectionTimeoutSeconds`)
  */
 import { Construct } from 'constructs';
 import {
   aws_ec2 as ec2,
-  aws_ecr_assets as ecrAssets,
   aws_ecs as ecs,
   aws_logs as logs,
   aws_servicediscovery as servicediscovery,
@@ -20,7 +21,6 @@ import {
   RemovalPolicy,
   Stack
 } from 'aws-cdk-lib';
-import * as path from 'path';
 import type { ContextEnvironmentConfig } from '../stack-config';
 import type { InfrastructureConfig } from '../construct-configs';
 import { IGNITE_DEFAULTS, IGNITE_PORTS } from '../utils/constants';
@@ -34,10 +34,17 @@ export interface IgniteProps {
   infrastructure: InfrastructureConfig;
   /** Private DNS namespace of the cluster; the Ignite service registers in it as `ignite` */
   namespace: servicediscovery.IPrivateDnsNamespace;
+  /** The TAK Server container image: the Ignite servers run from it (scripts/ignite-server.sh) */
+  containerImage: ecs.ContainerImage;
 }
 
 /** Name of the Cloud Map service of the Ignite servers; the DNS name is `<this>.<namespace name>` */
 export const IGNITE_SERVICE_NAME = 'ignite';
+
+/** The DNS name of the Ignite servers in a namespace: TAK's `igniteHost` */
+export function igniteHostName(namespaceName: string): string {
+  return `${IGNITE_SERVICE_NAME}.${namespaceName}`;
+}
 
 export class Ignite extends Construct {
   /** The Ignite servers */
@@ -64,7 +71,7 @@ export class Ignite extends Construct {
 
     const vpc = props.infrastructure.vpc;
     const takSecurityGroup = props.infrastructure.ecsSecurityGroup;
-    this.igniteHost = `${IGNITE_SERVICE_NAME}.${props.namespace.namespaceName}`;
+    this.igniteHost = igniteHostName(props.namespace.namespaceName);
 
     // Security groups. Both ranges, in both directions, between the Ignite tasks and the TAK tasks (every TAK JVM is a node that takes
     // the next communication port), and between the Ignite tasks. TAK tasks need the communication range between themselves (the
@@ -96,27 +103,25 @@ export class Ignite extends Construct {
       removalPolicy: RemovalPolicy.DESTROY
     });
 
-    const image = new ecrAssets.DockerImageAsset(this, 'IgniteImage', {
-      directory: path.join(__dirname, '..', '..', 'docker', 'ignite'),
-      platform: ecrAssets.Platform.LINUX_AMD64
-    });
-
     const taskDefinition = new ecs.FargateTaskDefinition(this, 'TaskDef', { cpu, memoryLimitMiB: memoryMiB });
     taskDefinition.addContainer('Ignite', {
-      image: ecs.ContainerImage.fromDockerImageAsset(image),
+      image: props.containerImage,
+      // The image's entrypoint is tini; the command replaces start-tak.sh
+      command: ['/opt/tak/scripts/ignite-server.sh'],
       environment: {
         DISCOVERY_HOST: this.igniteHost,
         FAILURE_DETECTION_MS: String(failureDetectionSeconds * 1000),
         // The rest of the memory is for the off-heap data region (20% of the RAM by default), the JVM and the thread stacks
         HEAP_MB: String(Math.floor(memoryMiB / 2)),
+        ...(settings.takProfile ? { IGNITE_TAK_PROFILE: settings.takProfile } : {}),
       },
       logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: 'ignite' }),
       stopTimeout: Duration.seconds(30),
-      // The thin client handshake: a frozen JVM accepts the TCP connection (the kernel does) but never answers (docker/ignite/healthcheck.sh).
+      // The thin client handshake: a frozen JVM accepts the TCP connection (the kernel does) but never answers (ignite-healthcheck.sh).
       // A frozen server blocks every join until the failure detection timeout, so ECS must replace it. The start period covers the wait for
       // the Cloud Map record (15 to 30 s, up to DNS_WAIT_SECONDS) and the start of the JVM.
       healthCheck: {
-        command: ['CMD-SHELL', '/opt/tak-ignite/healthcheck.sh'],
+        command: ['CMD-SHELL', '/opt/tak/scripts/ignite-healthcheck.sh'],
         interval: Duration.seconds(30),
         timeout: Duration.seconds(10),
         retries: 3,
