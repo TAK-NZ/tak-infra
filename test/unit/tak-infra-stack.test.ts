@@ -419,12 +419,44 @@ describe('TakInfraStack', () => {
         expect(env.TAKSERVER_CoreConfig_OAuthServer_Name).toBeUndefined();
         expect(env.TAKSERVER_CoreConfig_OIDCDiscovery_Name).toBe('CloudTAK');
       });
-      test('the CloudTAK trust with WebTAK OIDC needs webtak.signingKeyName (a provider without a signing key signs with its client secret)', () => {
-        expect(() => build({ enabled: true }, { webtak: { enabled: true, enableOidc: true } })).toThrow(/webtak\.signingKeyName/);
-        expect(() => build({ enabled: true }, { webtak: webtakOidc })).not.toThrow();
-        // Nothing to check when the trust is off or WebTAK OIDC is off
-        expect(() => build({ enabled: false }, { webtak: { enabled: true, enableOidc: true } })).not.toThrow();
+      test('WebTAK OIDC needs webtak.signingKeyName, with the CloudTAK trust on or off (a provider without a signing key signs with its client secret)', () => {
+        for (const cloudtakOidc of [{ enabled: true }, { enabled: false }, undefined]) {
+          expect(() => build(cloudtakOidc, { webtak: { enabled: true, enableOidc: true } })).toThrow(/webtak\.signingKeyName/);
+          expect(() => build(cloudtakOidc, { webtak: webtakOidc })).not.toThrow();
+        }
+        // Nothing to check when WebTAK OIDC is off
         expect(() => build({ enabled: true }, { webtak: { enabled: true } })).not.toThrow();
+      });
+      describe('the key pair that TAK Server trusts', () => {
+        const dedicated = { enabled: true, enableOidc: true, signingKeyName: 'TAK Server OIDC signing key' };
+        test('the TAK Server task carries the fingerprint of the key pair, so that a new key pair replaces the task', () => {
+          const template = build({ enabled: true }, { webtak: dedicated });
+          const fingerprint = envOf(template).WEBTAK_OIDC_SIGNING_KEY_FINGERPRINT;
+          expect(JSON.stringify(fingerprint)).toContain('signingKeyFingerprint');
+          // It is an attribute of the setup resource, so it changes when the Lambda returns another one
+          expect(JSON.stringify(fingerprint)).toContain('Fn::GetAtt');
+        });
+        test('it is not a CoreConfig variable: TAK Server must not read it as one', () => {
+          const names = Object.keys(envOf(build({ enabled: true }, { webtak: dedicated })));
+          expect(names.filter(n => n.includes('FINGERPRINT') && n.startsWith('TAKSERVER_CoreConfig_'))).toEqual([]);
+        });
+        test('without WebTAK OIDC the task has no fingerprint', () => {
+          expect(envOf(build({ enabled: true })).WEBTAK_OIDC_SIGNING_KEY_FINGERPRINT).toBeUndefined();
+        });
+        test('the key pair name is passed to the setup Lambda, which also names the CloudTAK provider that may share the key pair', () => {
+          const template = build({ enabled: true }, { webtak: dedicated });
+          const fns = Object.values(template.findResources('AWS::Lambda::Function')) as any[];
+          const env = fns.map(f => f.Properties.Environment?.Variables).find(v => v?.SIGNING_KEY_NAME);
+          expect(env.SIGNING_KEY_NAME).toBe('TAK Server OIDC signing key');
+          expect(env.CLOUDTAK_PROVIDER_NAME).toBe('TAK-CloudTAK');
+        });
+        test('the name is exported for CloudTAK: the configured one with WebTAK OIDC, the Authentik default without', () => {
+          const withOidc = build({ enabled: true }, { webtak: dedicated }).findOutputs('TakServerOidcSigningKeyName').TakServerOidcSigningKeyName;
+          expect(withOidc.Value).toBe('TAK Server OIDC signing key');
+          expect(withOidc.Export.Name).toBe('TAK-Try-TakInfra-TakServerOidcSigningKeyName');
+          const without = build({ enabled: true }).findOutputs('TakServerOidcSigningKeyName').TakServerOidcSigningKeyName;
+          expect(without.Value).toBe('authentik Self-signed Certificate');
+        });
       });
       test('no configuration ever sets both OAuthServer_Name and OIDCDiscovery_Name', () => {
         for (const cloudtakOidc of [undefined, { enabled: false }, { enabled: true }]) {

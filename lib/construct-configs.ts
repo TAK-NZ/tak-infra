@@ -80,6 +80,8 @@ export interface SecretsConfig {
       tokenUrl: string;
       userInfoUrl: string;
       jwksUri: string;
+      /** Fingerprint of the key pair that signs the WebTAK tokens: changes the task definition when the key pair changes */
+      signingKeyFingerprint: string;
     };
 
     /**

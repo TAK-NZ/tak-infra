@@ -3,6 +3,7 @@ const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
 const FormData = require('form-data');
+const { ensureSigningKey, assertExclusiveKey, DEFAULT_KEY_NAME } = require('./signing-key');
 
 // Main handler function for the Lambda
 exports.handler = async (event, context) => {
@@ -128,12 +129,10 @@ exports.handler = async (event, context) => {
       scopeMappings.push(mapping.pk);
     }
     
-    // Get signing key if specified
+    // The key pair that signs the tokens, and that TAK Server trusts through the public key it holds (signing-key.js). A provider with
+    // no key pair signs with its client secret (HS256) and publishes no key, so a missing name or key pair fails the deploy.
     const signingKeyName = process.env.SIGNING_KEY_NAME;
-    let signingKey = null;
-    if (signingKeyName) {
-      signingKey = await getSigningKeyByName(api, signingKeyName);
-    }
+    const signingKey = await ensureSigningKey(api, signingKeyName);
     
     const provider = await createOrUpdateProvider(api, {
       name: providerName,
@@ -150,10 +149,17 @@ exports.handler = async (event, context) => {
       access_code_validity: 'minutes=1',
       access_token_validity: 'minutes=5',
       refresh_token_validity: 'days=30',
-      signing_key: signingKey,
+      signing_key: signingKey.pk,
       property_mappings: scopeMappings,
     });
     
+    // TAK Server accepts any token that this key pair signs, so only the WebTAK and CloudTAK providers may use it. The default key
+    // pair of Authentik is shared with other providers (Team Manager) by design of Authentik, so it is only reported.
+    if (signingKey.name === DEFAULT_KEY_NAME) {
+      console.warn(`The WebTAK provider signs with the default key pair "${DEFAULT_KEY_NAME}": TAK Server accepts the tokens of every provider that uses it. Set webtak.signingKeyName to a dedicated key pair`);
+    } else {
+      await assertExclusiveKey(api, signingKey, [providerName, process.env.CLOUDTAK_PROVIDER_NAME || 'TAK-CloudTAK']);
+    }
     // Create or update application
     const applicationName = process.env.APPLICATION_NAME;
     const applicationSlug = process.env.APPLICATION_SLUG;
@@ -231,6 +237,10 @@ exports.handler = async (event, context) => {
         tokenUrl: oidcConfig.tokenUrl,
         userInfoUrl: oidcConfig.userInfoUrl,
         jwksUri: oidcConfig.jwksUri,
+        // The fingerprint of the key pair goes into the TAK Server task definition: TAK Server reads the public key once, at start,
+        // so a new key pair has to replace the task
+        signingKeyName: signingKey.name,
+        signingKeyFingerprint: signingKey.fingerprint,
       },
     };
     
@@ -479,28 +489,6 @@ async function getOrCreateScopeMapping(api, scopeName) {
       console.error('Error details:', JSON.stringify(error.response.data, null, 2));
     }
     throw error;
-  }
-}
-
-// Helper function to get signing key by name
-async function getSigningKeyByName(api, keyName) {
-  try {
-    console.log(`Looking for signing key: ${keyName}`);
-    const response = await api.get('/api/v3/crypto/certificatekeypairs/', {
-      params: { name: keyName }
-    });
-    
-    if (response.data.results && response.data.results.length > 0) {
-      const key = response.data.results[0];
-      console.log(`Found signing key: ${keyName}, pk: ${key.pk}`);
-      return key.pk;
-    }
-    
-    console.warn(`Signing key '${keyName}' not found, using default`);
-    return null;
-  } catch (error) {
-    console.error(`Error getting signing key '${keyName}':`, error.message);
-    return null;
   }
 }
 
