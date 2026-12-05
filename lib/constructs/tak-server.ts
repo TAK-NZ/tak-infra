@@ -303,6 +303,35 @@ export class TakServer extends Construct {
       resources: ['*']
     }));
 
+    // Let's Encrypt DNS-01 validation through Route 53 (#247): certbot (dns-route53 plugin) writes and removes
+    // the TXT record _acme-challenge.<public name> in the hosted zone of the stack. The record name, type and
+    // action are fixed by condition keys, so the task role can change no other record. It finds the zone with
+    // ListHostedZones and polls the change with GetChange; neither supports resource-level restriction beyond
+    // the change ARN.
+    // Route 53 normalizes record names to lower case
+    const acmeChallengeName = `_acme-challenge.${props.contextConfig.takserver.servicename.toLowerCase()}.${Fn.importValue(props.network.hostedZoneName)}`;
+    taskRole.addToPolicy(new iam.PolicyStatement({
+      effect: iam.Effect.ALLOW,
+      actions: ['route53:ChangeResourceRecordSets'],
+      resources: [`arn:${Stack.of(this).partition}:route53:::hostedzone/${Fn.importValue(props.network.hostedZoneId)}`],
+      conditions: {
+        'ForAllValues:StringEquals': {
+          'route53:ChangeResourceRecordSetsNormalizedRecordNames': [acmeChallengeName],
+          'route53:ChangeResourceRecordSetsRecordTypes': ['TXT'],
+          'route53:ChangeResourceRecordSetsActions': ['UPSERT', 'DELETE']
+        }
+      }
+    }));
+    taskRole.addToPolicy(new iam.PolicyStatement({
+      effect: iam.Effect.ALLOW,
+      actions: ['route53:ListHostedZones'],
+      resources: ['*']
+    }));
+    taskRole.addToPolicy(new iam.PolicyStatement({
+      effect: iam.Effect.ALLOW,
+      actions: ['route53:GetChange'],
+      resources: [`arn:${Stack.of(this).partition}:route53:::change/*`]
+    }));
     // Grant read access to S3 configuration bucket for environment files
     if (props.storage.s3.envFileKey) {
       props.storage.s3.configBucket.grantRead(taskRole);

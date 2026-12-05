@@ -133,6 +133,33 @@ describe('TakInfraStack', () => {
       expect(text).not.toContain('bedrock:');
       expect(text).not.toContain('takserver-plugins');
     });
+    describe('Let\'s Encrypt DNS-01 through Route 53 (#247)', () => {
+      const route53Statements = () => {
+        const t = template();
+        const roleId = taskDefinition(t).Properties.TaskRoleArn['Fn::GetAtt'][0];
+        return (Object.values(t.findResources('AWS::IAM::Policy')) as any[])
+          .filter(p => (p.Properties.Roles || []).some((r: any) => r.Ref === roleId))
+          .flatMap(p => p.Properties.PolicyDocument.Statement)
+          .filter((s: any) => ([] as string[]).concat(s.Action).some((a: string) => a.startsWith('route53:')));
+      };
+      const byAction = (action: string) => route53Statements().find((s: any) => ([] as string[]).concat(s.Action).includes(action));
+      test('the task role may change only the _acme-challenge TXT record of the public name', () => {
+        const change = byAction('route53:ChangeResourceRecordSets');
+        expect(change.Action).toBe('route53:ChangeResourceRecordSets');
+        const text = JSON.stringify(change);
+        expect(text).toContain('route53:::hostedzone/');
+        const cond = change.Condition['ForAllValues:StringEquals'];
+        expect(JSON.stringify(cond['route53:ChangeResourceRecordSetsNormalizedRecordNames'])).toContain('_acme-challenge.ops.');
+        expect(cond['route53:ChangeResourceRecordSetsRecordTypes']).toEqual(['TXT']);
+        expect(cond['route53:ChangeResourceRecordSetsActions']).toEqual(['UPSERT', 'DELETE']);
+      });
+      test('the task role finds the zone and follows the change, and has no other Route 53 permission', () => {
+        expect(byAction('route53:ListHostedZones').Resource).toBe('*');
+        expect(JSON.stringify(byAction('route53:GetChange').Resource)).toContain('route53:::change/*');
+        const actions = route53Statements().flatMap((s: any) => ([] as string[]).concat(s.Action)).sort();
+        expect(actions).toEqual(['route53:ChangeResourceRecordSets', 'route53:GetChange', 'route53:ListHostedZones']);
+      });
+    });
   });
   describe('Root CA and Intermediate CA keys in KMS (#136)', () => {
     const build = (pki?: any) => {

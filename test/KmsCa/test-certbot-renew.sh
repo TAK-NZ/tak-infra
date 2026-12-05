@@ -145,17 +145,72 @@ assert_eq "...still one line" "$(wc -l < "${CRON}")" "1"
 echo "== a failed request at start (letsencrypt-request-cert.sh)"
 reset_logs
 out="$(env -i HOME="${WORK}" PATH="${WORK}/bin:/usr/bin:/bin" STUB_LOG="${STUB_LOG}" StackName="TAK-Demo-TakInfra" \
-  ECS_Cluster_Name=c ECS_Service_Name=s ECS_READINESS_TIMEOUT=0 CERTBOT_ATTEMPTS=3 CERTBOT_RETRY_DELAY=0 STUB_CERTBOT_RC=1 \
+  ECS_Cluster_Name=c ECS_Service_Name=s LETSENCRYPT_DIR="${WORK}/le-empty" CERTBOT_ATTEMPTS=3 CERTBOT_RETRY_DELAY=0 STUB_CERTBOT_RC=1 \
   TAKSERVER_QuickConnect_LetsEncrypt_Domain=ops.dev.tak.nz TAKSERVER_QuickConnect_LetsEncrypt_CertType=staging \
   TAKSERVER_QuickConnect_LetsEncrypt_Email=admin@tak.nz "${REQUEST}" 2>&1)"
 rc=$?
 assert_eq "exit 1 after the attempts" "${rc}" "1"
 assert_eq "certbot was tried 3 times" "$(grep -c '^args:' "${STUB_LOG}/certbot.log")" "3"
 assert_contains "it says so" "${out}" "Failed after 3 attempts"
+assert_not_contains "no load balancer or ECS readiness wait before the request (DNS-01 needs none, #247)" "$(cat "${STUB_LOG}/aws.log")" "describe-target"
+assert_not_contains "...and no ECS call at all before the request" "$(cat "${STUB_LOG}/aws.log")" "describe-services"
 metric="$(grep put-metric-data "${STUB_LOG}/aws.log")"
 assert_contains "CertbotRenewalFailure is emitted" "${metric}" "--metric-name CertbotRenewalFailure"
 assert_eq "once" "$(grep -c put-metric-data "${STUB_LOG}/aws.log")" "1"
 
+echo "== validation by DNS-01 (#247)"
+request() { # extra environment... ; the domain and e-mail of the stack
+  env -i HOME="${WORK}" PATH="${WORK}/bin:/usr/bin:/bin" STUB_LOG="${STUB_LOG}" StackName="TAK-Demo-TakInfra" \
+    ECS_Cluster_Name=c ECS_Service_Name=s LETSENCRYPT_DIR="${LE}" CERTBOT_ATTEMPTS=1 CERTBOT_RETRY_DELAY=0 \
+    TAKSERVER_QuickConnect_LetsEncrypt_Domain=ops.dev.tak.nz TAKSERVER_QuickConnect_LetsEncrypt_Email=admin@tak.nz \
+    "$@" "${REQUEST}" 2>&1
+}
+LE="${WORK}/le-new"
+mkdir -p "${LE}" "${WORK}/etc-cron"
+reset_logs
+out="$(request TAKSERVER_QuickConnect_LetsEncrypt_CertType=staging)"
+log="$(cat "${STUB_LOG}/certbot.log")"
+assert_contains "a new certificate is requested with the Route 53 plugin" "${log}" "certonly -v --test-cert --dns-route53 -d ops.dev.tak.nz"
+assert_not_contains "...and not with the standalone server on TCP/80" "${log}" "standalone"
+assert_contains "...with the deploy hook" "${log}" "--deploy-hook /opt/tak/scripts/letsencrypt-deploy-hook-script.sh"
+reset_logs
+request TAKSERVER_QuickConnect_LetsEncrypt_CertType=production > /dev/null
+assert_not_contains "production mode has no --test-cert" "$(cat "${STUB_LOG}/certbot.log")" "test-cert"
+# a staging certificate that exists: issuer "(STAGING) ..."
+make_cert() { # live-dir issuer-cn
+  mkdir -p "$1"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=$2" -keyout "$1/privkey.pem" -out "$1/fullchain.pem" 2> /dev/null
+}
+LE="${WORK}/le-old"
+make_cert "${LE}/live/ops.dev.tak.nz" "(STAGING) Pretend Pear X1"
+mkdir -p "${LE}/renewal"
+printf 'version = 2.9.0\narchive_dir = %s\n[renewalparams]\nauthenticator = standalone\naccount = abc\nserver = https://acme-staging-v02.api.letsencrypt.org/directory\n' "${LE}/archive/ops.dev.tak.nz" > "${LE}/renewal/ops.dev.tak.nz.conf"
+reset_logs
+out="$(request TAKSERVER_QuickConnect_LetsEncrypt_CertType=staging)"
+rc=$?
+assert_eq "an HTTP-01 certificate of the right type is kept: exit 0" "${rc}" "0"
+assert_contains "...its renewal is switched to Route 53 without a new certificate" "$(cat "${STUB_LOG}/certbot.log")" "args: reconfigure -v --cert-name ops.dev.tak.nz --dns-route53 --non-interactive"
+assert_eq "...and certbot ran once" "$(grep -c '^args:' "${STUB_LOG}/certbot.log")" "1"
+assert_not_contains "...and no certificate was requested" "$(cat "${STUB_LOG}/certbot.log")" "certonly"
+assert_eq "...and no deployment was triggered" "$(grep -c update-service "${STUB_LOG}/aws.log")" "0"
+reset_logs
+sed -i 's/^authenticator = standalone/authenticator = dns-route53/' "${LE}/renewal/ops.dev.tak.nz.conf"
+out="$(request TAKSERVER_QuickConnect_LetsEncrypt_CertType=staging)"
+rc=$?
+assert_eq "a certificate that renews with Route 53 is left alone: exit 0" "${rc}" "0"
+assert_eq "...certbot is not run" "$(grep -c '^args:' "${STUB_LOG}/certbot.log")" "0"
+reset_logs
+sed -i 's/^authenticator = dns-route53/authenticator = standalone/' "${LE}/renewal/ops.dev.tak.nz.conf"
+out="$(request TAKSERVER_QuickConnect_LetsEncrypt_CertType=staging STUB_CERTBOT_RC=1)"
+rc=$?
+assert_eq "a failed switch: exit 1" "${rc}" "1"
+assert_contains "...it says so" "${out}" "Switching the renewal of ops.dev.tak.nz to DNS-01 failed"
+assert_contains "...and CertbotRenewalFailure is emitted" "$(grep put-metric-data "${STUB_LOG}/aws.log")" "--metric-name CertbotRenewalFailure"
+reset_logs
+rm -f "${LE}/renewal/ops.dev.tak.nz.conf"
+out="$(request TAKSERVER_QuickConnect_LetsEncrypt_CertType=staging)"
+rc=$?
+assert_eq "a certificate with no renewal configuration: exit 0, certbot not run" "${rc}:$(grep -c '^args:' "${STUB_LOG}/certbot.log")" "0:0"
 echo
 echo "passed ${PASS}, failed ${FAIL}"
 [[ "${FAIL}" -eq 0 ]]
