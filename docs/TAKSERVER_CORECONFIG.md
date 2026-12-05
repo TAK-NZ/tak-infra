@@ -280,19 +280,33 @@ tokens are trusted through it:
   issuer, audience or client ID check), then reads `usernameClaim` and the
   groups claim.
 - The Authentik providers `TAK-WebTAK` and `TAK-CloudTAK` sign with the same
-  key pair (`authentik Self-signed Certificate`: `webtak.signingKeyName` here,
-  `SIGNING_KEY_NAME` of CloudTAK's OIDC setup Lambda, which fails the deploy when the
-  providers differ). TAK Server holds its public key from `getOIDCIssuerPubKey.sh`.
+  **dedicated** key pair, `TAK Server OIDC signing key` (`webtak.signingKeyName`).
+  The WebTAK setup Lambda creates it when it is missing (RSA, 10 years), sets it on
+  the WebTAK provider, and fails the deploy when any provider other than WebTAK and
+  CloudTAK uses it. TakInfra exports the name (`TakServerOidcSigningKeyName`), and
+  CloudTAK's setup Lambda signs its provider with the same key pair and fails the
+  deploy when it cannot. TAK Server holds the public key from
+  `getOIDCIssuerPubKey.sh`. Because TAK Server accepts any token that a trusted
+  key signed, the key pair must not be shared with other applications: the
+  default key pair of Authentik, `authentik Self-signed Certificate`, is also used
+  by the Team Manager provider, so a Team Manager token would verify at TAK Server
+  as well (the claims `preferred_username` and groups decide what it then gets).
 - Measured with TAK Server's own parser (jjwt 0.9.1) on a token from a local
   Authentik 2026.8.7: a token that CloudTAK obtained with the `client_credentials`
   exchange verifies with only the WebTAK public key, and fails when the CloudTAK
   provider signs with another key pair. Re-check this after a TAK Server or
   Authentik upgrade: the whole design depends on it.
-**Rotating the signing key** needs a TAK Server restart: the key file is written
-once at container start (`getOIDCIssuerPubKey.sh`, first key of the JWKS). Until
-then WebTAK logins and CloudTAK's bearer enrolment fail; CloudTAK falls back to
-the app-password enrolment. Keep one key pair for both providers, and rotate both
-in one step.
+**A new key pair replaces the TAK Server task by itself.** TAK Server reads the
+public key once, at container start (`getOIDCIssuerPubKey.sh`, first key of the
+JWKS). The setup Lambda returns the fingerprint of the key pair, and the task
+definition carries it as `WEBTAK_OIDC_SIGNING_KEY_FINGERPRINT` (not a CoreConfig
+variable), so a deploy that changes the key pair changes the task definition and
+restarts TAK Server with the new key. To rotate: change `webtak.signingKeyName`
+(a new name creates a new key pair), deploy TakInfra, then CloudTAK (it imports the
+name). Between the two deploys the CloudTAK provider still signs with the old key,
+so CloudTAK's bearer enrolment fails at TAK Server and falls back to the
+app-password enrolment. WebTAK logins in progress end at the TakInfra deploy and
+start again with a new login. The old key pair is not deleted by the setup.
 ### Federation
 
 | Variable | Default | Effect |

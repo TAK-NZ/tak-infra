@@ -80,7 +80,7 @@
         "groupName": "Team Awareness Kit",
         "description": "Web-based geospatial collaboration platform (Legacy system).",
         "iconPath": "src/webtak-oidc-setup/tak-logo.png",
-        "signingKeyName": "authentik Self-signed Certificate",
+        "signingKeyName": "TAK Server OIDC signing key",
         "useTakServerLoginPage": true,
         "hideAuthentikApp": true
       },
@@ -158,7 +158,7 @@
         "groupName": "Team Awareness Kit",
         "description": "Web-based geospatial collaboration platform (Legacy system).",
         "iconPath": "src/webtak-oidc-setup/tak-logo.png",
-        "signingKeyName": "authentik Self-signed Certificate",
+        "signingKeyName": "TAK Server OIDC signing key",
         "useTakServerLoginPage": true,
         "hideAuthentikApp": true
       },

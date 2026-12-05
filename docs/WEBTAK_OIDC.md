@@ -66,7 +66,7 @@ Set `enableOidc: true` in the `webtak` section of `cdk.json`:
         "groupName": "Team Awareness Kit",
         "description": "Web-based geospatial collaboration platform (Legacy system).",
         "iconPath": "src/webtak-oidc-setup/tak-logo.png",
-        "signingKeyName": "authentik Self-signed Certificate"
+        "signingKeyName": "TAK Server OIDC signing key"
       }
     }
   }
@@ -89,15 +89,15 @@ Set `enableOidc: true` in the `webtak` section of `cdk.json`:
 | `groupName` | LDAP group for access control | `Team Awareness Kit` | No |
 | `description` | Application description | Auto-generated | No |
 | `iconPath` | Path to application icon | `src/webtak-oidc-setup/tak-logo.png` | No |
-| `signingKeyName` | Authentik signing key | `authentik Self-signed Certificate` | No |
+| `signingKeyName` | Name of the Authentik key pair that signs the WebTAK and CloudTAK tokens. Created by the setup when it is missing; the synth fails without it | `TAK Server OIDC signing key` | Yes |
 
-**The signing key pair is shared with CloudTAK.** TAK Server validates an external bearer token by its signature only, so the
-tokens that CloudTAK obtains for the certificate enrolment are trusted through the key of this provider, with no second OAuth
-entry in `CoreConfig.xml` (a second entry can take over the web login of `ops.<domain>`, see
-[TAKSERVER_CORECONFIG.md](TAKSERVER_CORECONFIG.md#one-oauth-entry)). So `signingKeyName` must be set and must name the key pair
-that CloudTAK's OIDC setup Lambda uses (`authentik Self-signed Certificate` by default): with `takserver.cloudtakOidc.enabled`
-the synth fails without it. TAK Server reads the public key once, at container start, so after rotating the key pair restart
-TAK Server.
+**The signing key pair is shared with CloudTAK, and with nothing else.** TAK Server validates an external bearer token by its
+signature only, so the tokens that CloudTAK obtains for the certificate enrolment are trusted through the key of this provider, with
+no second OAuth entry in `CoreConfig.xml` (a second entry can take over the web login of `ops.<domain>`, see
+[TAKSERVER_CORECONFIG.md](TAKSERVER_CORECONFIG.md#one-oauth-entry)). For the same reason no other application may sign with this key
+pair: the setup creates a dedicated one (`TAK Server OIDC signing key`) and fails the deploy when another provider uses it. TakInfra
+exports its name and CloudTAK's setup uses it. A new key pair restarts TAK Server by itself (its fingerprint is in the task
+definition).
 
 ## Authentication Flow
 

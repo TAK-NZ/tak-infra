@@ -545,6 +545,9 @@ export class TakServer extends Construct {
           TAKSERVER_CoreConfig_OAuthServer_Scope: 'openid profile',
           TAKSERVER_CoreConfig_OAuthServer_Issuer: '/opt/tak/certs/files/oauth-public-key.pem',
           TAKSERVER_CoreConfig_OAuthServer_JWKS: props.secrets.takserver.webTakOidc.jwksUri,
+          // Not read by TAK Server. TAK Server reads the public key of the WebTAK provider once, at start, so a new key pair has to
+          // replace the task: this value changes with the key pair and so changes the task definition. Not a CoreConfig variable.
+          WEBTAK_OIDC_SIGNING_KEY_FINGERPRINT: props.secrets.takserver.webTakOidc.signingKeyFingerprint,
           TAKSERVER_CoreConfig_OAuthServer_ClientId: props.secrets.takserver.webTakOidc.clientId,
           TAKSERVER_CoreConfig_OAuthServer_RedirectUri: `https://${props.contextConfig.takserver.servicename}.${Fn.importValue(props.network.hostedZoneName)}/login/redirect`,
           TAKSERVER_CoreConfig_OAuthServer_AuthEndpoint: props.secrets.takserver.webTakOidc.authorizeUrl,
