@@ -114,7 +114,7 @@ rewrite() { # file
   eval "${BLOCK//\/etc\/cron.d\/certbot/$1}"
 }
 CRON="${WORK}/certbot.cron"
-# the line of the Ubuntu 22.04 certbot package (the base image of the container is eclipse-temurin:17-jammy)
+# the line of the Ubuntu 22.04 certbot package
 cat > "${CRON}" <<'EOF2'
 0 */12 * * * root test -x /usr/bin/certbot -a \! -d /run/systemd/system && perl -e 'sleep int(rand(43200))' && certbot -q renew
 EOF2
@@ -133,6 +133,15 @@ rewrite "${CRON}"
 assert_contains "a line wrapped by the first version (#7) is replaced" "$(cat "${CRON}")" "&& /opt/tak/scripts/certbot-renew.sh"
 assert_not_contains "...and no longer calls cluster-lock.sh itself" "$(cat "${CRON}")" "cluster-lock.sh"
 
+# the line of the Ubuntu 24.04 certbot package (certbot 2.9.0, the base image of the container): the option after "renew" must go
+cat > "${CRON}" <<'EOF2'
+0 */12 * * * root test -x /usr/bin/certbot -a \! -d /run/systemd/system && perl -e 'sleep int(rand(43200))' && certbot -q renew --no-random-sleep-on-renew
+EOF2
+rewrite "${CRON}"
+assert_contains "the Ubuntu 24.04 line runs certbot-renew.sh" "$(cat "${CRON}")" "&& /opt/tak/scripts/certbot-renew.sh"
+assert_not_contains "...without the option that certbot-renew.sh does not take" "$(cat "${CRON}")" "no-random-sleep-on-renew"
+assert_not_contains "...and no longer calls certbot directly" "$(cat "${CRON}")" "certbot -q renew"
+assert_eq "...still one line" "$(wc -l < "${CRON}")" "1"
 echo "== a failed request at start (letsencrypt-request-cert.sh)"
 reset_logs
 out="$(env -i HOME="${WORK}" PATH="${WORK}/bin:/usr/bin:/bin" STUB_LOG="${STUB_LOG}" StackName="TAK-Demo-TakInfra" \

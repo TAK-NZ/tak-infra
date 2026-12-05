@@ -5,10 +5,22 @@ WORKDIR /src
 COPY ./docker/enrollment-signer/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /enrollment-signer ./cmd/enrollment-signer
 
+# AWS CLI 1.x with hash-checked dependencies, in a venv. Ubuntu 24.04 has no awscli package. Version 1 keeps what the
+# scripts have always had (output format, timestamps, blob arguments); version 2 changes some of that. To update:
+# regenerate docker/tak-server/requirements-awscli.txt (pip-compile --generate-hashes, see the header of that file).
+FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f AS aws-cli
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3-venv \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+COPY ./docker/tak-server/requirements-awscli.txt /tmp/
+RUN python3 -m venv /opt/aws-cli \
+    && /opt/aws-cli/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements-awscli.txt \
+    && /opt/aws-cli/bin/aws --version
 # The TAK Server distribution, unpacked and prepared (checked against its pinned SHA-256, the TAK.NZ scripts and the
 # enrollment signer added, branding and JVM flags patched). It is a separate stage so that the zip, and every other zip
 # in the build context, never ends up in a layer of the image: the final stage copies only /opt/tak.
-FROM eclipse-temurin:25.0.5.1_2-jdk-jammy@sha256:43d6f1775a0660b561c1c42edfdf8538a89672a040961acb3730c3ccc53c53de AS tak-dist
+FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f AS tak-dist
 ARG TAK_VERSION=takserver-docker-5.9-RELEASE-24
 RUN apt-get update \
     && apt-get install -y --no-install-recommends unzip zip python3 \
@@ -27,7 +39,10 @@ RUN TAK_ZIP="$(bash /tmp/find-tak-zip.sh /dist "${TAK_VERSION}")" \
     && rm -rf "${EXTRACTED_DIR}/docker" \
     && mv "${EXTRACTED_DIR}"/tak/* ./ \
     && rmdir "${EXTRACTED_DIR}/tak" \
-    && rmdir "${EXTRACTED_DIR}"
+    && rmdir "${EXTRACTED_DIR}" \
+    && rm -rf /opt/tak/security /opt/tak/docs /opt/tak/TakServer.bat
+# (security: the RHEL SCAP scripts, DoD CA bundles and repository files that the hardened image of TAK Product Center copies
+# but never runs; docs: the two PDF guides; TakServer.bat: the Windows launcher. Nothing in this image reads them.)
 COPY ./docker-container/ $HOME/
 COPY --from=enrollment-signer /enrollment-signer /opt/tak/bin/enrollment-signer
 # Patch JVM flags into configureInDocker.sh (merged into same RUN as chmod so that
@@ -69,22 +84,25 @@ RUN chmod +x /opt/tak/scripts/start-tak.sh \
 
 # The base image is pinned by version and digest; Dependabot (.github/dependabot.yml) proposes the next one, and a
 # change here changes the content hash of the image tag, so the image is rebuilt.
-FROM eclipse-temurin:25.0.5.1_2-jdk-jammy@sha256:43d6f1775a0660b561c1c42edfdf8538a89672a040961acb3730c3ccc53c53de
+FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f
 LABEL org.opencontainers.image.source=https://github.com/tak-nz/takserver
 LABEL org.opencontainers.image.description="TAK server for deployment with AWS ECS"
 LABEL org.opencontainers.image.licenses=MIT
 ARG TAK_VERSION=takserver-docker-5.9-RELEASE-24
 RUN apt update \
-    && apt-get install -y net-tools netcat \
-        tini cron certbot curl libxml2-utils xmlstarlet unzip awscli jq postgresql-client \
+    && apt-get install -y net-tools netcat-openbsd \
+        tini cron certbot curl libxml2-utils xmlstarlet unzip jq postgresql-client \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=aws-cli /opt/aws-cli /opt/aws-cli
+RUN ln -s /opt/aws-cli/bin/aws /usr/local/bin/aws \
+    && aws --version
 # AWS KMS PKCS#11 module: lets OpenSSL sign CA certificates with the Root CA and Intermediate CA
 # keys in AWS KMS (#136). The keys never leave KMS. Pinned release with a checksum (GitHub also
 # publishes these digests for the release assets). libp11 provides the OpenSSL "pkcs11" engine.
 ARG KMS_PKCS11_VERSION=v0.0.19
-ARG KMS_PKCS11_SHA256_X86_64=b41b3cc0c339bf80a336adcd38818a75841e08a2d24ab225de617514407e8344
-ARG KMS_PKCS11_SHA256_AARCH64=08154b3298994d70cad0736b12edd7c47098146f67ab738617a1aa96e05aef88
+ARG KMS_PKCS11_SHA256_X86_64=75ce286818706e0e178e81a2006cbca2c735f221c5492ad410cd0d9288efeaf5
+ARG KMS_PKCS11_SHA256_AARCH64=8d5bb531d2b1bee51f268ea4282454e744c903755141560f7bbeb148906d95c9
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libengine-pkcs11-openssl libjson-c5 \
     && ARCH="$(uname -m)" \
@@ -95,7 +113,7 @@ RUN apt-get update \
        esac \
     && mkdir -p /usr/lib/pkcs11 \
     && curl -fsSL -o /usr/lib/pkcs11/aws_kms_pkcs11.so \
-         "https://github.com/JackOfMostTrades/aws-kms-pkcs11/releases/download/${KMS_PKCS11_VERSION}/aws_kms_pkcs11-ubuntu22.04-${ARCH}.so" \
+         "https://github.com/JackOfMostTrades/aws-kms-pkcs11/releases/download/${KMS_PKCS11_VERSION}/aws_kms_pkcs11-ubuntu24.04-${ARCH}.so" \
     && echo "${SHA}  /usr/lib/pkcs11/aws_kms_pkcs11.so" | sha256sum -c - \
     && chmod 755 /usr/lib/pkcs11/aws_kms_pkcs11.so \
     && apt-get clean \

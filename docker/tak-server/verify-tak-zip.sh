@@ -19,7 +19,7 @@ if [ ! -f "${SUMS}" ]; then
 fi
 NAME="$(basename "${ZIP}")"
 # Lines are "<64 hex>  <file name>"; a line with the exact name, ignoring comments.
-# No {64} interval in the regex: mawk on Ubuntu 22.04 (the image base) does not support it.
+# No {64} interval in the regex: mawk on Ubuntu 22.04 does not support it (the image base was 22.04 until the move to 24.04).
 EXPECTED="$(awk -v n="${NAME}" '$1 !~ /^#/ && NF == 2 && $2 == n && length($1) == 64 && $1 ~ /^[0-9a-fA-F]+$/ {print tolower($1)}' "${SUMS}")"
 if [ -z "${EXPECTED}" ]; then
     echo "ERROR: ${NAME} has no SHA-256 line in ${SUMS}. Add one after checking the file against tak.gov (docs/DEPLOYMENT_GUIDE.md)." >&2

@@ -73,7 +73,7 @@ fi
 # plain line or an earlier wrapped one.
 if [ -e "/etc/cron.d/certbot" ] && ! grep -q "certbot-renew.sh" "/etc/cron.d/certbot"; then
     sed -i -e 's#/opt/tak/scripts/cluster-lock.sh run --wait 0 certbot-renew -- certbot -q renew#/opt/tak/scripts/certbot-renew.sh#' \
-        -e 's#&& certbot -q renew#\&\& /opt/tak/scripts/certbot-renew.sh#' "/etc/cron.d/certbot" || true
+        -e 's#&& certbot -q renew.*$#\&\& /opt/tak/scripts/certbot-renew.sh#' "/etc/cron.d/certbot" || true
 fi
 # New stacks with the Root CA and Intermediate CA keys in KMS (pki.kmsCa, #189) build their PKI with
 # pki-bootstrap.sh on the first start, and restore the Enrollment CA keystore into tmpfs on every later
