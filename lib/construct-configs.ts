@@ -87,7 +87,8 @@ export interface SecretsConfig {
      */
     webTakOidcClientSecret?: secretsmanager.ISecret;
     /**
-     * Trust for CloudTAK's OIDC application. Set only when `takserver.cloudtakOidc.enabled`.
+     * CloudTAK's OIDC application as a discovery entry in CoreConfig.xml. Set only when `takserver.cloudtakOidc.enabled` and the
+     * stack has no WebTAK OIDC entry: a second entry next to WebTAK's can take over the web login (TAK Server uses one entry).
      */
     cloudtakOidc?: {
       clientId: string;

@@ -427,26 +427,33 @@ substitute_template() {
 
 # Generate OAuth section
 #
-# Emits the <oauth> wrapper around up to two trust entries:
+# Emits the <oauth> wrapper around ONE trust entry:
 #   1. <authServer>                    -- classic OAuth2 (e.g. WebTAK's own
 #                                          Authentik application), keyed off
 #                                          TAKSERVER_CoreConfig_OAuthServer_*
-#   2. <openIdDiscoveryConfiguration>   -- a second OIDC provider trusted via
+#   2. <openIdDiscoveryConfiguration>   -- an OIDC provider trusted via
 #                                          discovery document (e.g. CloudTAK's
 #                                          separate Authentik application),
 #                                          keyed off
 #                                          TAKSERVER_CoreConfig_OIDCDiscovery_*
+#                                          Only when there is NO <authServer>:
+#                                          see the guard below.
 #
-# Per CoreConfig.xsd's <oauth> xs:sequence, all <authServer> elements must
-# come before any <openIdDiscoveryConfiguration> elements -- order matters,
-# so authServer is always emitted first.
-#
-# The <oauth> wrapper (and usernameClaim, which is shared across both entries
-# per the schema) is only emitted if at least one of the two providers is
-# configured.
+# The <oauth> wrapper (and usernameClaim) is only emitted if one of the two
+# providers is configured.
 generate_oauth_section() {
     local oauth_server_name=$(get_env_value "TAKSERVER_CoreConfig_OAuthServer_Name" "")
     local discovery_name=$(get_env_value "TAKSERVER_CoreConfig_OIDCDiscovery_Name" "")
+
+    # TAK Server sends its web login (/login/auth) to ONE entry: the first of a map keyed by the entry names, so the choice follows
+    # the hash of the names, not the XML order. A discovery entry next to an <authServer> can therefore take over the login of
+    # ops.<domain> (CloudTAK's client and redirect URI, then "jwt malformed" on CloudTAK's callback). It is also not needed for
+    # CloudTAK's bearer tokens: TAK Server checks the signature only, and the WebTAK provider signs with the same key pair.
+    # So with an <authServer> the discovery entry is dropped, wherever the settings come from (for example an old S3 file).
+    if [[ -n "$oauth_server_name" && -n "$discovery_name" ]]; then
+        echo "warning - TAK Server - OIDCDiscovery_Name ($discovery_name) is ignored: with OAuthServer_Name ($oauth_server_name) set, CoreConfig.xml keeps one OAuth entry, because TAK Server sends its web login to one of them" >&2
+        discovery_name=""
+    fi
 
     # Nothing configured at all -> no <oauth> block
     if [[ -z "$oauth_server_name" && -z "$discovery_name" ]]; then

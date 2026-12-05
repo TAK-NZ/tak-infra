@@ -55,8 +55,8 @@ export class TakSecretsManager extends Construct {
   public readonly webTakOidcClientSecret?: secretsmanager.Secret;
   /**
    * Client secret of CloudTAK's Authentik OIDC provider. Generated here (TAK Server is deployed before CloudTAK); CloudTAK
-   * sets it on its provider and uses it for its own login. Always created, so that CloudTAK can be deployed before the trust
-   * entry is switched on (`takserver.cloudtakOidc.enabled`).
+   * sets it on its provider and uses it for its own login. Always created and exported for CloudTAK. TAK Server reads it only
+   * for a discovery entry, which exists only on a stack without WebTAK OIDC (`takserver.cloudtakOidc.enabled`).
    */
   public readonly cloudtakOidcClientSecret: secretsmanager.Secret;
 

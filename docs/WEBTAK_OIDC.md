@@ -91,6 +91,14 @@ Set `enableOidc: true` in the `webtak` section of `cdk.json`:
 | `iconPath` | Path to application icon | `src/webtak-oidc-setup/tak-logo.png` | No |
 | `signingKeyName` | Authentik signing key | `authentik Self-signed Certificate` | No |
 
+**The signing key pair is shared with CloudTAK.** TAK Server validates an external bearer token by its signature only, so the
+tokens that CloudTAK obtains for the certificate enrolment are trusted through the key of this provider, with no second OAuth
+entry in `CoreConfig.xml` (a second entry can take over the web login of `ops.<domain>`, see
+[TAKSERVER_CORECONFIG.md](TAKSERVER_CORECONFIG.md#one-oauth-entry)). So `signingKeyName` must be set and must name the key pair
+that CloudTAK's OIDC setup Lambda uses (`authentik Self-signed Certificate` by default): with `takserver.cloudtakOidc.enabled`
+the synth fails without it. TAK Server reads the public key once, at container start, so after rotating the key pair restart
+TAK Server.
+
 ## Authentication Flow
 
 ### 1. User Access

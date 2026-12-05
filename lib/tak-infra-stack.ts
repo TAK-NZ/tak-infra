@@ -241,9 +241,24 @@ export class TakInfraStack extends cdk.Stack {
     }
 
     // CloudTAK's OIDC application: the client ID is fixed (CloudTAK creates the Authentik provider with it), the secret is generated
-    // by this stack. The trust entry in CoreConfig.xml is switched on with takserver.cloudtakOidc.enabled, after CloudTAK exists.
+    // by this stack and exported for CloudTAK.
     const cloudtakOidcConfig = envConfig.takserver.cloudtakOidc;
     const cloudtakOidcClientId = cloudtakOidcConfig?.clientId ?? `cloudtak-${envConfig.stackName.toLowerCase()}`;
+    // TAK Server validates an external bearer token by its signature only (no issuer, audience or client ID check), and uses ONE
+    // OAuth entry for its web login: the first of a name-hashed map of all entries. So CoreConfig.xml must hold exactly one.
+    // - With WebTAK OIDC, CloudTAK's tokens are trusted through the WebTAK entry: both Authentik providers sign with the same key
+    //   pair, and TAK Server holds its public key (oauth-public-key.pem). No second entry. That key pair must be named, because a
+    //   provider without a signing key signs with its client secret (HS256) and publishes no key.
+    // - Without WebTAK OIDC there is no other entry, so CloudTAK's discovery entry is the only one and cannot take over a login.
+    const cloudtakTrustEnabled = cloudtakOidcConfig?.enabled === true;
+    if (cloudtakTrustEnabled && envConfig.webtak?.enableOidc && !envConfig.webtak.signingKeyName) {
+      throw new Error(
+        'takserver.cloudtakOidc.enabled needs webtak.signingKeyName: TAK Server trusts the tokens of CloudTAK through the key pair ' +
+        'of the WebTAK provider, so both Authentik providers must sign with the same named key pair ' +
+        '(for example "authentik Self-signed Certificate", the default of CloudTAK).'
+      );
+    }
+    const cloudtakDiscoveryEntry = cloudtakTrustEnabled && !webTakOidcSetup;
     // Secrets configuration
     const secrets: SecretsConfig = {
       database: database.masterSecret,
@@ -263,12 +278,13 @@ export class TakInfraStack extends cdk.Stack {
           jwksUri: webTakOidcSetup.jwksUri
         } : undefined,
         webTakOidcClientSecret: takSecrets.webTakOidcClientSecret,
-        cloudtakOidc: cloudtakOidcConfig?.enabled ? {
+        // Only when no WebTAK OAuth entry exists (see above): never a second entry next to WebTAK's
+        cloudtakOidc: cloudtakDiscoveryEntry ? {
           clientId: cloudtakOidcClientId,
           clientSecret: takSecrets.cloudtakOidcClientSecret,
           authentikUrl,
-          applicationSlug: cloudtakOidcConfig.applicationSlug ?? 'cloudtak',
-          cloudtakHostname: cloudtakOidcConfig.hostname ?? 'map'
+          applicationSlug: cloudtakOidcConfig?.applicationSlug ?? 'cloudtak',
+          cloudtakHostname: cloudtakOidcConfig?.hostname ?? 'map'
         } : undefined
       }
     };

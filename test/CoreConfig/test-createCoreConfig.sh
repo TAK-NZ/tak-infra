@@ -333,12 +333,13 @@ run_test "OIDC Discovery Trust Only" \
     "TAKSERVER_CoreConfig_OIDCDiscovery_RedirectUri=https://map.example.com/login/redirect" \
     "TAKSERVER_CoreConfig_OIDCDiscovery_ConfigurationUri=https://account.example.com/application/o/cloudtak/.well-known/openid-configuration"
 
-# Test 15: OAuthServer + OIDC Discovery Trust combined (WebTAK OAuth plus a
-# second, discovery-based provider trust, e.g. CloudTAK). Verifies both
-# <authServer> and <openIdDiscoveryConfiguration> are present, in the
-# schema-required order (authServer first).
+# Test 15: OAuthServer + OIDC Discovery settings together (WebTAK OAuth plus a
+# discovery-based provider trust, e.g. CloudTAK, such as stale lines in an S3 file).
+# TAK Server sends its web login to ONE entry, picked by the hash of the entry
+# names, so a second entry can take over the login of ops.<domain>. Verifies that
+# only the <authServer> is emitted, that the script says why, and that the XML is valid.
 test_oauth_and_oidc_discovery_combined() {
-    local test_name="OAuthServer and OIDC Discovery Trust Combined"
+    local test_name="OAuthServer with OIDC Discovery settings keeps one OAuth entry"
     TEST_COUNT=$((TEST_COUNT + 1))
 
     echo "=== Test $TEST_COUNT: $test_name ==="
@@ -375,16 +376,20 @@ test_oauth_and_oidc_discovery_combined() {
         cat test_output.log
         FAIL_COUNT=$((FAIL_COUNT + 1))
     else
-        # Both elements must be present, and authServer must appear before
-        # openIdDiscoveryConfiguration per CoreConfig.xsd's sequence order.
-        local auth_line=$(grep -n '<authServer ' "$TEST_DIR/CoreConfig.xml" | head -1 | cut -d: -f1)
-        local discovery_line=$(grep -n '<openIdDiscoveryConfiguration ' "$TEST_DIR/CoreConfig.xml" | head -1 | cut -d: -f1)
-
-        if [[ -z "$auth_line" || -z "$discovery_line" ]]; then
-            echo "❌ FAIL: $test_name - missing authServer or openIdDiscoveryConfiguration element"
+        # Only the authServer may be in the file, whatever the discovery settings say
+        local auth_count=$(grep -c '<authServer ' "$TEST_DIR/CoreConfig.xml")
+        local discovery_count=$(grep -c '<openIdDiscoveryConfiguration ' "$TEST_DIR/CoreConfig.xml")
+        if [[ "$auth_count" != "1" ]]; then
+            echo "❌ FAIL: $test_name - expected exactly one authServer element, found $auth_count"
             FAIL_COUNT=$((FAIL_COUNT + 1))
-        elif [[ "$auth_line" -ge "$discovery_line" ]]; then
-            echo "❌ FAIL: $test_name - authServer must precede openIdDiscoveryConfiguration per XSD sequence"
+        elif [[ "$discovery_count" != "0" ]]; then
+            echo "❌ FAIL: $test_name - openIdDiscoveryConfiguration must not be emitted next to an authServer"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+        elif ! grep -q "warning - TAK Server - OIDCDiscovery_Name (CloudTAK) is ignored" test_output.log; then
+            echo "❌ FAIL: $test_name - the script must say that the discovery settings are ignored"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+        elif grep -q 'cloudtak-secret\|cloudtak-client' "$TEST_DIR/CoreConfig.xml"; then
+            echo "❌ FAIL: $test_name - CloudTAK values must not appear in CoreConfig.xml"
             FAIL_COUNT=$((FAIL_COUNT + 1))
         elif cd "$SCRIPT_DIR" && ./validateConfig.sh "$TEST_DIR/CoreConfig.xml" > "$TEST_DIR/validation.log" 2>&1; then
             echo "✅ PASS: $test_name"
@@ -395,7 +400,6 @@ test_oauth_and_oidc_discovery_combined() {
             FAIL_COUNT=$((FAIL_COUNT + 1))
         fi
     fi
-
     rm -rf "$TEST_DIR"
     unset TAKSERVER_CoreConfig_OAuthServer_Name TAKSERVER_CoreConfig_OAuthServer_Issuer \
           TAKSERVER_CoreConfig_OAuthServer_ClientId TAKSERVER_CoreConfig_OAuthServer_Secret \
