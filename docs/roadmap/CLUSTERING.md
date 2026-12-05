@@ -71,8 +71,8 @@ exclusive.
 ### Confirmed NOT to need locking
 - CoreConfig.xml generation (`createCoreConfig.sh`) — deterministic from CDK
   context/env vars per node, no shared state
-- OIDC issuer pubkey download (`getOIDCIssuerPubKey.sh`), plugin config
-  download from S3 (`download-plugin-config.sh`) — idempotent per-node fetches
+- OIDC issuer pubkey download (`getOIDCIssuerPubKey.sh`) — an idempotent
+  per-node fetch
 - **Schema migration** (`SchemaManager.jar upgrade`) — resolves this doc's
   original Open Question #4. Confirmed from source: `UpgradeCommand.java`
   calls `flyway.migrate()` with no lock-related config overridden anywhere in
