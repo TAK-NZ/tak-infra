@@ -127,6 +127,13 @@ export interface ContextEnvironmentConfig {
       /** Fargate memory per server in MiB. Default 1024. */
       memoryMiB?: number;
     };
+    /**
+     * The Kubernetes API emulator (#254): a one-task ECS service that answers the Lease and Endpoints calls TAK Server 5.9 makes in cluster mode, and
+     * `clusterKubernetes="true"` in `TAKIgniteConfig.xml`. Without it a cluster starts, but TAK's leased work (outgoing federation connections,
+     * multicast inputs, static subscriptions, cleanup of departed nodes) never runs. Needs `enabled`. Unset means off; not in cdk.json:
+     * `--context clusterK8sApi=true`. See docs/K8S_API_EMULATOR.md.
+     */
+    k8sApi?: { enabled: boolean };
   };
   /**
    * PKI settings for new stacks (#136, #171, #189).
