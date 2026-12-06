@@ -366,6 +366,16 @@ describe('TakInfraStack', () => {
       expect(resources).toMatch(/K8sApiCaCertificate/);
       expect(resources).not.toMatch(/K8sApiToken/);
     });
+    test('the task role can use the stack key to read and write its secrets, the execution role to read the token', () => {
+      const t = build(on);
+      const roleOf = (policy: any) => JSON.stringify(policy.Properties.Roles);
+      const policies = (Object.values(t.findResources('AWS::IAM::Policy')) as any[]).filter(p => /K8sApi/.test(roleOf(p)));
+      const kmsActions = (kind: RegExp) => policies.filter(p => kind.test(roleOf(p)))
+        .flatMap(p => p.Properties.PolicyDocument.Statement as any[])
+        .filter(s => ([] as string[]).concat(s.Action).some(a => a.startsWith('kms:'))).flatMap(s => ([] as string[]).concat(s.Action));
+      expect(kmsActions(/TaskRole/)).toEqual(expect.arrayContaining(['kms:Decrypt', 'kms:GenerateDataKey*']));
+      expect(kmsActions(/ExecutionRole/)).toContain('kms:Decrypt');
+    });
     test('the TAK tasks (both roles) get the token and CA certificate as secrets, and KUBERNETES_SERVICE_HOST and PORT', () => {
       const t = build(on);
       expect(takDefs(t)).toHaveLength(2);

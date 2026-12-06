@@ -105,6 +105,9 @@ export class K8sApiEmulator extends Construct {
     pkiSecret.grantWrite(taskDefinition.taskRole);
     this.caCertificate.grantRead(taskDefinition.taskRole);
     this.caCertificate.grantWrite(taskDefinition.taskRole);
+    // The secrets are encrypted with the stack key, which is imported: its grants have to be given by hand (as for the TAK task)
+    kmsKey.grantEncryptDecrypt(taskDefinition.taskRole);
+    kmsKey.grantDecrypt(taskDefinition.obtainExecutionRole());
     // The root file system is read-only; the emulator writes its certificate files to /tmp
     taskDefinition.addVolume({ name: 'tmp' });
     const container = taskDefinition.addContainer('K8sApi', {
