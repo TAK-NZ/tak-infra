@@ -40,6 +40,11 @@ In your TakInfra GitHub repository, go to **Settings → Environments** and crea
      - ☑️ Require branches to be up to date before merging
      - ☑️ Status checks: Select "Test CDK code" after first workflow run
 
+A pull request that changes only documentation (`docs/**` and Markdown files in the repository root) skips the
+tests of "Test CDK code". The `build-test` check still reports, as skipped, and a skipped job counts as passed, so the
+check can stay required. Do not add a `paths-ignore` filter to the `pull_request` trigger: the check would never
+report and a documentation-only pull request could not be merged. The workflow runs the tests whenever it cannot tell.
+
 ## 5. Breaking Change Detection for TakInfra
 
 ### 5.1 What is blocked
