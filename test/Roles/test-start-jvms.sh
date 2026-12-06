@@ -12,17 +12,33 @@ FAIL=0
 pass() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; [[ -n "${2:-}" ]] && echo "       $2"; }
 assert_eq() { [[ "$2" == "$3" ]] && pass "$1" || fail "$1" "expected '$3', got '$2'"; }
-# A fake TAK home: setenv.sh with the heap variables, configureInDocker.sh that only records its call, and a java that records its arguments
+# A fake TAK home: setenv.sh in the style of the release (it tests variables that are unset), a configureInDocker.sh with the five java lines
+# of the release as the image build leaves them (extra flags on messaging and api) that records an `init` call, and a java that records its
+# arguments
 mkdir -p "${WORK}/home" "${WORK}/bin"
 cat > "${WORK}/home/setenv.sh" <<'SH'
-export CONFIG_MAX_HEAP=111 MESSAGING_MAX_HEAP=222 API_MAX_HEAP=333 RETENTION_MAX_HEAP=444 PLUGIN_MANAGER_MAX_HEAP=555
+if [ -z "$CONFIG_MAX_HEAP" ]; then export CONFIG_MAX_HEAP=111; fi
+if [ -z "$MESSAGING_MAX_HEAP" ]; then export MESSAGING_MAX_HEAP=222; fi
+if [ -z "$API_MAX_HEAP" ]; then export API_MAX_HEAP=333; fi
+if [ -z "$RETENTION_MAX_HEAP" ]; then export RETENTION_MAX_HEAP=444; fi
+if [ -z "$PLUGIN_MANAGER_MAX_HEAP" ]; then export PLUGIN_MANAGER_MAX_HEAP=555; fi
 SH
-printf '#!/bin/sh\necho "configureInDocker $*" >> "%s/calls.log"\n' "${WORK}" > "${WORK}/home/configureInDocker.sh"
+cat > "${WORK}/home/configureInDocker.sh" <<SH
+#!/bin/sh
+if [ "\$1" = "init" ]; then echo "configureInDocker init" >> "${WORK}/calls.log"; exit 0; fi
+cd /opt/tak
+. ./setenv.sh
+java -jar -Xmx\${CONFIG_MAX_HEAP}m -Dspring.profiles.active=config takserver.war &
+java -jar -XX:+ExitOnOutOfMemoryError -Xmx\${MESSAGING_MAX_HEAP}m -Dspring.profiles.active=messaging takserver.war &
+java -jar -XX:+ExitOnOutOfMemoryError -Dio.netty.handler.ssl.noOpenSsl=true -Xmx\${API_MAX_HEAP}m -Dspring.profiles.active=api -Dkeystore.pkcs12.legacy takserver.war &
+java -jar -Xmx\${RETENTION_MAX_HEAP}m takserver-retention.jar &
+java -jar -Xmx\${PLUGIN_MANAGER_MAX_HEAP}m -Dloader.path=WEB-INF/lib-provided,WEB-INF/lib,WEB-INF/classes,file:lib/ takserver-pm.jar &
+SH
 printf '#!/bin/sh\necho "java $*" >> "%s/calls.log"\n' "${WORK}" > "${WORK}/bin/java"
 chmod +x "${WORK}/home/configureInDocker.sh" "${WORK}/bin/java"
 run_role() { : > "${WORK}/calls.log"; PATH="${WORK}/bin:${PATH}" TAK_HOME="${WORK}/home" TAK_START_TAIL=1 "${START}" "$@" > /dev/null 2>&1; echo $?; }
 calls() { cat "${WORK}/calls.log"; }
-has() { calls | grep -c -- "$1" || true; }
+has() { if [[ "$1" == "--" ]]; then shift; fi; calls | grep -c -F -- "$1" || true; }
 echo "== all (default): the release's own script, nothing else"
 assert_eq "exit 0" "$(run_role all)" "0"
 assert_eq "configureInDocker.sh init" "$(calls)" "configureInDocker init"
@@ -33,6 +49,8 @@ assert_eq "exit 0" "$(run_role node)" "0"
 assert_eq "two JVMs" "$(calls | wc -l)" "2"
 assert_eq "messaging with its heap" "$(has '-Xmx222m -Dspring.profiles.active=messaging takserver.war')" "1"
 assert_eq "api with its heap and the legacy keystore flag" "$(has '-Xmx333m -Dspring.profiles.active=api -Dkeystore.pkcs12.legacy takserver.war')" "1"
+assert_eq "the flags that the image build patched in are kept (messaging)" "$(has -- '-XX:+ExitOnOutOfMemoryError -Xmx222m')" "1"
+assert_eq "the flags that the image build patched in are kept (api)" "$(has -- 'noOpenSsl=true -Xmx333m')" "1"
 assert_eq "no config JVM" "$(has 'profiles.active=config')" "0"
 assert_eq "no retention" "$(has 'takserver-retention.jar')" "0"
 assert_eq "no plugin manager" "$(has 'takserver-pm.jar')" "0"
@@ -47,6 +65,11 @@ assert_eq "no api" "$(has 'profiles.active=api')" "0"
 echo "== a role that does not exist"
 assert_eq "refused" "$(run_role frontend)" "1"
 assert_eq "nothing started" "$(calls | wc -l)" "0"
+echo "== configureInDocker.sh without the line of a JVM"
+grep -v 'takserver-retention.jar' "${WORK}/home/configureInDocker.sh" > "${WORK}/home/c2.sh"; cp "${WORK}/home/configureInDocker.sh" "${WORK}/home/c.orig"; cp "${WORK}/home/c2.sh" "${WORK}/home/configureInDocker.sh"; chmod +x "${WORK}/home/configureInDocker.sh"
+assert_eq "control is refused" "$(run_role control)" "1"
+assert_eq "node is not affected" "$(run_role node)" "0"
+cp "${WORK}/home/c.orig" "${WORK}/home/configureInDocker.sh"; chmod +x "${WORK}/home/configureInDocker.sh"
 echo "== health-check.sh, control role (no web port)"
 mkdir -p "${WORK}/logs"
 printf '#!/bin/sh\nexit 0\n' > "${WORK}/bin/pgrep"; chmod +x "${WORK}/bin/pgrep"
