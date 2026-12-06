@@ -273,7 +273,7 @@ TAK Server 5.9 (`tak.server.cluster.NatsConnector`) opens one plain NATS connect
 
 ### Found while building it
 - A task that is an Ignite client without `<cluster>` (only possible with #8 deployed alone) makes the switch to cluster mode fail; scale TAK to 0 in that case. A direct switch from standalone works.
-- TAK leases cluster work through the Kubernetes Lease API, which ECS lacks (#254).
+- TAK leases cluster work through the Kubernetes Lease API, which ECS lacks (#254). Observed: an outgoing federation does not start in cluster mode (standalone control connects).
 - NATS has no TLS or authentication; accepted for now. A token in the URL works but breaks failover (see `docs/NATS_CLUSTER.md`).
 
 ---
