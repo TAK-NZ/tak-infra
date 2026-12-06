@@ -265,15 +265,16 @@ TAK Server 5.9 (`tak.server.cluster.NatsConnector`) opens one plain NATS connect
 - Security group: 4222 from the TAK tasks, 6222 between the NATS tasks. NATS is unencrypted and unauthenticated, so the security group is the only protection.
 - Created whenever `cluster.enabled` is set (`--context clusterEnabled=true`); the TAK task gets `TAK_NATS_URL`, which `createCoreConfig.sh` turns into `<cluster enabled="true" natsURL=...>`.
 
-### Verification (Dev, one TAK task)
+### Verification (Dev)
 - The three servers form a full mesh; the messaging and API JVMs connect.
 - Graceful stop of the connected server: the API connection moves to another server within 5 ms.
 - All servers gone for about 60 s: the API stays at 200 and both JVMs reconnect by themselves.
-- Not yet: messages between two TAK nodes (Phase 4).
+- A standalone stack switches to cluster mode in one deploy. Two TAK tasks run, and a CoT event sent by a client on one task reaches a client on the other exactly once.
 
 ### Found while building it
-- Switching `<cluster>` on while an old non-cluster TAK task is in the Ignite cluster fails (that task's config service answers `cluster.enabled=false`); scale TAK to 0 for the first switch.
+- A task that is an Ignite client without `<cluster>` (only possible with #8 deployed alone) makes the switch to cluster mode fail; scale TAK to 0 in that case. A direct switch from standalone works.
 - TAK leases cluster work through the Kubernetes Lease API, which ECS lacks (#254).
+- NATS has no TLS or authentication; accepted for now. A token in the URL works but breaks failover (see `docs/NATS_CLUSTER.md`).
 
 ---
 
