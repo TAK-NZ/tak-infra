@@ -5,6 +5,11 @@ name: Test CDK code
 # There is no push trigger: every push to main runs Demo Deployment, which calls this workflow.
 # It runs tests on the CDK code to ensure that it is functioning correctly.
 # The workflow will not run for draft pull requests.
+#
+# A pull request that changes only documentation (docs/** and Markdown files in the repository root, the files that
+# Demo Deployment ignores) skips the tests. The build-test job is a required status check, so the workflow itself must
+# still run: a path filter on the trigger would leave the check pending and block the merge. The "changes" job decides
+# instead, and a job that is skipped by a condition counts as passed. When it cannot decide, the tests run.
 
 on:
   pull_request:
@@ -15,9 +20,52 @@ on:
   workflow_dispatch:
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Demo and Production Deployment call this workflow, and a called workflow cannot hold more permissions than its
+    # caller (contents: read). The job therefore reads the file list from git and not from the pull request API.
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      # A pull request is checked out as the merge of its head into its base, so the first parent is the base.
+      - name: Checkout the merge of the pull request
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Look for changes outside the documentation
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # Only pull requests are filtered. A call from Demo or Production Deployment and a manual run always test.
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Without renames, both names of a moved file are listed, so moving a file out of docs/ is a code change.
+          if [ "$(git rev-list --parents -n 1 HEAD | wc -w)" != "3" ] \
+            || ! files=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD) \
+            || [ -z "$files" ]; then
+            echo "Could not list the files of the pull request: running the tests."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if printf '%s\n' "$files" | grep -qvE '^(docs/.*|[^/]+\.md)$'; then
+            echo "The pull request changes more than the documentation: running the tests."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The pull request changes only the documentation: skipping the tests."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
   build-test:
     runs-on: ubuntu-latest
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    needs: changes
+    # !cancelled() keeps the tests running when the "changes" job fails, instead of skipping them with it.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     timeout-minutes: 60
     permissions:
       contents: read
