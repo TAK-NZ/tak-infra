@@ -589,6 +589,19 @@ if [[ -n "$letsencrypt_domain_for_host" ]]; then
     safe_xml_update "/Configuration/network/@takServerHost" "$letsencrypt_domain_for_host" "$WORK_FILE"
 fi
 
+# Cluster mode (#9): the TAK JVMs pass cluster messages over NATS. TAK_NATS_URL (set by the CDK stack when `cluster.enabled`) is the
+# DNS name of the NATS servers; without it the file keeps the empty <cluster/> element of the template (the single-node stack).
+nats_url=$(get_env_value "TAK_NATS_URL" "")
+if [[ -n "$nats_url" ]]; then
+    nats_host_re='[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?'
+    if [[ ! "$nats_url" =~ ^nats://${nats_host_re}(,nats://${nats_host_re})*$ ]]; then
+        echo "Error: TAK_NATS_URL is not a nats:// URL (or a comma separated list of them): $nats_url" >&2
+        exit 1
+    fi
+    echo "Cluster mode: NATS at $nats_url"
+    safe_xml_update "/Configuration/cluster/@enabled" "true" "$WORK_FILE"
+    safe_xml_update "/Configuration/cluster/@natsURL" "$nats_url" "$WORK_FILE"
+fi
 ldap_admin_group=$(get_env_value "TAKSERVER_CoreConfig_Auth_LDAP_AdminGroup" "")
 if [[ -n "$ldap_admin_group" ]]; then
     echo "Applying LDAP admin group: $ldap_admin_group"

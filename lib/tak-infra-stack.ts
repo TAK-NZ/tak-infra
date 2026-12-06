@@ -19,6 +19,7 @@ import { Elb } from './constructs/elb';
 import { Route53 } from './constructs/route53';
 import { TakServer } from './constructs/tak-server';
 import { Ignite, igniteHostName } from './constructs/ignite';
+import { Nats, natsUrl } from './constructs/nats';
 import { WebTakOidcSetup } from './constructs/webtak-oidc-setup';
 
 // Utility imports
@@ -330,7 +331,8 @@ export class TakInfraStack extends cdk.Stack {
       takFqdn: route53.takFqdn,
       database: database.cluster,
       containerImageUri,
-      igniteHost: clusterNamespace ? igniteHostName(clusterNamespace.namespaceName) : undefined
+      igniteHost: clusterNamespace ? igniteHostName(clusterNamespace.namespaceName) : undefined,
+      natsUrl: clusterNamespace ? natsUrl(clusterNamespace.namespaceName) : undefined
     });
     // The TAK JVMs are Ignite clients: the servers are created (and their records exist) before the TAK service starts
     if (clusterNamespace) {
@@ -342,7 +344,14 @@ export class TakInfraStack extends cdk.Stack {
         namespace: clusterNamespace,
         containerImage: takServerService.containerImage
       });
+      // The NATS servers (#9): the TAK JVMs connect to them at start, and retry every 5 s while they are not there
+      const nats = new Nats(this, 'Nats', {
+        contextConfig: envConfig,
+        infrastructure,
+        namespace: clusterNamespace
+      });
       takServerService.ecsService.node.addDependency(ignite.service);
+      takServerService.ecsService.node.addDependency(nats.service);
       new CfnOutput(this, 'IgniteHost', {
         value: ignite.igniteHost,
         description: 'Cloud Map name of the Ignite servers (TAKIgniteConfig.xml igniteHost)',

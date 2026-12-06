@@ -638,6 +638,63 @@ test_x509_check_revocation() {
 
 test_x509_check_revocation
 
+# Cluster mode (#9): TAK_NATS_URL turns on <cluster> with the NATS URL, validates the URL, and leaves the single-node file alone
+test_cluster_nats() {
+    local test_name="Cluster element follows TAK_NATS_URL"
+    TEST_COUNT=$((TEST_COUNT + 1))
+    echo "=== Test $TEST_COUNT: $test_name ==="
+    export PostgresUsername="testuser"
+    export PostgresPassword="testpass"
+    export PostgresURL="postgresql://localhost:5432/testdb"
+    local tak_version=$(grep -o '"version": "[^"]*"' "$SCRIPT_DIR/../../cdk.json" | head -1 | cut -d'"' -f4)
+    export TAK_VERSION="takserver-docker-${tak_version:-5.4-RELEASE-19}"
+    export LDAP_DN="dc=example,dc=com"
+    export LDAP_SECURE_URL="ldaps://ldap.example.com:636"
+    export LDAP_Password="ldappass"
+    export StackName="TestStack"
+    local overall_pass=true
+    local url
+    # Case 1: unset -> an empty <cluster/> (cluster disabled by the XSD default)
+    TEST_DIR=$(mktemp -d); cd "$TEST_DIR"; mkdir -p tmp/test-tak/certs/files
+    if ! bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1; then
+        echo "❌ FAIL: $test_name - script failed (unset)"; cat test_output.log; overall_pass=false
+    elif xmlstarlet sel -N c="http://bbn.com/marti/xml/config" -t -v "/c:Configuration/c:cluster/@enabled" "$TEST_DIR/CoreConfig.xml" 2>/dev/null | grep -q .; then
+        echo "❌ FAIL: $test_name - cluster has an enabled attribute without TAK_NATS_URL"; overall_pass=false
+    fi
+    rm -rf "$TEST_DIR"
+    # Case 2: one URL, and a list -> enabled="true" with natsURL, and the file validates against the XSD
+    for url in "nats://nats.tak-demo.local:4222" "nats://10.0.1.1:4222,nats://10.0.2.2:4222,nats://nats3:4222"; do
+        export TAK_NATS_URL="$url"
+        TEST_DIR=$(mktemp -d); cd "$TEST_DIR"; mkdir -p tmp/test-tak/certs/files
+        if ! bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1; then
+            echo "❌ FAIL: $test_name - script failed ($url)"; cat test_output.log; overall_pass=false
+        elif [[ "$(xmlstarlet sel -N c="http://bbn.com/marti/xml/config" -t -v "/c:Configuration/c:cluster/@enabled" "$TEST_DIR/CoreConfig.xml")" != "true" ]] || \
+             [[ "$(xmlstarlet sel -N c="http://bbn.com/marti/xml/config" -t -v "/c:Configuration/c:cluster/@natsURL" "$TEST_DIR/CoreConfig.xml")" != "$url" ]]; then
+            echo "❌ FAIL: $test_name - cluster element does not carry enabled=true and natsURL=$url"; grep '<cluster' "$TEST_DIR/CoreConfig.xml" || true; overall_pass=false
+        elif ! (cd "$SCRIPT_DIR" && ./validateConfig.sh "$TEST_DIR/CoreConfig.xml" > "$TEST_DIR/validation.log" 2>&1); then
+            echo "❌ FAIL: $test_name - XML validation failed ($url)"; cat "$TEST_DIR/validation.log"; overall_pass=false
+        fi
+        rm -rf "$TEST_DIR"
+    done
+    # Case 3: a value that is not a NATS URL stops the script, and nothing of it reaches the file
+    for url in 'http://nats:4222' 'nats://a"b:4222' 'nats://x/><evil:4222' 'nats://nats:4222;id' 'nats://'; do
+        export TAK_NATS_URL="$url"
+        TEST_DIR=$(mktemp -d); cd "$TEST_DIR"; mkdir -p tmp/test-tak/certs/files
+        if bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1; then
+            echo "❌ FAIL: $test_name - accepted TAK_NATS_URL=$url"; overall_pass=false
+        fi
+        rm -rf "$TEST_DIR"
+    done
+    unset TAK_NATS_URL
+    if [[ "$overall_pass" == "true" ]]; then
+        echo "✅ PASS: $test_name"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+    echo ""
+}
+test_cluster_nats
 # Test 14: Federation configuration is preserved across regeneration
 #
 # CoreConfig.xml is otherwise fully regenerated from the template + S3/CDK
