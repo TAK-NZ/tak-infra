@@ -266,9 +266,9 @@ describe('TakInfraStack', () => {
       expect(ignite.Image).toEqual(tak.Image);
       expect(ignite.Command).toEqual(['/opt/tak/scripts/ignite-server.sh']);
     });
-    test('tak-profile of the Ignite servers is set only when configured', () => {
-      expect(containerEnv(build({ enabled: true }), 'ignite').IGNITE_TAK_PROFILE).toBeUndefined();
-      expect(containerEnv(build({ enabled: true, ignite: { takProfile: 'messaging' } }), 'ignite').IGNITE_TAK_PROFILE).toBe('messaging');
+    test('the Ignite servers carry tak-profile messaging (TAK 5.9 places two replicated caches on such nodes), or the configured value', () => {
+      expect(containerEnv(build({ enabled: true }), 'ignite').IGNITE_TAK_PROFILE).toBe('messaging');
+      expect(containerEnv(build({ enabled: true, ignite: { takProfile: 'api' } }), 'ignite').IGNITE_TAK_PROFILE).toBe('api');
     });
     test('the TAK service is created after the Ignite service', () => {
       const t = build({ enabled: true });

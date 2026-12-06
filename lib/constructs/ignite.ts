@@ -113,7 +113,7 @@ export class Ignite extends Construct {
         FAILURE_DETECTION_MS: String(failureDetectionSeconds * 1000),
         // The rest of the memory is for the off-heap data region (20% of the RAM by default), the JVM and the thread stacks
         HEAP_MB: String(Math.floor(memoryMiB / 2)),
-        ...(settings.takProfile ? { IGNITE_TAK_PROFILE: settings.takProfile } : {}),
+        IGNITE_TAK_PROFILE: settings.takProfile ?? IGNITE_DEFAULTS.TAK_PROFILE,
       },
       logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: 'ignite' }),
       stopTimeout: Duration.seconds(30),

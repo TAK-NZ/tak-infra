@@ -107,8 +107,11 @@ export interface ContextEnvironmentConfig {
        */
       failureDetectionTimeoutSeconds?: number;
       /**
-       * Value of the node attribute `tak-profile` of the Ignite servers (`messaging` or `api`). TAK Server 5.9 places two replicated
-       * caches on the nodes whose `tak-profile` is messaging or api (IgniteCacheHolder$ProfileNodeFilter). Unset: no attribute.
+       * Value of the node attribute `tak-profile` of the Ignite servers (`messaging` or `api`). Default `messaging`. TAK Server 5.9 places
+       * two replicated caches (the user inbound and outbound group caches) on the nodes whose `tak-profile` is messaging or api
+       * (IgniteCacheHolder$ProfileNodeFilter). Without the attribute no server qualifies and the caches cannot start ("Failed to find
+       * affinity server node with data storage configuration", checked on Dev with 5.9-RELEASE-24); the TAK JVMs that start them are
+       * clients and never hold data.
        */
       takProfile?: string;
     };

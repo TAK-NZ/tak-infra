@@ -46,6 +46,8 @@ export const IGNITE_DEFAULTS = {
   MEMORY_MIB: 2048,
   /** TAK's own default (`igniteFailureDetectionTimeoutSeconds` in TAKIgniteConfig.xsd) */
   FAILURE_DETECTION_TIMEOUT_SECONDS: 600,
+  /** `tak-profile` attribute of the servers; TAK 5.9 places two replicated caches on nodes with profile messaging or api */
+  TAK_PROFILE: 'messaging',
 } as const;
 export const EFS_CONSTANTS = {
   PORT: 2049
