@@ -614,6 +614,9 @@ export class TakServer extends Construct {
       // No core dumps: a core file of a TAK Server JVM holds keys and passphrases in memory, and it would land on the
       // task's storage. Heap dumps on OutOfMemoryError (JVM flag) and the GC log are not affected.
       ulimits: [{ name: ecs.UlimitName.CORE, softLimit: 0, hardLimit: 0 }],
+      // start-jvms.sh stops the JVMs one at a time on SIGTERM (up to TAK_STOP_WAIT each: 10 s for the five JVMs of the single-node stack, 15 s in
+      // cluster mode), so the container needs more than the 30 s that ECS gives by default.
+      stopTimeout: Duration.seconds(60),
       essential: true
     };
 

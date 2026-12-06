@@ -247,6 +247,11 @@ describe('TakInfraStack', () => {
       expect(byRole(t, 'control')).toBeDefined();
       expect(named(t, '-TakControl')).toBeDefined();
     });
+    test('the TAK containers get 60 s to stop (start-jvms.sh stops the JVMs one at a time), in the single-node stack and in cluster mode', () => {
+      for (const cluster of [undefined, { enabled: false }, { enabled: true }]) {
+        for (const [, d] of takDefs(build(cluster))) expect(d.Properties.ContainerDefinitions[0].StopTimeout).toBe(60);
+      }
+    });
     test('the control service is one task that is replaced stop-first, and is not behind a load balancer', () => {
       const t = build({ enabled: true });
       const props = named(t, '-TakControl')![1].Properties;
