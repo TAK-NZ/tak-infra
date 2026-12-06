@@ -121,6 +121,8 @@ jobs:
         run: test/Ignite/test-write-ignite-config.sh
       - name: Test ignite-server.sh (Ignite server configuration for the cluster, #8)
         run: test/Ignite/test-ignite-server.sh
+      - name: Test ignite-healthcheck.sh (a frozen Ignite server is unhealthy, the wait for DNS is healthy)
+        run: test/Ignite/test-ignite-healthcheck.sh
       - name: Setup Go (enrollment signer)
         uses: actions/setup-go@v6
         with:

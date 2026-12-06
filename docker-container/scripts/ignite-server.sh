@@ -12,6 +12,7 @@
 #   DNS_WAIT_SECONDS       how long to wait for the own address in DNS, default 180
 #   IGNITE_TAK_PROFILE     optional: value of the node attribute `tak-profile` (see IgniteCacheHolder$ProfileNodeFilter)
 #   IGNITE_SERVER_XML      where to write the generated configuration (default /tmp/ignite-server.xml; for the tests)
+#   IGNITE_WAIT_MARKER     file that exists while the script waits for DNS (default /tmp/ignite-waiting-for-dns; read by ignite-healthcheck.sh)
 #
 # Ignite checks ONCE, when discovery starts, whether the addresses of the IP finder include the node's own address (ServerImpl.java,
 # 2.18.0). A node that fails the check never forms a cluster of its own (it can only join one). The Cloud Map record of a Fargate
@@ -64,6 +65,11 @@ ${attributes}
 </beans>
 XML
 [[ "${IGNITE_SERVER_XML_ONLY:-}" == "1" ]] && exit 0
+# The ECS health check of this task passes while this file exists (ignite-healthcheck.sh): ECS gives the Cloud Map record of a task with
+# a container health check only when the container is healthy, and the record is what this script waits for. Without the marker the
+# wait never ends (the JVM, which the health check asks, is not started yet).
+marker="${IGNITE_WAIT_MARKER:-/tmp/ignite-waiting-for-dns}"
+: > "${marker}"
 own="$(hostname -i | awk '{print $1}')"
 echo "Ignite - own address ${own}, discovery name ${DISCOVERY_HOST}${profile:+, tak-profile ${profile}}"
 waited=0
@@ -75,6 +81,7 @@ until getent ahostsv4 "${DISCOVERY_HOST}" | awk '{print $1}' | grep -qx "${own}"
     break
   fi
 done
+rm -f "${marker}"
 echo "Ignite - own address ${own} is in DNS after ${waited} s, starting"
 cd /opt/tak || exit 1
 # The TAK jars come with takserver.war (Spring Boot PropertiesLauncher, the way every TAK JVM starts); the main class is the Ignite
