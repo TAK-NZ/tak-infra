@@ -127,6 +127,12 @@ export interface ContextEnvironmentConfig {
       /** Fargate memory per server in MiB. Default 1024. */
       memoryMiB?: number;
     };
+    /**
+     * SPIKE (feasibility study tak-k8s-lease-emulation, #254): a one-task emulator of the Kubernetes Lease and Endpoints APIs, and
+     * `clusterKubernetes="true"` in `TAKIgniteConfig.xml`, so that TAK 5.9 runs its leased cluster work (outgoing federation, ...) on ECS.
+     * Needs `enabled`. Not in cdk.json: `--context clusterK8sApi=true`.
+     */
+    k8sApi?: { enabled: boolean };
   };
   /**
    * PKI settings for new stacks (#136, #171, #189).

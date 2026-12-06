@@ -103,7 +103,8 @@ function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['clu
   const natsDesiredCount = parseContextNumber(app.node.tryGetContext('natsDesiredCount'));
   const natsCpu = parseContextNumber(app.node.tryGetContext('natsCpu'));
   const natsMemoryMiB = parseContextNumber(app.node.tryGetContext('natsMemoryMiB'));
-  if (!base && enabled === undefined && desiredCount === undefined && cpu === undefined && memoryMiB === undefined &&
+  const k8sApi = parseContextBoolean(app.node.tryGetContext('clusterK8sApi'));
+  if (!base && k8sApi === undefined && enabled === undefined && desiredCount === undefined && cpu === undefined && memoryMiB === undefined &&
       failureDetectionTimeoutSeconds === undefined && takProfile === undefined && natsDesiredCount === undefined &&
       natsCpu === undefined && natsMemoryMiB === undefined) {
     return undefined;
@@ -125,6 +126,7 @@ function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['clu
       ...(natsCpu !== undefined ? { cpu: natsCpu } : {}),
       ...(natsMemoryMiB !== undefined ? { memoryMiB: natsMemoryMiB } : {}),
     },
+    ...(k8sApi !== undefined ? { k8sApi: { enabled: k8sApi } } : {}),
   };
 }
 /**

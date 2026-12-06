@@ -20,6 +20,7 @@ import { Route53 } from './constructs/route53';
 import { TakServer } from './constructs/tak-server';
 import { Ignite, igniteHostName } from './constructs/ignite';
 import { Nats, natsUrl } from './constructs/nats';
+import { K8sApiEmulator, K8S_API_HOST, K8S_API_PORT } from './constructs/k8s-api-emulator';
 import { WebTakOidcSetup } from './constructs/webtak-oidc-setup';
 
 // Utility imports
@@ -312,6 +313,15 @@ export class TakInfraStack extends cdk.Stack {
         description: 'Service discovery of the TAK Server cluster (Ignite servers)'
       });
     }
+    // SPIKE (#254): the Kubernetes API emulator, created before the TAK service so that the task can take its CA certificate and token
+    let k8sApi: K8sApiEmulator | undefined;
+    if (clusterNamespace && envConfig.cluster?.k8sApi?.enabled) {
+      k8sApi = new K8sApiEmulator(this, 'K8sApi', {
+        contextConfig: envConfig,
+        infrastructure,
+        igniteHost: igniteHostName(clusterNamespace.namespaceName)
+      });
+    }
     // Create ECS service
     const takServerService = new TakServer(this, 'TakServer', {
       environment: props.environment,
@@ -332,7 +342,8 @@ export class TakInfraStack extends cdk.Stack {
       database: database.cluster,
       containerImageUri,
       igniteHost: clusterNamespace ? igniteHostName(clusterNamespace.namespaceName) : undefined,
-      natsUrl: clusterNamespace ? natsUrl(clusterNamespace.namespaceName) : undefined
+      natsUrl: clusterNamespace ? natsUrl(clusterNamespace.namespaceName) : undefined,
+      k8sApi: k8sApi ? { host: K8S_API_HOST, port: K8S_API_PORT, caCert: k8sApi.caCert, token: k8sApi.token } : undefined
     });
     // The TAK JVMs are Ignite clients: the servers are created (and their records exist) before the TAK service starts
     if (clusterNamespace) {
@@ -352,6 +363,7 @@ export class TakInfraStack extends cdk.Stack {
       });
       takServerService.ecsService.node.addDependency(ignite.service);
       takServerService.ecsService.node.addDependency(nats.service);
+      if (k8sApi) takServerService.ecsService.node.addDependency(k8sApi.service);
       new CfnOutput(this, 'IgniteHost', {
         value: ignite.igniteHost,
         description: 'Cloud Map name of the Ignite servers (TAKIgniteConfig.xml igniteHost)',

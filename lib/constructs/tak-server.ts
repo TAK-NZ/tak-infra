@@ -106,6 +106,11 @@ export interface TakServerProps {
    * CoreConfig.xml. Unset: no cluster element, the single-node stack.
    */
   natsUrl?: string;
+  /**
+   * SPIKE (#254): the Kubernetes API emulator. The task gets the service account files TAK reads (write-ignite-config.sh) and
+   * `clusterKubernetes="true"`; KUBERNETES_SERVICE_HOST/PORT point at the emulator.
+   */
+  k8sApi?: { host: string; port: number; caCert: string; token: secretsmanager.ISecret };
 }
 
 /**
@@ -526,6 +531,11 @@ export class TakServer extends Construct {
         } : {}),
         ...(props.igniteHost ? { TAK_IGNITE_HOST: props.igniteHost } : {}),
         ...(props.natsUrl ? { TAK_NATS_URL: props.natsUrl } : {}),
+        ...(props.k8sApi ? {
+          KUBERNETES_SERVICE_HOST: props.k8sApi.host,
+          KUBERNETES_SERVICE_PORT: String(props.k8sApi.port),
+          TAK_K8S_API_CA_CERT: props.k8sApi.caCert
+        } : {}),
         ECS_Cluster_Name: props.infrastructure.ecsCluster.clusterName,
         ECS_Service_Name: `${Stack.of(this).stackName}-TakServer`,
         PostgresURL: `jdbc:postgresql://${props.network.databaseHostname}:5432/takserver`,
@@ -583,6 +593,7 @@ export class TakServer extends Construct {
         })
       },
       secrets: {
+        ...(props.k8sApi ? { TAK_K8S_API_TOKEN: ecs.Secret.fromSecretsManager(props.k8sApi.token) } : {}),
         PostgresUsername: ecs.Secret.fromSecretsManager(props.secrets.database, 'username'),
         PostgresPassword: ecs.Secret.fromSecretsManager(props.secrets.database, 'password'),
         ...(props.secrets.takserver.ldapServiceAccount && {
