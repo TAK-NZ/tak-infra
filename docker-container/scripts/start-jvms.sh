@@ -14,12 +14,14 @@
 # OCSP flags in patch-jvm-flags.py), so every role starts the JVMs with the same options and follows the release.
 #
 # Stopping: ECS sends SIGTERM to tini, which passes it to this script. Without a handler the script dies at once, tini exits, and the kernel
-# kills every JVM in the container without a shutdown hook: clients get a reset instead of a TLS close, and in a cluster a leased piece of
+# kills every JVM in the container without a shutdown hook (what a connected client sees is the same either way, see below), and in a cluster a leased piece of
 # work (an outgoing federation) is not handed back, so the other node waits for the lease to run out (20 to 30 s measured on Dev). With a
 # handler the JVMs are stopped ONE AT A TIME in the order above, each with SIGTERM and then at most TAK_STOP_WAIT seconds (default 10 for
 # `all`, 15 otherwise) before SIGKILL. The order matters: measured on Dev in a cluster, a messaging JVM stopped alone exited after 2 s and
 # handed its lease over 120 ms after SIGTERM, but with the API JVM stopped at the same moment it hung ("not all the cluster work stopped in
 # 10 seconds") and the lease only ran out 24 s later. CDK gives the container a stop timeout of 60 s (ECS default: 30 s).
+# Measured on Dev: a CoT client (TLS 1.3, port 8089) sees the same end of its connection after a SIGKILL of the messaging JVM and after the ordered
+# stop: the TCP connection closes without a TLS close notification ("unexpected EOF"), no reset. The messaging JVM does not send one on a graceful stop.
 # TAK_HOME and TAK_STOP_WAIT are for the tests.
 set -e
 role="${1:-${TAK_ROLE:-all}}"
