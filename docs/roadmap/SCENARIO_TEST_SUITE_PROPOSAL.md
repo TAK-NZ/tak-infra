@@ -151,24 +151,17 @@ cert/key for the duration of a test run rather than re-enrolling per test.
 
 ### Where this runs
 
-**Never against production.** Plug into `demo-deploy.yml`'s existing, literal
-placeholder:
-
+**Never against production.** Add a step after "Deploy Demo" in `demo-deploy.yml`. The old
+"Run Automated Tests" placeholder was removed when Demo stopped switching to the prod profile and back, so this
+would be a new step, for example:
 ```yaml
-- name: Run Automated Tests
-  run: |
-    echo "Placeholder for automated tests"
-    # TODO: Add health checks and integration tests
+- name: Run scenario tests
+  run: npm run test:scenario
 ```
-
-This step already runs after a real deploy, after a `sleep
-${{ vars.DEMO_TEST_DURATION }}` settling period, in the `demo` GitHub
-environment, against a stack deployed with **production configuration**
-(`--context envType=prod`) for realism, and is unconditionally followed by
-`revert-to-dev-test` (`if: always()`) — so a failing scenario suite here doesn't
-strand the demo environment in a bad state. This is close to an ideal existing
-insertion point; no new environment or pipeline stage is needed for Tier 1.
-
+It would run after a real deploy, in the `demo` GitHub environment, against the Demo stack, which stays on the
+`dev-test` profile. A failing run leaves Demo as it is: there is no revert job any more, so a failing suite does
+not strand the environment in another profile. This is a close fit: no new environment or pipeline stage is
+needed for Tier 1.
 `production-deploy.yml` has no equivalent post-deploy test step today. Adding one
 there is a separate, later decision — Tier 1i's job is to prove the suite is
 reliable in `demo` first.
@@ -236,6 +229,6 @@ true (post-deploy in `demo-deploy.yml`), never in the fast pre-deploy CI gate.
 
 If this direction looks right: implement Tier 1 only (3 scenarios,
 `cot-client.ts`, static test identities via Option A), wire it into
-`demo-deploy.yml`'s existing placeholder, and treat it as a checkpoint before
+a new post-deploy step in `demo-deploy.yml`, and treat it as a checkpoint before
 committing to Tier 2's larger scope (mission sync, programmatic cert
 enrollment).
