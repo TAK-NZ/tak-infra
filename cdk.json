@@ -84,11 +84,6 @@
         "useTakServerLoginPage": true,
         "hideAuthentikApp": true
       },
-      "bedrock": {
-        "knowledgeBases": [
-          "nema-cdem"
-        ]
-      },
       "pki": {
         "kmsCa": {
           "enabled": true,
@@ -161,11 +156,6 @@
         "signingKeyName": "TAK Server OIDC signing key",
         "useTakServerLoginPage": true,
         "hideAuthentikApp": true
-      },
-      "bedrock": {
-        "knowledgeBases": [
-          "nema-cdem"
-        ]
       },
       "pki": {
         "kmsCa": {

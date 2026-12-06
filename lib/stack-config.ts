@@ -86,7 +86,7 @@ export interface ContextEnvironmentConfig {
   };
   /**
    * Multi-node cluster (#6). Unset or `enabled: false` is today's single-node stack: the messaging JVM is the Ignite server inside
-   * the one TAK task. With `enabled` the stack adds an Ignite server tier (an ECS service of the stock Apache Ignite distribution,
+   * the one TAK task. With `enabled` the stack adds an Ignite server tier (an ECS service run from the TAK Server image,
    * #8) behind a Cloud Map name, and the TAK JVMs run as Ignite clients of it (`TAKIgniteConfig.xml` with `clusterEnabled`).
    * Not in cdk.json: switch it on with `--context clusterEnabled=true`. Cluster mode also needs NATS (#9) and more than one TAK task
    * (#125) to be a cluster; the Ignite tier alone can be checked first.
@@ -115,14 +115,6 @@ export interface ContextEnvironmentConfig {
        */
       takProfile?: string;
     };
-  };
-  /**
-   * TAK-GPT Bedrock knowledge bases to create (S3 Vectors storage). Each name is also the folder
-   * the source documents are read from: `bedrock-kb/<name>/` in the TAK Images bucket.
-   * Unset or empty creates none.
-   */
-  bedrock?: {
-    knowledgeBases?: string[];
   };
   /**
    * PKI settings for new stacks (#136, #171, #189).

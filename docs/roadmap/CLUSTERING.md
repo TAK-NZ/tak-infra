@@ -3,7 +3,7 @@
 > **Status: not implemented.** This is a design/roadmap document, not a
 > description of the current deployment. All work described here is tracked
 > in GitHub issue [#6](https://github.com/TAK-NZ/tak-infra/issues/6) and its
-> sub-issues (#7, #8, #9, #124, #125, #126, #127). Check those issues for
+> sub-issues (#7, #8, #9, #124, #125, #126, #127, #247). Check those issues for
 > current status before assuming anything below is built. This doc lives in
 > `docs/roadmap/` specifically to keep unimplemented design work visually and
 > physically separate from `docs/` (which documents the system as it actually
@@ -22,7 +22,6 @@ testable.
 
 ```
 CURRENT STATE                          TARGET STATE
-
 ┌─────────────────────────┐            ┌──────────────────────────────────────────────┐
 │   ECS Task (1 task)     │            │  ECS Service: TAK nodes (N tasks)            │
 │                         │            │  ┌─────────────┐  ┌─────────────┐           │
@@ -34,12 +33,16 @@ CURRENT STATE                          TARGET STATE
 │  ├── TAK API            │            │  │  - Plugins  │  │  - Plugins  │           │
 │  ├── TAK Messaging      │            │  │  - Retention│  │  - Retention│           │
 │  ├── TAK Plugins        │            │  │  - Config   │  │  - Config   │           │
-│  ├── TAK Retention      │            │  └──────┬──────┘  └──────┬──────┘           │
-│  └── TAK Config         │            │         │  Ignite cluster │                  │
-│                         │            │         └────────┬────────┘                  │
-│  Aurora Serverless v2   │            └──────────────────┼───────────────────────────┘
-│  (1 writer)             │                               │
-└─────────────────────────┘            ┌──────────────────▼───────────────────────────┐
+│  ├── TAK Retention      │            │  │  (every JVM is an Ignite client)    │
+│  └── TAK Config         │            │  └──────┬──────┘  └──────┬──────┘           │
+│                         │            │         └───────┬────────┘                  │
+│  Aurora Serverless v2   │            └─────────────────┼────────────────────────────┘
+│  (1 writer)             │                              │ Cloud Map name ignite.<ns>
+└─────────────────────────┘            ┌─────────────────▼────────────────────────────┐
+                                       │  ECS Service: Ignite servers (2-3 tasks)     │
+                                       │  stock Apache Ignite 2.18.0                  │
+                                       └─────────────────┬────────────────────────────┘
+                                       ┌─────────────────▼────────────────────────────┐
                                        │  Supporting infrastructure                   │
                                        │  - Aurora PostgreSQL (multi-AZ)              │
                                        │  - NATS cluster, 3 nodes (no single point    │
@@ -108,107 +111,132 @@ rotation) that don't exist yet but will need the same mechanism.
 
 ---
 
-## Phase 2: Ignite Cluster Discovery via Cloud Map DNS
+## Phase 2: Ignite Server Tier and Discovery via Cloud Map DNS
 
-> **Revised.** The original design below emulated a Kubernetes API (Lambda +
-> internal NLB + private Route 53 zone translating Cloud Map lookups into
-> fake Kubernetes `Endpoints` JSON) so that Ignite's
-> `TcpDiscoveryKubernetesIpFinder` could be used outside real Kubernetes. That
-> approach is **not used** — see tracking issue
-> [#8](https://github.com/TAK-NZ/tak-infra/issues/8) for the corrected
-> design. It also would not have worked as originally scoped: TAK Server's
-> own discovery code has no `TcpDiscoverySharedFsIpFinder` wiring at all, and
-> `TcpDiscoveryKubernetesIpFinder` carries an unresolved TLS-trust question
-> the simpler approach avoids entirely.
+> **Revised twice.** The first design emulated a Kubernetes API (Lambda + internal NLB +
+> private Route 53 zone) so that `TcpDiscoveryKubernetesIpFinder` could be used outside Kubernetes.
+> That is not used. The second design had every TAK task register in Cloud Map and discover its
+> peers. The source and the feasibility study
+> [ignite-cloudmap-discovery](https://github.com/TAK-NZ/feasibility-studies/pull/1) (tracking
+> issues [#124](https://github.com/TAK-NZ/tak-infra/issues/124) and
+> [#8](https://github.com/TAK-NZ/tak-infra/issues/8)) show that does not work, so this phase now
+> builds a separate Ignite server tier.
 
 ### Goal
-Enable Apache Ignite cluster discovery to work across ECS tasks using AWS-native
-service discovery, without any changes to TAK Server source code.
 
-### Chosen approach: `TcpDiscoveryVmIpFinder` + Cloud Map DNS name
+Run Apache Ignite server nodes as their own ECS service and let the TAK tasks find them through an
+AWS Cloud Map DNS name, without changes to TAK Server source code.
 
-TAK Server's actual discovery code
-(`IgniteConfigurationHolder.getIgniteConfiguration()`, in
-`tak.server.ignite`) only implements two IP finders, selected by
-`TAKIgniteConfig.xml`'s `clusterKubernetes` attribute:
+### Why a server tier
 
-- `clusterKubernetes="true"` → `TcpDiscoveryKubernetesIpFinder` (real
-  Kubernetes API calls — not used here)
-- `clusterKubernetes="false"` → `TcpDiscoveryVmIpFinder`, built from
-  `igniteHost` + `igniteNonMulticastDiscoveryPort`/`PortCount`. Internally
-  this just calls `ipFinder.setAddresses(Arrays.asList(host + ":" + portRange))`.
+With `clusterEnabled="true"` every TAK process (config, messaging, api, retention, plugins) is an
+Ignite **client** (`IgniteConfigurationHolder.getIgniteConfiguration`, `setClientMode(true)`; source
+5.7-RELEASE-14), so a cluster needs Ignite server nodes of its own. The vendor's Kubernetes package
+(`takserver-cluster`) runs the stock Apache Ignite distribution as separate server pods. In
+standalone mode `igniteHost` is also the node's own bind address (`setLocalHost`), so one DNS name for
+N all-in-one tasks cannot be used there. With `clusterEnabled` unset the stack stays as today: the
+messaging JVM is the Ignite server inside the single task.
 
-Confirmed against Ignite 2.17.0 source (the version pinned in this fork's
-`gradle.properties`): `TcpDiscoveryVmIpFinder.getRegisteredAddresses()` calls
-`InetAddress.getAllByName(host)` **fresh on every discovery attempt** — it
-does not cache resolved IPs, and `getAllByName` returns *all* current A
-records for a hostname. So pointing `igniteHost` at a Cloud Map (ECS Service
-Discovery) DNS name that resolves to every current task's IP should give
-Ignite a live, self-updating peer list, with zero custom adapter code.
+### Ignite version
 
-**This assumption is unverified against real ECS networking/DNS-propagation
-timing** — see the spike issue
-[#124](https://github.com/TAK-NZ/tak-infra/issues/124) before building the
-CDK implementation below.
+**2.18.0**, the version in `takserver-docker-hardened-5.9-RELEASE-24.zip` (`ignite-core-2.18.0.jar` in
+`takserver.war`). Earlier text named 2.17.0, the version of TAK Server 5.7. Server and TAK clients must
+be the same version, so the Ignite image version follows `takserver.version` in `cdk.json`.
 
-### Components to build (pending #124)
+### Discovery: `TcpDiscoveryVmIpFinder` + Cloud Map DNS name
 
-#### 2a. Cloud Map namespace and service
+TAK's cluster-mode code (`clusterKubernetes="false"`) builds a `TcpDiscoveryVmIpFinder` from
+`igniteHost` + `igniteNonMulticastDiscoveryPort`/`PortCount`: the address list is
+`<igniteHost>:47500..47600`. Pointing `igniteHost` at a Cloud Map A record that resolves to every
+Ignite server task gives the TAK JVMs a live peer list. Checked on Dev with Ignite 2.18.0: two server
+tasks form a cluster, a replacement joins on its own after a graceful stop or a `kill -9`, and a
+client configured like TAK's cluster mode joins in 7 to 10 s.
 
-Enable ECS Service Discovery on the TAK ECS service. Each task registers its
-private IP in Cloud Map under the service name `takserver-ignite`.
+### Three conditions (from the study, all required)
+
+1. **Wait for the own address in DNS.** The Ignite entrypoint waits until the Cloud Map name resolves to
+   the task's own IP before it starts Ignite. Ignite checks once, at discovery start, whether the
+   finder's addresses contain the node's own address (`ServerImpl.java:476`, 2.18.0); a node that fails
+   the check never forms a cluster of its own. A Fargate task's record appears 15 to 30 s after the
+   process starts. Without the wait, two servers started on an empty cluster never form one.
+2. **Allow the port ranges, not single ports.** TAK probes 100 discovery ports per address and each TAK
+   JVM is its own Ignite node on the next communication port. A probe to a port the security group
+   drops (instead of refusing) hangs the join for minutes.
+3. **Choose `failureDetectionTimeout` on the servers on purpose.** TAK's default is 600 s. A killed
+   JVM is noticed in 2 s, but a frozen server blocks joins for the whole timeout (a client joined after
+   541 s at 600 s and after 36 s at 30 s). The value is decided with
+   [#127](https://github.com/TAK-NZ/tak-infra/issues/127).
+
+### Components to build
+
+#### 2a. Ignite server ECS service
+
+A Fargate service `ignite` (2 tasks in dev-test, 3 in prod until #127 says otherwise) from an image
+built in tak-infra: the Apache binary distribution of the pinned version, checksum verified (the study's
+`docker/Dockerfile` is the starting point). Server configuration: `TcpDiscoverySpi` with the
+`igniteHost:47500..47600` finder, `failureDetectionTimeout` from `cdk.json`. Needs an ECS health check
+that notices a frozen JVM (a TCP connect to 47500 still succeeds on a frozen JVM) and the file log
+(`/opt/ignite/work/log`) shipped to CloudWatch.
+
+#### 2b. Cloud Map namespace and service
 
 ```typescript
-// In tak-server.ts ECS service definition
+// ignite service in the ECS service definition
 cloudMapOptions: {
-  name: 'takserver-ignite',
+  name: 'ignite',
   cloudMapNamespace: privateNamespace,
   dnsRecordType: servicediscovery.DnsRecordType.A,
   dnsTtl: Duration.seconds(10)
 }
 ```
 
-#### 2b. TAKIgniteConfig.xml cluster settings
+#### 2c. TAKIgniteConfig.xml cluster settings
 
-`clusterEnabled`, `clusterKubernetes`, `igniteHost`, and `igniteClusterNamespace`
-are all attributes on `TAKIgniteConfig.xml`'s root `<TAKIgniteConfiguration/>`
-element (confirmed via `TAKIgniteConfig.xsd` and
-`IgniteConfigurationHolder.java` — **not** `CoreConfig.xml`, and not an
-environment variable read directly; whatever generates `TAKIgniteConfig.xml`
-needs to write these). This resolves the doc's original Open Question #5.
+`clusterEnabled`, `clusterKubernetes`, `igniteHost` and `igniteClusterNamespace` are attributes on
+`TAKIgniteConfig.xml`'s root `<TAKIgniteConfiguration/>` element (`TAKIgniteConfig.xsd`,
+`IgniteConfigurationHolder.java`), not `CoreConfig.xml` and not an environment variable.
+`start-tak.sh` already creates the file before any JVM starts (it copies the example file); in cluster
+mode it writes:
 
 ```xml
 <TAKIgniteConfiguration xmlns="http://bbn.com/marti/xml/config"
                         clusterEnabled="true"
                         clusterKubernetes="false"
-                        igniteHost="takserver-ignite.{{NAMESPACE}}.local"/>
+                        igniteHost="ignite.{{NAMESPACE}}"/>
 ```
 
-#### 2c. Security group rules
+#### 2d. Security group rules
 
-New ports required for Ignite inter-node communication (ECS security group,
-inbound from self):
+Self-referencing on the Ignite and TAK task security groups, in both directions between them:
 
 | Port | Protocol | Purpose |
 |------|----------|---------|
-| 47100 | TCP | Ignite communication SPI |
-| 47500 | TCP | Ignite discovery SPI |
+| 47500-47600 | TCP | Ignite discovery SPI |
+| 47100-47200 | TCP | Ignite communication SPI |
 
 Add to `lib/utils/constants.ts`:
+
 ```typescript
 export const IGNITE_PORTS = {
   DISCOVERY: 47500,
   COMMUNICATION: 47100,
+  RANGE: 100,
 } as const;
 ```
 
+### Open points
+
+- Cache backups: the study cache had none, so entries on a stopped server were lost. Check what the TAK
+  caches configure and whether the server count has to follow.
+- The study used a stand-in client. The real TAK 5.9 JVMs (Java 25, TAK's caches and services, the
+  `forClients().forAttribute(profile)` lookups) are checked when Phase 4 runs.
+
 ### Verification
-- Deploy 2-node cluster
-- Confirm both nodes appear in Cloud Map
-- Confirm Ignite logs show successful cluster formation (`Topology snapshot [ver=2, ...]`)
-- Kill one node, confirm ECS replacement is picked up without manual restart and
-  topology re-stabilizes (validates the DNS-refresh assumption above under
-  real conditions)
+
+- Deploy the Ignite servers and confirm `Topology snapshot [ver=N, ... servers=2 ...]` in their logs
+- A cold start of the whole stack (Ignite servers and TAK tasks together) forms the cluster
+- Kill and replace one Ignite server (graceful and `kill -9`); the TAK tasks stay connected
+- Freeze one Ignite server; the health check replaces it and joins resume within the chosen timeout
 
 ---
 
@@ -337,7 +365,7 @@ cluster and sharing state via NATS JetStream.
 
 ### Prerequisites
 - Phase 1 complete (init logic cluster-safe, schema migration confirmed safe by default)
-- Phase 2 complete (Ignite discovery working)
+- Phase 2 complete (Ignite server tier running, TAK tasks find it through Cloud Map)
 - Phase 3 complete (NATS cluster running)
 
 ### Schema migration in a cluster
@@ -384,12 +412,12 @@ second task automatically registers it in all target groups.
 }
 ```
 
-For production, `desiredCount: 3` provides full Ignite cluster redundancy (one node can fail
-without losing quorum).
+For production, `desiredCount: 3` gives headroom for one TAK node to fail. Ignite redundancy comes from
+the separate Ignite server service of Phase 2, not from the TAK node count.
 
 ### Verification
 - Deploy 2-node cluster
-- Confirm both nodes join the same Ignite cluster (`Topology snapshot [ver=2, servers=2]`)
+- Confirm every TAK JVM of both nodes joins the same Ignite cluster as a client (`Topology snapshot [... servers=2, clients=N]` on the Ignite servers)
 - Confirm CoT messages sent to node 1 are visible on node 2
 - Confirm a node replacement does not drop connected clients on the surviving node
 - Confirm schema migration runs exactly once during a fresh deployment
@@ -405,7 +433,7 @@ trail. Kept here for historical record:
 
 | # | Question | Resolution |
 |---|----------|--------|
-| 1 | Does `TcpDiscoveryKubernetesIpFinder` verify TLS certs? | Moot — this finder is no longer used. Phase 2 now uses `TcpDiscoveryVmIpFinder` + Cloud Map DNS, which has no TLS component. |
+| 1 | Does `TcpDiscoveryKubernetesIpFinder` verify TLS certs? | Moot — this finder is no longer used. Phase 2 uses `TcpDiscoveryVmIpFinder` + Cloud Map DNS, which has no TLS component. |
 | 2 | What is the exact CoreConfig.xml schema for the `<cluster>` element in TAK 5.6? | Confirmed: `enabled`, `natsURL`, `natsClusterID`, `kubernetes`, `cacheConfig`, `metricsIntervalDelaySeconds`, `metricsIntervalSeconds` (`CoreConfig.xsd`). Note this is a different file from `TAKIgniteConfig.xml`, which holds the Ignite-specific `clusterEnabled`/`clusterKubernetes`/`igniteHost`/`igniteClusterNamespace` attributes (see Phase 2). |
 | 3 | Does TAK 5.6 support NATS as a messaging backend, and what is the CoreConfig element? | Yes, confirmed real and wired up (`ClusterManager.java`, `PluginStarter.java`) — plain NATS pub/sub, not JetStream. See Phase 3. |
 | 4 | Does Flyway in SchemaManager have distributed locking enabled by default? | Yes — confirmed via `UpgradeCommand.java`, no lock config overridden. See Phase 1/4. |
@@ -422,7 +450,8 @@ trail. Kept here for historical record:
 | Cloud Map namespace | — | ✅ New | ✅ Extended | — |
 | NATS ECS service (3-node, fixed) | — | — | ✅ New | — |
 | NATS EFS access points (×3, only if JetStream durability wanted) | — | — | Optional | — |
-| Ignite security group rules | — | ✅ New | — | — |
+| Ignite ECS service (2-3 servers) and image | — | ✅ New | — | — |
+| Ignite security group rules (47500-47600, 47100-47200) | — | ✅ New | — | — |
 | NATS security group rules | — | — | ✅ New | — |
 | Aurora instance count | 1 | 1 | 1 | 2 (recommended) — see [#126](https://github.com/TAK-NZ/tak-infra/issues/126) for writer-failover RTO |
 | TAKIgniteConfig.xml cluster attrs | — | ✅ Updated | — | — |

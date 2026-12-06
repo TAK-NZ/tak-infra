@@ -71,10 +71,6 @@ export function applyContextOverrides(
       ...baseConfig.docker,
       takImageTag: app.node.tryGetContext('takImageTag') ?? baseConfig.docker?.takImageTag,
     },
-    bedrock: {
-      ...baseConfig.bedrock,
-      knowledgeBases: parseContextList(app.node.tryGetContext('bedrockKnowledgeBases')) ?? baseConfig.bedrock?.knowledgeBases,
-    },
     cluster: applyClusterOverrides(app, baseConfig.cluster),
     pki: applyPkiOverrides(app, baseConfig.pki, app.node.tryGetContext('stackName') ?? baseConfig.stackName),
   };
