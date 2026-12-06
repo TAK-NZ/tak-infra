@@ -116,7 +116,7 @@ describe('TakInfraStack', () => {
       return Template.fromStack(stack);
     };
     const services = (t: Template) => Object.values(t.findResources('AWS::ECS::Service')) as any[];
-    const igniteService = (t: Template) => services(t).find(s => (s.Properties.ServiceRegistries ?? []).length > 0);
+    const igniteService = (t: Template) => services(t).find(s => String(s.Properties.ServiceName).endsWith('-Ignite'));
     const takService = (t: Template) => services(t).find(s => (s.Properties.LoadBalancers ?? []).length > 0);
     const containerEnv = (t: Template, serviceName: 'ignite' | 'tak') => {
       const defs = Object.values(t.findResources('AWS::ECS::TaskDefinition')) as any[];
@@ -213,6 +213,66 @@ describe('TakInfraStack', () => {
       // ... and only that service waits: not every other resource of the TAK construct (roles, keys, alarms)
       const takDependsOnIgnite = Object.values(t.toJSON().Resources).filter((r: any) => JSON.stringify(r.DependsOn ?? []).includes(igniteId));
       expect(takDependsOnIgnite).toHaveLength(1);
+    });
+  });
+  describe('NATS servers for cluster mode (#9)', () => {
+    const build = (cluster?: any) => {
+      const stack = new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
+        environment: 'dev-test',
+        envConfig: { ...MOCK_CONFIGS.DEV_TEST, cluster },
+        env: { account: '123456789012', region: 'ap-southeast-2' }
+      });
+      return Template.fromStack(stack);
+    };
+    const services = (t: Template) => Object.values(t.findResources('AWS::ECS::Service')) as any[];
+    const natsService = (t: Template) => services(t).find(s => String(s.Properties.ServiceName).endsWith('-Nats'));
+    const takService = (t: Template) => services(t).find(s => (s.Properties.LoadBalancers ?? []).length > 0);
+    const taskDef = (t: Template, name: string) =>
+      (Object.values(t.findResources('AWS::ECS::TaskDefinition')) as any[]).find(d => d.Properties.ContainerDefinitions[0].Name === name);
+    const env = (t: Template, name: string) =>
+      Object.fromEntries((taskDef(t, name).Properties.ContainerDefinitions[0].Environment as any[]).map(e => [e.Name, e.Value]));
+    const natsRules = (t: Template) => [
+      ...Object.values(t.findResources('AWS::EC2::SecurityGroupIngress')),
+      ...Object.values(t.findResources('AWS::EC2::SecurityGroupEgress'))
+    ].map((r: any) => r.Properties).filter((r: any) => r.FromPort === 4222 || r.FromPort === 6222);
+    test('creates nothing and sets no NATS URL without cluster mode', () => {
+      for (const cluster of [undefined, { enabled: false }]) {
+        const t = build(cluster);
+        expect(natsService(t)).toBeUndefined();
+        expect(env(t, 'TakServer').TAK_NATS_URL).toBeUndefined();
+        expect(natsRules(t)).toHaveLength(0);
+      }
+    });
+    test('enabled: 3 NATS servers registered as nats.<namespace>, and the URL for the TAK task', () => {
+      const t = build({ enabled: true });
+      expect(natsService(t).Properties.DesiredCount).toBe(3);
+      t.hasResourceProperties('AWS::ServiceDiscovery::Service', { Name: 'nats', DnsConfig: { DnsRecords: [{ Type: 'A', TTL: 10 }] } });
+      expect(env(t, 'TakServer').TAK_NATS_URL).toBe('nats://nats.tak-devtest.local:4222');
+      expect(env(t, 'Nats').NATS_ROUTE_HOST).toBe('nats.tak-devtest.local');
+    });
+    test('the settings: server count and size', () => {
+      const t = build({ enabled: true, nats: { desiredCount: 5, cpu: 1024, memoryMiB: 2048 } });
+      expect(natsService(t).Properties.DesiredCount).toBe(5);
+      expect(taskDef(t, 'Nats').Properties.Cpu).toBe('1024');
+      expect(taskDef(t, 'Nats').Properties.Memory).toBe('2048');
+      expect(() => build({ enabled: true, nats: { desiredCount: 0 } })).toThrow(/desiredCount/);
+    });
+    test('the TAK tasks reach port 4222, the servers route on 6222 among themselves, and no rule opens either to an address range', () => {
+      const rules = natsRules(build({ enabled: true }));
+      expect(rules.filter(r => r.FromPort === 4222)).toHaveLength(2);  // TAK egress, NATS ingress
+      expect(rules.filter(r => r.FromPort === 6222)).toHaveLength(2);  // NATS ingress and egress, from and to itself
+      expect(JSON.stringify(rules)).not.toContain('CidrIp');
+    });
+    test('the health check asks the monitoring port of the server, and the rolling update never goes below the desired count', () => {
+      const t = build({ enabled: true });
+      expect(taskDef(t, 'Nats').Properties.ContainerDefinitions[0].HealthCheck.Command[1]).toContain('http://127.0.0.1:8222/healthz');
+      expect(natsService(t).Properties.DeploymentConfiguration).toMatchObject({ MinimumHealthyPercent: 100, MaximumPercent: 200 });
+    });
+    test('only the TAK service waits for the NATS service', () => {
+      const t = build({ enabled: true });
+      const natsId = Object.keys(t.findResources('AWS::ECS::Service')).find(id => t.findResources('AWS::ECS::Service')[id] === natsService(t))!;
+      expect(JSON.stringify(takService(t).DependsOn)).toContain(natsId);
+      expect(Object.values(t.toJSON().Resources).filter((r: any) => JSON.stringify(r.DependsOn ?? []).includes(natsId))).toHaveLength(1);
     });
   });
   describe('Root CA and Intermediate CA keys in KMS (#136)', () => {

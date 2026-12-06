@@ -243,18 +243,22 @@ describe('Context Overrides: cluster (#8)', () => {
   });
   test('--context clusterEnabled=true switches it on with the default settings', () => {
     const result = applyContextOverrides(appWith({ clusterEnabled: 'true' }), MOCK_CONFIGS.DEV_TEST);
-    expect(result.cluster).toEqual({ enabled: true, ignite: {} });
+    expect(result.cluster).toEqual({ enabled: true, ignite: {}, nats: {} });
   });
   test('the Ignite settings are numbers', () => {
     const result = applyContextOverrides(appWith({
       clusterEnabled: 'true', igniteDesiredCount: '3', igniteCpu: '2048', igniteMemoryMiB: '4096', igniteFailureDetectionTimeoutSeconds: '30', igniteTakProfile: 'messaging'
     }), MOCK_CONFIGS.DEV_TEST);
-    expect(result.cluster).toEqual({ enabled: true, ignite: { desiredCount: 3, cpu: 2048, memoryMiB: 4096, failureDetectionTimeoutSeconds: 30, takProfile: 'messaging' } });
+    expect(result.cluster).toEqual({ enabled: true, ignite: { desiredCount: 3, cpu: 2048, memoryMiB: 4096, failureDetectionTimeoutSeconds: 30, takProfile: 'messaging' }, nats: {} });
   });
   test('false switches off a setting of the configuration', () => {
     const base = { ...MOCK_CONFIGS.DEV_TEST, cluster: { enabled: true, ignite: { desiredCount: 3 } } };
-    expect(applyContextOverrides(appWith({ clusterEnabled: 'false' }), base).cluster).toEqual({ enabled: false, ignite: { desiredCount: 3 } });
-    expect(applyContextOverrides(appWith({}), base).cluster).toEqual({ enabled: true, ignite: { desiredCount: 3 } });
+    expect(applyContextOverrides(appWith({ clusterEnabled: 'false' }), base).cluster).toEqual({ enabled: false, ignite: { desiredCount: 3 }, nats: {} });
+    expect(applyContextOverrides(appWith({}), base).cluster).toEqual({ enabled: true, ignite: { desiredCount: 3 }, nats: {} });
+  });
+  test('the NATS settings are numbers', () => {
+    const result = applyContextOverrides(appWith({ clusterEnabled: 'true', natsDesiredCount: '5', natsCpu: '1024', natsMemoryMiB: '2048' }), MOCK_CONFIGS.DEV_TEST);
+    expect(result.cluster?.nats).toEqual({ desiredCount: 5, cpu: 1024, memoryMiB: 2048 });
   });
   test('a setting without clusterEnabled does not switch the cluster on', () => {
     expect(applyContextOverrides(appWith({ igniteDesiredCount: '3' }), MOCK_CONFIGS.DEV_TEST).cluster?.enabled).toBe(false);
