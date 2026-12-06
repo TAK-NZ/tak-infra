@@ -14,9 +14,12 @@
 #
 # Stopping (node and control): ECS sends SIGTERM to tini, which passes it to this script. Without a handler the script dies at once, tini
 # exits, and the kernel kills every JVM in the container without a shutdown hook, so a leased piece of work (an outgoing federation) is not
-# handed back and the other node waits for the lease to run out (about 30 s measured on Dev). With a handler the JVMs get SIGTERM, close
-# down (the messaging JVM released its lease 120 ms after SIGTERM and was gone after 2 s), and a JVM that has not stopped after
-# TAK_STOP_WAIT seconds (default 20, below the 30 s that ECS gives a container) is killed. `all` is not changed: configureInDocker.sh of the release.
+# handed back and the other node waits for the lease to run out (about 30 s measured on Dev). With a handler the JVMs are stopped ONE AT A
+# TIME, messaging first on a node (control: plugin manager, retention, then config), each with SIGTERM and then at most TAK_STOP_WAIT seconds
+# (default 15) before SIGKILL. The order matters: measured on Dev, a messaging JVM stopped alone exited after 2 s and handed its lease over
+# 120 ms after SIGTERM, but with the API JVM stopped at the same moment it hung ("not all the cluster work stopped in 10 seconds") and the
+# lease only ran out 24 s later. In cluster mode the container gets a stop timeout of 60 s from CDK (ECS default: 30 s). `all` is not
+# changed: it is configureInDocker.sh of the release.
 # TAK_HOME and TAK_STOP_WAIT are for the tests.
 set -e
 role="${1:-${TAK_ROLE:-all}}"
@@ -35,18 +38,33 @@ cd "${home}"
 # Heap sizes and JVM options of the release. Not under set -u: setenv.sh tests variables that may be unset.
 . ./setenv.sh
 pids=""
-# Passes SIGTERM (or SIGINT) to the JVMs of this role and waits for them, then ends
+# Is the process there and not a zombie (a child that has ended and has not been waited for is still in /proc)?
+jvm_running() {
+  [ -r "/proc/$1/status" ] && ! grep -q '^State:[[:space:]]*Z' "/proc/$1/status"
+}
+# Stops the JVMs of this role one at a time (see the top of the file), then ends
 stop_jvms() {
   trap '' TERM INT
-  echo "start-jvms: stopping the JVMs (${pids# })"
-  # shellcheck disable=SC2086  # a list of process ids
-  kill -TERM ${pids} 2> /dev/null || true
-  # shellcheck disable=SC2086
-  ( sleep "${TAK_STOP_WAIT:-20}"; kill -KILL ${pids} 2> /dev/null ) &
-  timer=$!
-  # shellcheck disable=SC2086
-  wait ${pids} 2> /dev/null || true
-  kill "${timer}" 2> /dev/null || true
+  patience="${TAK_STOP_WAIT:-15}"
+  order="${pids}"
+  if [ "${role}" = "control" ]; then
+    order=""
+    for pid in ${pids}; do order="${pid} ${order}"; done
+  fi
+  for pid in ${order}; do
+    jvm_running "${pid}" || continue
+    echo "start-jvms: stopping JVM ${pid} ($(tr '\0' ' ' < "/proc/${pid}/cmdline" | grep -o 'spring.profiles.active=[a-z]*\|takserver-[a-z]*.jar' | head -1))"
+    kill -TERM "${pid}" 2> /dev/null || true
+    ticks=0
+    while jvm_running "${pid}" && [ "${ticks}" -lt $((patience * 5)) ]; do
+      sleep 0.2
+      ticks=$((ticks + 1))
+    done
+    if jvm_running "${pid}"; then
+      echo "start-jvms: JVM ${pid} did not stop in ${patience} s, killing it"
+      kill -KILL "${pid}" 2> /dev/null || true
+    fi
+  done
   echo "start-jvms: the JVMs have stopped"
   exit 0
 }

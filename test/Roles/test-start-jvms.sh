@@ -65,8 +65,8 @@ assert_eq "no api" "$(has 'profiles.active=api')" "0"
 echo "== a role that does not exist"
 assert_eq "refused" "$(run_role frontend)" "1"
 assert_eq "nothing started" "$(calls | wc -l)" "0"
-echo "== SIGTERM: the JVMs are told to stop, waited for, and a stubborn one is killed"
-# A JVM that records its SIGTERM and needs a moment to stop, and one that ignores SIGTERM
+echo "== SIGTERM: the JVMs are stopped one at a time, messaging before api, and a stubborn one is killed"
+# Fake JVMs that log when they get SIGTERM and when they have stopped: messaging needs a second to stop, api ignores SIGTERM
 cat > "${WORK}/bin/java" <<SH
 #!/bin/sh
 case "\$*" in
@@ -74,15 +74,14 @@ case "\$*" in
     trap 'echo "messaging TERM" >> "${WORK}/term.log"; sleep 1; echo "messaging stopped" >> "${WORK}/term.log"; exit 0' TERM
     ;;
   *profiles.active=api*)
-    trap '' TERM
-    echo "api started" >> "${WORK}/term.log"
+    trap 'echo "api TERM (ignored)" >> "${WORK}/term.log"' TERM
     ;;
 esac
 while true; do sleep 0.2; done
 SH
 chmod +x "${WORK}/bin/java"
 : > "${WORK}/term.log"
-PATH="${WORK}/bin:${PATH}" TAK_HOME="${WORK}/home" TAK_STOP_WAIT=3 "${START}" node > "${WORK}/stop.out" 2>&1 &
+PATH="${WORK}/bin:${PATH}" TAK_HOME="${WORK}/home" TAK_STOP_WAIT=2 "${START}" node > "${WORK}/stop.out" 2>&1 &
 SPID=$!
 sleep 1.5
 START_T=$(date +%s.%N)
@@ -90,19 +89,31 @@ kill -TERM "${SPID}"
 wait "${SPID}"; RC=$?
 ELAPSED=$(awk -v a="$(date +%s.%N)" -v b="${START_T}" 'BEGIN { printf "%.2f", a - b }')
 assert_eq "the script ends with 0" "${RC}" "0"
-assert_eq "the messaging JVM was told to stop" "$(grep -c 'messaging TERM' "${WORK}/term.log")" "1"
-assert_eq "and was waited for (it needs a second to stop)" "$(grep -c 'messaging stopped' "${WORK}/term.log")" "1"
-assert_eq "the JVM that ignores SIGTERM does not hold the stop longer than TAK_STOP_WAIT" "$(awk -v e="${ELAPSED}" 'BEGIN { print (e < 6) ? 1 : 0 }')" "1"
+assert_eq "messaging first, waited for, then api" "$(paste -sd, "${WORK}/term.log")" "messaging TERM,messaging stopped,api TERM (ignored)"
+assert_eq "the JVM that ignores SIGTERM is killed after TAK_STOP_WAIT (about 1 s + 2 s)" "$(awk -v e="${ELAPSED}" 'BEGIN { print (e > 2.5 && e < 6) ? 1 : 0 }')" "1"
 assert_eq "no JVM is left running" "$(pgrep -f "${WORK}/bin/java" | wc -l)" "0"
 assert_eq "the stop is logged" "$(grep -c 'the JVMs have stopped' "${WORK}/stop.out")" "1"
-echo "== SIGTERM for the control role"
+assert_eq "the kill is logged" "$(grep -c 'did not stop in 2 s, killing it' "${WORK}/stop.out")" "1"
+echo "== SIGTERM for the control role: plugin manager, retention, then config"
+cat > "${WORK}/bin/java" <<SH
+#!/bin/sh
+case "\$*" in
+  *takserver-pm.jar*) n=pm ;;
+  *takserver-retention.jar*) n=retention ;;
+  *) n=config ;;
+esac
+trap 'echo "\$n TERM" >> "${WORK}/term.log"; exit 0' TERM
+while true; do sleep 0.2; done
+SH
 : > "${WORK}/term.log"
-printf '#!/bin/sh\ntrap "echo ${WORK}-term >> \\"%s/term.log\\"; exit 0" TERM\nwhile true; do sleep 0.2; done\n' "${WORK}" > "${WORK}/bin/java"; chmod +x "${WORK}/bin/java"
 PATH="${WORK}/bin:${PATH}" TAK_HOME="${WORK}/home" TAK_STOP_WAIT=3 "${START}" control > "${WORK}/stop2.out" 2>&1 &
 SPID=$!
 sleep 1.5; kill -TERM "${SPID}"; wait "${SPID}"; RC=$?
 assert_eq "the script ends with 0" "${RC}" "0"
-assert_eq "all three JVMs were told to stop" "$(grep -c 'term' "${WORK}/term.log")" "3"
+assert_eq "config is stopped last" "$(paste -sd, "${WORK}/term.log")" "pm TERM,retention TERM,config TERM"
+echo "== a JVM that has already ended is skipped"
+printf '#!/bin/sh\nexit 0\n' > "${WORK}/bin/java"; chmod +x "${WORK}/bin/java"
+PATH="${WORK}/bin:${PATH}" TAK_HOME="${WORK}/home" "${START}" node > /dev/null 2>&1; assert_eq "node ends by itself when every JVM has ended" "$?" "0"
 # the fake java of the other tests again
 printf '#!/bin/sh\necho "java $*" >> "%s/calls.log"\n' "${WORK}" > "${WORK}/bin/java"; chmod +x "${WORK}/bin/java"
 echo "== configureInDocker.sh without the line of a JVM"
