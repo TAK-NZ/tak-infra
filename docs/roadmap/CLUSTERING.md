@@ -252,120 +252,29 @@ export const IGNITE_PORTS = {
 
 ---
 
-## Phase 3: NATS Cluster
+## Phase 3: NATS servers
 
-### Goal
-Deploy a 3-node NATS cluster for TAK Server's messaging layer — **3 nodes is a
-resiliency requirement, not a JetStream requirement**: a single NATS instance
-is a cluster-wide single point of failure, since every TAK node's
-`ClusterManager` and plugin manager connect to the same NATS URL. See
-"CoreConfig.xml changes" below for what TAK Server itself actually needs
-(plain pub/sub) vs. what JetStream would add (durability, which TAK Server
-doesn't require but which we may still want).
+> **Built (#9).** See [`docs/NATS_CLUSTER.md`](../NATS_CLUSTER.md). The earlier plan (JetStream, EFS access points, `nats-1..3` services, a `nats` block with `clusterSize` and ports) is dropped.
 
-### Architecture
+### What TAK Server needs
+TAK Server 5.9 (`tak.server.cluster.NatsConnector`) opens one plain NATS connection in the messaging JVM and one in the API JVM (jnats `Connection`; publish and subscribe only). No JetStream, no key-value store, nothing stored. The CoreConfig element is `<cluster enabled="true" natsURL="nats://..."/>`; TAK sets no TLS and no credentials. `maxReconnects` is -1 with a 5 s wait, so TAK keeps trying for as long as NATS is away.
 
-NATS runs as a **separate ECS service** (not in the TAK task) with a fixed
-desired count of 3.
+### Design
+- ECS service `<stack>-Nats`, 3 tasks (`cluster.nats.desiredCount`), official `nats:2.15.3-alpine` pinned by digest, built as a CDK image asset from `docker/nats`.
+- One Cloud Map name, `nats.tak-<stack>.local`, an A record with one address per healthy task (TTL 10 s). The servers solicit routes to that name and form a full mesh; clients learn the peers from the server's INFO `connect_urls`, so one name replaces three services.
+- Security group: 4222 from the TAK tasks, 6222 between the NATS tasks. NATS is unencrypted and unauthenticated, so the security group is the only protection.
+- Created whenever `cluster.enabled` is set (`--context clusterEnabled=true`); the TAK task gets `TAK_NATS_URL`, which `createCoreConfig.sh` turns into `<cluster enabled="true" natsURL=...>`.
 
-```
-NATS cluster (3 nodes, fixed)
-├── nats-1  ←→  nats-2  ←→  nats-3
-```
+### Verification (Dev)
+- The three servers form a full mesh; the messaging and API JVMs connect.
+- Graceful stop of the connected server: the API connection moves to another server within 5 ms.
+- All servers gone for about 60 s: the API stays at 200 and both JVMs reconnect by themselves.
+- A standalone stack switches to cluster mode in one deploy. Two TAK tasks run, and a CoT event sent by a client on one task reaches a client on the other exactly once.
 
-If JetStream durability is wanted (see below — optional, TAK Server doesn't
-require it), each node additionally needs its own persistent storage:
-
-```
-├── nats-1  ←→  nats-2  ←→  nats-3
-│   EFS AP1      EFS AP2      EFS AP3
-│   (raft log)   (raft log)   (raft log)
-```
-
-### EFS access points (only if JetStream durability is wanted)
-
-If persistence is chosen, pre-provision 3 EFS access points for NATS raft
-storage (one per node). The number of nodes is fixed — scaling NATS requires
-reconfiguring the cluster and is a separate operation.
-
-Add to `lib/constructs/efs.ts`:
-```typescript
-// NATS JetStream persistent storage (one per node, fixed cluster size)
-this.natsNode1AccessPointId = ...
-this.natsNode2AccessPointId = ...
-this.natsNode3AccessPointId = ...
-```
-
-### NATS configuration
-
-Each NATS node is configured with a static cluster routes list using Cloud Map DNS names:
-
-```
-# nats.conf
-server_name: nats-1
-jetstream: {
-  store_dir: /data/jetstream
-}
-cluster: {
-  name: tak-nats
-  routes: [
-    nats-route://nats-1.tak-nats.tak-demo.local:6222
-    nats-route://nats-2.tak-nats.tak-demo.local:6222
-    nats-route://nats-3.tak-nats.tak-demo.local:6222
-  ]
-}
-```
-
-Cloud Map provides DNS-based service discovery for the route URLs. Each NATS task registers under
-its own service name (`nats-1`, `nats-2`, `nats-3`).
-
-### CoreConfig.xml changes
-
-> **Resolved.** This doc's original Open Question #3 asked whether TAK Server
-> supports NATS and what the CoreConfig element is. Confirmed from source
-> (`CoreConfig.xsd`, `ClusterManager.java`): TAK Server's `<cluster/>` element
-> (in `CoreConfig.xml`, not `TAKIgniteConfig.xml`) has `natsURL` and
-> `natsClusterID` attributes, and `ClusterManager.onApplicationEvent()` really
-> does call `Nats.connect(config.getNatsURL())` on startup for cluster
-> messaging. The plugin manager connects independently via the same URL.
-> **TAK Server's own client is plain NATS pub/sub (`io.nats:jnats`), not
-> JetStream** — nothing in the calling code touches durable streams. JetStream
-> (and the EFS-backed raft persistence Phase 3 describes above) is only
-> needed if message durability across NATS restarts is wanted for its own
-> sake; TAK Server itself doesn't require it. See
-> [#9](https://github.com/TAK-NZ/tak-infra/issues/9) for the decision.
-
-```xml
-<cluster enabled="true" kubernetes="false"
-         natsURL="nats://nats.tak-nats.tak-demo.local:4222"
-         natsClusterID="takserver"/>
-```
-
-### cdk.json changes
-
-```json
-"nats": {
-  "clusterSize": 3,
-  "clientPort": 4222,
-  "clusterPort": 6222,
-  "taskCpu": 512,
-  "taskMemory": 1024
-}
-```
-
-### Security group rules
-
-| Port | Protocol | Purpose |
-|------|----------|---------|
-| 4222 | TCP | NATS client connections (from TAK nodes) |
-| 6222 | TCP | NATS cluster routing (between NATS nodes) |
-| 8222 | TCP | NATS monitoring HTTP (internal only) |
-
-### Verification
-- Deploy 3-node NATS cluster, confirm cluster forms
-- If JetStream is enabled: confirm raft quorum forms (`[INF] JetStream cluster leader elected`)
-- Confirm TAK nodes connect to NATS
-- Test node failure: remove one NATS node, confirm cluster remains operational with 2/3 nodes and TAK nodes stay connected
+### Found while building it
+- A task that is an Ignite client without `<cluster>` (only possible with #8 deployed alone) makes the switch to cluster mode fail; scale TAK to 0 in that case. A direct switch from standalone works.
+- TAK leases cluster work through the Kubernetes Lease API, which ECS lacks (#254). Observed: an outgoing federation does not start in cluster mode (standalone control connects).
+- NATS has no TLS or authentication; accepted for now. A token in the URL works but breaks failover (see `docs/NATS_CLUSTER.md`).
 
 ---
 
@@ -373,7 +282,7 @@ its own service name (`nats-1`, `nats-2`, `nats-3`).
 
 ### Goal
 Scale the TAK ECS service to `desiredCount > 1` with all nodes participating in the same Ignite
-cluster and sharing state via NATS JetStream.
+cluster and passing cluster messages over NATS.
 
 ### Prerequisites
 - Phase 1 complete (init logic cluster-safe, schema migration confirmed safe by default)
@@ -461,7 +370,6 @@ trail. Kept here for historical record:
 | ECS desiredCount | 1 | 1 | 1 | 2-3 |
 | Cloud Map namespace | — | ✅ New | ✅ Extended | — |
 | NATS ECS service (3-node, fixed) | — | — | ✅ New | — |
-| NATS EFS access points (×3, only if JetStream durability wanted) | — | — | Optional | — |
 | Ignite ECS service (2-3 servers) and image | — | ✅ New | — | — |
 | Ignite security group rules (47500-47600, 47100-47200) | — | ✅ New | — | — |
 | NATS security group rules | — | — | ✅ New | — |

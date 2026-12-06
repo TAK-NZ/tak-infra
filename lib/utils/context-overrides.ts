@@ -91,7 +91,7 @@ function defaultEnvironmentLabel(stackName: string | undefined, enabled: boolean
 }
 /**
  * Cluster overrides (#6, #8): `--context clusterEnabled=true|false`, `igniteDesiredCount`, `igniteCpu`, `igniteMemoryMiB`,
- * `igniteFailureDetectionTimeoutSeconds`, `igniteTakProfile`. Unset everywhere leaves the cluster setting unset (single-node stack).
+ * `igniteFailureDetectionTimeoutSeconds`, `igniteTakProfile`, `natsDesiredCount`, `natsCpu`, `natsMemoryMiB`. Unset everywhere leaves the cluster setting unset (single-node stack).
  */
 function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['cluster']): ContextEnvironmentConfig['cluster'] {
   const enabled = parseContextBoolean(app.node.tryGetContext('clusterEnabled'));
@@ -100,8 +100,12 @@ function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['clu
   const memoryMiB = parseContextNumber(app.node.tryGetContext('igniteMemoryMiB'));
   const failureDetectionTimeoutSeconds = parseContextNumber(app.node.tryGetContext('igniteFailureDetectionTimeoutSeconds'));
   const takProfile = app.node.tryGetContext('igniteTakProfile');
+  const natsDesiredCount = parseContextNumber(app.node.tryGetContext('natsDesiredCount'));
+  const natsCpu = parseContextNumber(app.node.tryGetContext('natsCpu'));
+  const natsMemoryMiB = parseContextNumber(app.node.tryGetContext('natsMemoryMiB'));
   if (!base && enabled === undefined && desiredCount === undefined && cpu === undefined && memoryMiB === undefined &&
-      failureDetectionTimeoutSeconds === undefined && takProfile === undefined) {
+      failureDetectionTimeoutSeconds === undefined && takProfile === undefined && natsDesiredCount === undefined &&
+      natsCpu === undefined && natsMemoryMiB === undefined) {
     return undefined;
   }
   return {
@@ -114,6 +118,12 @@ function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['clu
       ...(memoryMiB !== undefined ? { memoryMiB } : {}),
       ...(failureDetectionTimeoutSeconds !== undefined ? { failureDetectionTimeoutSeconds } : {}),
       ...(takProfile !== undefined ? { takProfile: String(takProfile) } : {}),
+    },
+    nats: {
+      ...base?.nats,
+      ...(natsDesiredCount !== undefined ? { desiredCount: natsDesiredCount } : {}),
+      ...(natsCpu !== undefined ? { cpu: natsCpu } : {}),
+      ...(natsMemoryMiB !== undefined ? { memoryMiB: natsMemoryMiB } : {}),
     },
   };
 }

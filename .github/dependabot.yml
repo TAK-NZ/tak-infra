@@ -10,3 +10,8 @@ updates:
       # TAK Server 5.9 needs Java 25; do not move to another major version
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
+  # The NATS server image of the TAK Server cluster (#9)
+  - package-ecosystem: "docker"
+    directory: "/docker/nats"
+    schedule:
+      interval: "weekly"
