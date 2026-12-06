@@ -8,6 +8,13 @@
 # -k: the target is localhost, where the certificate of the connector (Let's Encrypt, or the stack's own) does not have to
 # match the name. The check is about the service answering and about the admin certificate working, not about the server's
 # identity.
+# The control role of a cluster (#256) runs the config JVM, retention and the plugin manager and has no web port: it is healthy while
+# the config JVM runs and has finished starting (the line that config-readiness.sh of the TAK release looks for).
+if [[ "${TAK_ROLE:-all}" == "control" ]]; then
+  pgrep -f 'spring.profiles.active=config' > /dev/null || exit 1
+  grep -q 'Started TAK Server config Microservice' "${TAK_LOG_DIR:-/opt/tak/logs}/takserver-config.log" || exit 1
+  exit 0
+fi
 source "$(dirname "${BASH_SOURCE[0]}")/keystore-pass.sh"
 keystore_pass_init || exit 1
 printf 'pass = "%s"\n' "${KS_PASS}" \

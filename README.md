@@ -185,6 +185,7 @@ npm run deploy:dev -- --context branding=generic
 - **[🔏 Certificate Management](docs/CERT_ROTATION.md)** - How certificates are renewed and rotated, and what an operator does when. Reference: [KMS CA keys and scripts](docs/KMS_CA_KEYS.md), [Let's Encrypt](docs/LETSENCRYPT.md), [cluster lock](docs/CLUSTER_LOCK.md)
 - **[🧩 Ignite server tier](docs/IGNITE_CLUSTER.md)** - The Apache Ignite servers of a multi-node TAK Server cluster (`cluster.enabled`, off by default)
 - **[📨 NATS servers](docs/NATS_CLUSTER.md)** - The NATS servers that carry TAK Server's cluster messages (`cluster.enabled`, off by default)
+- **[🧭 Node and control tasks](docs/CLUSTER_ROLES.md)** - Why a cluster has one control task with the config JVM next to the scalable node tasks (`cluster.enabled`, off by default)
 - **[🔐 WebTAK OIDC Integration](docs/WEBTAK_OIDC.md)** - Single sign-on authentication setup with Authentik
 - **[🐳 Docker Image Strategy](docs/DOCKER_IMAGE_STRATEGY.md)** - Hybrid image strategy for fast CI/CD and flexible development
 

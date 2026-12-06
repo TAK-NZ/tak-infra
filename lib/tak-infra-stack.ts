@@ -352,6 +352,11 @@ export class TakInfraStack extends cdk.Stack {
       });
       takServerService.ecsService.node.addDependency(ignite.service);
       takServerService.ecsService.node.addDependency(nats.service);
+      // The control task (#256) is an Ignite client and a NATS client too
+      if (takServerService.controlService) {
+        takServerService.controlService.node.addDependency(ignite.service);
+        takServerService.controlService.node.addDependency(nats.service);
+      }
       new CfnOutput(this, 'IgniteHost', {
         value: ignite.igniteHost,
         description: 'Cloud Map name of the Ignite servers (TAKIgniteConfig.xml igniteHost)',

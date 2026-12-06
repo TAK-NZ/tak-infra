@@ -210,9 +210,85 @@ describe('TakInfraStack', () => {
       const igniteId = Object.keys(t.findResources('AWS::ECS::Service')).find(id => igniteService(t) === t.findResources('AWS::ECS::Service')[id])!;
       const tak = takService(t);
       expect(JSON.stringify(tak.DependsOn)).toContain(igniteId);
-      // ... and only that service waits: not every other resource of the TAK construct (roles, keys, alarms)
+      // ... and only the two TAK services wait (the TAK service and the control service, #256): not every other resource of the TAK construct
       const takDependsOnIgnite = Object.values(t.toJSON().Resources).filter((r: any) => JSON.stringify(r.DependsOn ?? []).includes(igniteId));
-      expect(takDependsOnIgnite).toHaveLength(1);
+      expect(takDependsOnIgnite).toHaveLength(2);
+    });
+  });
+  describe('Control task for cluster mode (#256)', () => {
+    const build = (cluster?: any) => {
+      const stack = new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
+        environment: 'dev-test',
+        envConfig: { ...MOCK_CONFIGS.DEV_TEST, cluster },
+        env: { account: '123456789012', region: 'ap-southeast-2' }
+      });
+      return Template.fromStack(stack);
+    };
+    const services = (t: Template) => Object.entries(t.findResources('AWS::ECS::Service')) as [string, any][];
+    const named = (t: Template, suffix: string) => services(t).find(([, s]) => String(s.Properties.ServiceName).endsWith(suffix));
+    const takDefs = (t: Template) =>
+      (Object.entries(t.findResources('AWS::ECS::TaskDefinition')) as [string, any][]).filter(([, d]) => d.Properties.ContainerDefinitions[0].Name === 'TakServer');
+    const roleOf = (d: any) => (d.Properties.ContainerDefinitions[0].Environment as any[]).find(e => e.Name === 'TAK_ROLE')?.Value;
+    const byRole = (t: Template, role: string) => takDefs(t).find(([, d]) => roleOf(d) === role);
+    test('single-node stack: one task definition, no TAK_ROLE, no control service', () => {
+      for (const cluster of [undefined, { enabled: false }]) {
+        const t = build(cluster);
+        expect(takDefs(t)).toHaveLength(1);
+        expect(roleOf(takDefs(t)[0][1])).toBeUndefined();
+        expect(named(t, '-TakControl')).toBeUndefined();
+      }
+    });
+    test('cluster mode: the TAK service runs the node role, a control service runs the control role', () => {
+      const t = build({ enabled: true });
+      expect(takDefs(t)).toHaveLength(2);
+      expect(byRole(t, 'node')).toBeDefined();
+      expect(byRole(t, 'control')).toBeDefined();
+      expect(named(t, '-TakControl')).toBeDefined();
+    });
+    test('the control service is one task that is replaced stop-first, and is not behind a load balancer', () => {
+      const t = build({ enabled: true });
+      const props = named(t, '-TakControl')![1].Properties;
+      expect(props.DesiredCount).toBe(1);
+      expect(props.DeploymentConfiguration.MinimumHealthyPercent).toBe(0);
+      expect(props.DeploymentConfiguration.MaximumPercent).toBe(100);
+      expect(props.LoadBalancers ?? []).toHaveLength(0);
+    });
+    test('the control container has no ports, the node container keeps its ports', () => {
+      const t = build({ enabled: true });
+      const control = byRole(t, 'control')![1].Properties.ContainerDefinitions[0];
+      const node = byRole(t, 'node')![1].Properties.ContainerDefinitions[0];
+      expect(control.PortMappings ?? []).toHaveLength(0);
+      expect((node.PortMappings as any[]).length).toBeGreaterThan(0);
+    });
+    test('both roles use the same image, health check script, volumes and mount points', () => {
+      const t = build({ enabled: true });
+      const control = byRole(t, 'control')![1].Properties;
+      const node = byRole(t, 'node')![1].Properties;
+      expect(control.ContainerDefinitions[0].Image).toEqual(node.ContainerDefinitions[0].Image);
+      expect(control.ContainerDefinitions[0].HealthCheck.Command).toEqual(node.ContainerDefinitions[0].HealthCheck.Command);
+      expect(control.Volumes).toEqual(node.Volumes);
+      expect(control.ContainerDefinitions[0].MountPoints).toEqual(node.ContainerDefinitions[0].MountPoints);
+      expect(control.TaskRoleArn).toEqual(node.TaskRoleArn);
+    });
+    test('the roles differ in TAK_ROLE only', () => {
+      const t = build({ enabled: true });
+      const envOf = (d: any) => Object.fromEntries((d.Properties.ContainerDefinitions[0].Environment as any[]).map(e => [e.Name, JSON.stringify(e.Value)]));
+      const node = envOf(byRole(t, 'node')![1]);
+      const control = envOf(byRole(t, 'control')![1]);
+      delete (node as any).TAK_ROLE;
+      delete (control as any).TAK_ROLE;
+      expect(control).toEqual(node);
+    });
+    test('the node service waits for the control service, which waits for the Ignite and NATS services', () => {
+      const t = build({ enabled: true });
+      const [controlId] = named(t, '-TakControl')!;
+      const node = services(t).find(([, s]) => (s.Properties.LoadBalancers ?? []).length > 0)![1];
+      expect(node.DependsOn).toContain(controlId);
+      const deps: string[] = named(t, '-TakControl')![1].DependsOn;
+      const igniteId = named(t, '-Ignite')![0];
+      const natsId = named(t, '-Nats')![0];
+      expect(deps).toContain(igniteId);
+      expect(deps).toContain(natsId);
     });
   });
   describe('NATS servers for cluster mode (#9)', () => {
@@ -272,7 +348,8 @@ describe('TakInfraStack', () => {
       const t = build({ enabled: true });
       const natsId = Object.keys(t.findResources('AWS::ECS::Service')).find(id => t.findResources('AWS::ECS::Service')[id] === natsService(t))!;
       expect(JSON.stringify(takService(t).DependsOn)).toContain(natsId);
-      expect(Object.values(t.toJSON().Resources).filter((r: any) => JSON.stringify(r.DependsOn ?? []).includes(natsId))).toHaveLength(1);
+      // the TAK service and the control service (#256)
+      expect(Object.values(t.toJSON().Resources).filter((r: any) => JSON.stringify(r.DependsOn ?? []).includes(natsId))).toHaveLength(2);
     });
   });
   describe('Root CA and Intermediate CA keys in KMS (#136)', () => {
