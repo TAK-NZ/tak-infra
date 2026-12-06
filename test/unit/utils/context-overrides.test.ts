@@ -64,7 +64,7 @@ describe('Context Overrides', () => {
   describe('the CloudTAK OIDC trust default in cdk.json', () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const cdkJson = require('../../../cdk.json');
-    test('is on in both profiles: the Demo pipeline deploys the prod profile and then reverts to dev-test, so both must agree', () => {
+    test('is on in both profiles: Demo runs dev-test and Production runs prod, and both must agree', () => {
       for (const profile of ['dev-test', 'prod']) {
         expect(cdkJson.context[profile].takserver.cloudtakOidc.enabled).toBe(true);
       }
@@ -224,13 +224,16 @@ describe('Context Overrides', () => {
     test('the Demo workflow switches it off in every CDK command', () => {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const workflow: string = require('fs').readFileSync(require('path').join(__dirname, '../../../.github/workflows/demo-deploy.yml'), 'utf8');
+      // Every CDK command takes its flags from CDK_CONTEXT, which is defined once at the top of the workflow.
+      const context = workflow.match(/CDK_CONTEXT: >-\n((?:    .*\n)+)/);
+      expect(context).not.toBeNull();
+      expect(context![1]).toContain('--context pkiKmsCaEnabled=false');
       const commands = workflow.split('\n').filter(l => /npm run cdk (synth|deploy)/.test(l));
-      expect(commands.length).toBeGreaterThanOrEqual(4);
-      for (const c of commands) expect(c).toContain('--context pkiKmsCaEnabled=false');
-      // the change set check synthesizes the template too
+      expect(commands.length).toBeGreaterThanOrEqual(2);
+      for (const c of commands) expect(c).toContain('$CDK_CONTEXT');
+      // the change set check reads the template that the synth step wrote, so it needs no flags of its own
       const validations = workflow.split('\n').filter(l => /validate-changeset\.sh/.test(l));
       expect(validations.length).toBeGreaterThanOrEqual(1);
-      for (const c of validations) expect(c).toContain('--context pkiKmsCaEnabled=false');
     });
 
   });
