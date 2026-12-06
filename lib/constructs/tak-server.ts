@@ -129,6 +129,11 @@ export class TakServer extends Construct {
    * The ECS service for TAK Server
    */
   public readonly ecsService: ecs.FargateService;
+  /**
+   * Cluster mode only (#256): the one task that runs the config JVM, retention and the plugin manager. TAK Server 5.9 keeps the CoreConfig in
+   * a config service per config JVM, and every JVM keeps its own copy, so a cluster must have exactly one.
+   */
+  public controlService?: ecs.FargateService;
   /** The container image of the TAK task (the Ignite servers of cluster mode run from it too) */
   public readonly containerImage: ecs.ContainerImage;
 
@@ -377,43 +382,22 @@ export class TakServer extends Construct {
       taskRole
     });
 
-    // Add volumes for EFS
-    this.taskDefinition.addVolume({
-      name: 'tak-certs',
+    // Add volumes for EFS (the control task of a cluster, #256, has the same ones)
+    const efsVolumes: ecs.Volume[] = [
+      { name: 'tak-certs', accessPointId: props.storage.efs.takCertsAccessPointId },
+      { name: 'letsencrypt', accessPointId: props.storage.efs.letsEncryptAccessPointId },
+      { name: 'tak-config', accessPointId: props.storage.efs.takConfigAccessPointId }
+    ].map(({ name, accessPointId }) => ({
+      name,
       efsVolumeConfiguration: {
         fileSystemId: props.storage.efs.fileSystemId,
         transitEncryption: 'ENABLED',
-        authorizationConfig: {
-          accessPointId: props.storage.efs.takCertsAccessPointId,
-          iam: 'ENABLED'
-        }
+        authorizationConfig: { accessPointId, iam: 'ENABLED' }
       }
-    });
-
-    this.taskDefinition.addVolume({
-      name: 'letsencrypt',
-      efsVolumeConfiguration: {
-        fileSystemId: props.storage.efs.fileSystemId,
-        transitEncryption: 'ENABLED',
-        authorizationConfig: {
-          accessPointId: props.storage.efs.letsEncryptAccessPointId,
-          iam: 'ENABLED'
-        }
-      }
-    });
-    
-    this.taskDefinition.addVolume({
-      name: 'tak-config',
-      efsVolumeConfiguration: {
-        fileSystemId: props.storage.efs.fileSystemId,
-        transitEncryption: 'ENABLED',
-        authorizationConfig: {
-          accessPointId: props.storage.efs.takConfigAccessPointId,
-          iam: 'ENABLED'
-        }
-      }
-    });
-
+    }));
+    for (const volume of efsVolumes) {
+      this.taskDefinition.addVolume(volume);
+    }
     // Use container image with fallback strategy
     let containerImage: ecs.ContainerImage;
     
@@ -524,7 +508,8 @@ export class TakServer extends Construct {
             };
           })(),
         } : {}),
-        ...(props.igniteHost ? { TAK_IGNITE_HOST: props.igniteHost } : {}),
+        // Cluster mode (#256): this service runs the node role (messaging and api); the control service runs the config JVM
+        ...(props.igniteHost ? { TAK_IGNITE_HOST: props.igniteHost, TAK_ROLE: 'node' } : {}),
         ...(props.natsUrl ? { TAK_NATS_URL: props.natsUrl } : {}),
         ECS_Cluster_Name: props.infrastructure.ecsCluster.clusterName,
         ECS_Service_Name: `${Stack.of(this).stackName}-TakServer`,
@@ -697,6 +682,44 @@ export class TakServer extends Construct {
       containerPort: TAK_SERVER_PORTS.FEDERATION
     }));
 
+    // Cluster mode (#256): one control task with the config JVM, retention and the plugin manager. It has no ports and is not behind a load
+    // balancer. A replacement starts after the old task has stopped (never two config JVMs at once); the node tasks keep running with the
+    // config they have meanwhile, only admin changes fail.
+    if (props.igniteHost) {
+      const controlTaskDefinition = new ecs.FargateTaskDefinition(this, 'ControlTaskDef', {
+        cpu: props.contextConfig.ecs.taskCpu,
+        memoryLimitMiB: props.contextConfig.ecs.taskMemory,
+        executionRole,
+        taskRole
+      });
+      for (const volume of efsVolumes) {
+        controlTaskDefinition.addVolume(volume);
+      }
+      const controlContainer = controlTaskDefinition.addContainer('TakServer', {
+        ...containerDefinitionOptions,
+        environment: { ...containerDefinitionOptions.environment, TAK_ROLE: 'control' }
+      });
+      controlContainer.addMountPoints(
+        { containerPath: '/opt/tak/certs/files', sourceVolume: 'tak-certs', readOnly: false },
+        { containerPath: '/etc/letsencrypt', sourceVolume: 'letsencrypt', readOnly: false },
+        { containerPath: '/opt/tak/persistent-config', sourceVolume: 'tak-config', readOnly: false }
+      );
+      this.controlService = new ecs.FargateService(this, 'ControlService', {
+        serviceName: `${Stack.of(this).stackName}-TakControl`,
+        cluster: props.infrastructure.ecsCluster,
+        taskDefinition: controlTaskDefinition,
+        desiredCount: 1,
+        securityGroups: [props.infrastructure.ecsSecurityGroup],
+        enableExecuteCommand: props.contextConfig.ecs.enableEcsExec,
+        assignPublicIp: false,
+        minHealthyPercent: 0,
+        maxHealthyPercent: 100,
+        circuitBreaker: { rollback: true }
+      });
+      this.controlService.node.addDependency(props.database);
+      // The node tasks reach the config service through Ignite: it is up before they start
+      this.ecsService.node.addDependency(this.controlService);
+    }
     // Add explicit dependency on database cluster
     this.ecsService.node.addDependency(props.database);
 
