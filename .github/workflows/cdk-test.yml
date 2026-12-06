@@ -23,27 +23,33 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Demo and Production Deployment call this workflow, and a called workflow cannot hold more permissions than its
+    # caller (contents: read). The job therefore reads the file list from git and not from the pull request API.
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
+      # A pull request is checked out as the merge of its head into its base, so the first parent is the base.
+      - name: Checkout the merge of the pull request
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - name: Look for changes outside the documentation
         id: filter
         env:
-          GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
         run: |
           # Only pull requests are filtered. A call from Demo or Production Deployment and a manual run always test.
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Both names of a renamed file count, so moving a file out of docs/ is a code change.
-          if ! files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)') || [ -z "$files" ]; then
+          # Without renames, both names of a moved file are listed, so moving a file out of docs/ is a code change.
+          if [ "$(git rev-list --parents -n 1 HEAD | wc -w)" != "3" ] \
+            || ! files=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD) \
+            || [ -z "$files" ]; then
             echo "Could not list the files of the pull request: running the tests."
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
