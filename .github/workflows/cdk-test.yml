@@ -113,6 +113,14 @@ jobs:
         run: test/Ignite/test-ignite-healthcheck.sh
       - name: Test start-jvms.sh and the control branch of health-check.sh (TAK_ROLE all, node, control, #256)
         run: test/Roles/test-start-jvms.sh
+      - name: Setup Python (Kubernetes API emulator)
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Test the Kubernetes API emulator (leases, endpoints, certificates in Secrets Manager, #254)
+        run: |
+          pip install --require-hashes -r docker/k8s-api-emulator/requirements.txt
+          python3 -B -m unittest discover -s docker/k8s-api-emulator -v
       - name: Setup Go (enrollment signer)
         uses: actions/setup-go@v6
         with:

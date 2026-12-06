@@ -34,6 +34,22 @@ assert_eq "the TAK namespace of the root element" "$(xmllint --xpath 'namespace-
 if [[ -f "${REPO_ROOT}/test/Ignite/TAKIgniteConfig.xsd" ]]; then
   assert_eq "valid against TAKIgniteConfig.xsd" "$(xmllint --noout --schema "${REPO_ROOT}/test/Ignite/TAKIgniteConfig.xsd" "${WORK}/out2.xml" 2>&1 | tail -1)" "${WORK}/out2.xml validates"
 fi
+echo "== Kubernetes API emulator (spike, #254)"
+SA="${WORK}/sa"
+TAK_IGNITE_HOST="ignite.tak-demo.local" TAK_K8S_API_CA_CERT="-----BEGIN CERTIFICATE-----
+abc
+-----END CERTIFICATE-----" TAK_K8S_API_TOKEN="tok-123" K8S_SERVICE_ACCOUNT_DIR="${SA}" "${SCRIPT}" "${WORK}/out4.xml" "${WORK}/example.xml"
+assert_eq "exit 0" "$?" "0"
+assert_eq "clusterKubernetes is on" "$(attr "${WORK}/out4.xml" clusterKubernetes)" "true"
+assert_eq "igniteHost is still written" "$(attr "${WORK}/out4.xml" igniteHost)" "ignite.tak-demo.local"
+assert_eq "the token file" "$(cat "${SA}/token")" "tok-123"
+assert_eq "the CA file ends in the certificate" "$(tail -1 "${SA}/ca.crt")" "-----END CERTIFICATE-----"
+assert_eq "the token file is private" "$(stat -c %a "${SA}/token")" "600"
+if [[ -f "${REPO_ROOT}/test/Ignite/TAKIgniteConfig.xsd" ]]; then
+  assert_eq "valid against TAKIgniteConfig.xsd" "$(xmllint --noout --schema "${REPO_ROOT}/test/Ignite/TAKIgniteConfig.xsd" "${WORK}/out4.xml" 2>&1 | tail -1)" "${WORK}/out4.xml validates"
+fi
+TAK_IGNITE_HOST="ignite.tak-demo.local" TAK_K8S_API_CA_CERT="x" K8S_SERVICE_ACCOUNT_DIR="${WORK}/sa2" "${SCRIPT}" "${WORK}/out5.xml" "${WORK}/example.xml"
+assert_eq "without a token the emulator is not used" "$(attr "${WORK}/out5.xml" clusterKubernetes)" "false"
 echo "== a host that is not a DNS name"
 for bad in 'a"b' 'a b' 'x/><evil' '-start' 'end-' '$(id)' 'a;b'; do
   TAK_IGNITE_HOST="${bad}" "${SCRIPT}" "${WORK}/out3.xml" "${WORK}/example.xml" 2> /dev/null
