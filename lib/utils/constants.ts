@@ -40,6 +40,19 @@ export const IGNITE_DEFAULTS = {
   /** `tak-profile` attribute of the servers; TAK 5.9 places two replicated caches on nodes with profile messaging or api */
   TAK_PROFILE: 'messaging',
 } as const;
+/**
+ * NATS ports of the TAK Server cluster (#9). Clients are the TAK JVMs; the servers route to each other on the cluster port.
+ */
+export const NATS_PORTS = {
+  CLIENT: 4222,
+  CLUSTER: 6222,
+} as const;
+export const NATS_DEFAULTS = {
+  /** Three servers: the cluster keeps working with one gone, and a replacement does not leave a pair of servers alone */
+  DESIRED_COUNT: 3,
+  CPU: 512,
+  MEMORY_MIB: 1024,
+} as const;
 export const EFS_CONSTANTS = {
   PORT: 2049
 } as const;

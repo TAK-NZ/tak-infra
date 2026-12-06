@@ -88,8 +88,8 @@ export interface ContextEnvironmentConfig {
    * Multi-node cluster (#6). Unset or `enabled: false` is today's single-node stack: the messaging JVM is the Ignite server inside
    * the one TAK task. With `enabled` the stack adds an Ignite server tier (an ECS service run from the TAK Server image,
    * #8) behind a Cloud Map name, and the TAK JVMs run as Ignite clients of it (`TAKIgniteConfig.xml` with `clusterEnabled`).
-   * Not in cdk.json: switch it on with `--context clusterEnabled=true`. Cluster mode also needs NATS (#9) and more than one TAK task
-   * (#125) to be a cluster; the Ignite tier alone can be checked first.
+   * With `enabled` the stack also adds the NATS servers (#9) and turns on `<cluster>` in CoreConfig.xml. Not in cdk.json: switch it on
+   * with `--context clusterEnabled=true`. More than one TAK task (#125) is a separate setting (`ecs.desiredCount`).
    */
   cluster?: {
     enabled: boolean;
@@ -114,6 +114,18 @@ export interface ContextEnvironmentConfig {
        * clients and never hold data.
        */
       takProfile?: string;
+    };
+    /**
+     * The NATS servers (#9) that the TAK JVMs use to pass cluster messages between TAK tasks. Core NATS only, no storage. Created with
+     * the Ignite tier whenever `enabled`: a cluster needs both.
+     */
+    nats?: {
+      /** Number of NATS servers. Default 3. */
+      desiredCount?: number;
+      /** Fargate CPU units per server. Default 512. */
+      cpu?: number;
+      /** Fargate memory per server in MiB. Default 1024. */
+      memoryMiB?: number;
     };
   };
   /**

@@ -100,6 +100,12 @@ export interface TakServerProps {
    * the Ignite server.
    */
   igniteHost?: string;
+
+  /**
+   * `natsURL` of the NATS servers (#9). Set in cluster mode: createCoreConfig.sh then writes `<cluster enabled="true" natsURL=...>` into
+   * CoreConfig.xml. Unset: no cluster element, the single-node stack.
+   */
+  natsUrl?: string;
 }
 
 /**
@@ -519,6 +525,7 @@ export class TakServer extends Construct {
           })(),
         } : {}),
         ...(props.igniteHost ? { TAK_IGNITE_HOST: props.igniteHost } : {}),
+        ...(props.natsUrl ? { TAK_NATS_URL: props.natsUrl } : {}),
         ECS_Cluster_Name: props.infrastructure.ecsCluster.clusterName,
         ECS_Service_Name: `${Stack.of(this).stackName}-TakServer`,
         PostgresURL: `jdbc:postgresql://${props.network.databaseHostname}:5432/takserver`,
