@@ -602,7 +602,11 @@ export class TakServer extends Construct {
         command: ['CMD-SHELL', '/opt/tak/scripts/health-check.sh'],
         interval: Duration.seconds(30),
         timeout: Duration.seconds(30),
-        retries: 3,
+        // Cluster mode: the health check also fails on an HTTP error status (health-check.sh), and while an Ignite server is frozen the
+        // readiness endpoint sometimes hangs for the whole timeout (Dev, about 150 s until ECS replaces the server): 5 failures in a row,
+        // not 3, so that one frozen server does not restart every TAK task. The loss of every server, which does need a restart, is
+        // still noticed after about 5 minutes.
+        retries: props.igniteHost ? 5 : 3,
         startPeriod: Duration.seconds(240)  // Extended for TAK startup
       },
       // No core dumps: a core file of a TAK Server JVM holds keys and passphrases in memory, and it would land on the
