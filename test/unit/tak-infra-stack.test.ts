@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 /**
  * Unit tests for TAK Infrastructure Stack
  */
@@ -289,6 +291,124 @@ describe('TakInfraStack', () => {
       const natsId = named(t, '-Nats')![0];
       expect(deps).toContain(igniteId);
       expect(deps).toContain(natsId);
+    });
+  });
+  describe('Kubernetes API emulator for cluster mode (#254)', () => {
+    const build = (cluster?: any) => {
+      const stack = new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
+        environment: 'dev-test',
+        envConfig: { ...MOCK_CONFIGS.DEV_TEST, cluster },
+        env: { account: '123456789012', region: 'ap-southeast-2' }
+      });
+      return Template.fromStack(stack);
+    };
+    const on = { enabled: true, k8sApi: { enabled: true } };
+    const services = (t: Template) => Object.entries(t.findResources('AWS::ECS::Service')) as [string, any][];
+    const named = (t: Template, suffix: string) => services(t).find(([, s]) => String(s.Properties.ServiceName).endsWith(suffix));
+    const defs = (t: Template) => Object.values(t.findResources('AWS::ECS::TaskDefinition')) as any[];
+    const emulatorDef = (t: Template) => defs(t).find(d => d.Properties.ContainerDefinitions[0].Name === 'K8sApi');
+    const takDefs = (t: Template) => defs(t).filter(d => d.Properties.ContainerDefinitions[0].Name === 'TakServer');
+    const envOf = (d: any) => Object.fromEntries((d.Properties.ContainerDefinitions[0].Environment as any[]).map(e => [e.Name, e.Value]));
+    const secretsOf = (d: any) => Object.fromEntries((d.Properties.ContainerDefinitions[0].Secrets as any[]).map(e => [e.Name, JSON.stringify(e.ValueFrom)]));
+    test('off unless asked for: no service, no namespace, nothing on the TAK tasks', () => {
+      for (const cluster of [undefined, { enabled: false }, { enabled: true }, { enabled: true, k8sApi: { enabled: false } }]) {
+        const t = build(cluster);
+        expect(named(t, '-K8sApi')).toBeUndefined();
+        expect(JSON.stringify(t.toJSON())).not.toContain('default.svc.cluster.local');
+        for (const d of takDefs(t)) {
+          expect(envOf(d).KUBERNETES_SERVICE_HOST).toBeUndefined();
+          expect(secretsOf(d).TAK_K8S_API_TOKEN).toBeUndefined();
+          expect(secretsOf(d).TAK_K8S_API_CA_CERT).toBeUndefined();
+        }
+      }
+    });
+    test('needs cluster mode', () => {
+      expect(() => build({ enabled: false, k8sApi: { enabled: true } })).toThrow(/cluster\.k8sApi\.enabled needs cluster\.enabled/);
+      expect(() => build({ enabled: undefined, k8sApi: { enabled: true } })).toThrow(/needs cluster\.enabled/);
+    });
+    test('one task, replaced stop-first, behind the name kubernetes.default.svc.cluster.local', () => {
+      const t = build(on);
+      const props = named(t, '-K8sApi')![1].Properties;
+      expect(props.DesiredCount).toBe(1);
+      expect(props.DeploymentConfiguration.MinimumHealthyPercent).toBe(0);
+      expect(props.DeploymentConfiguration.MaximumPercent).toBe(100);
+      t.hasResourceProperties('AWS::ServiceDiscovery::PrivateDnsNamespace', { Name: 'default.svc.cluster.local' });
+      t.hasResourceProperties('AWS::ServiceDiscovery::Service', { Name: 'kubernetes', DnsConfig: { DnsRecords: [{ Type: 'A', TTL: 10 }] } });
+    });
+    test('the container: read-only root, no secret values in the image or the environment', () => {
+      const t = build(on);
+      const container = emulatorDef(t).Properties.ContainerDefinitions[0];
+      expect(container.ReadonlyRootFilesystem).toBe(true);
+      expect(container.MountPoints ?? []).toEqual([]);
+      expect(Object.keys(envOf(emulatorDef(t))).sort()).toEqual(['EMU_CA_SECRET_ID', 'EMU_ENDPOINTS', 'EMU_PKI_SECRET_ID', 'EMU_PORT']);
+      expect(envOf(emulatorDef(t)).EMU_ENDPOINTS).toBe('takserver-ignite=ignite.tak-devtest.local');
+      expect(Object.keys(secretsOf(emulatorDef(t)))).toEqual(['EMU_TOKEN']);
+    });
+    test('three secrets, encrypted with the stack key; the PKI and the CA certificate are created without a generated value', () => {
+      const t = build(on);
+      const secrets = Object.entries(t.findResources('AWS::SecretsManager::Secret')).filter(([id]) => /K8sApi(Token|Pki|CaCertificate)/.test(id)) as [string, any][];
+      expect(secrets.map(([id]) => id.replace(/[0-9A-F]{8}$/, '').replace(/^.*K8sApi/, '')).sort()).toEqual(['CaCertificate', 'Pki', 'Token']);
+      for (const [id, secret] of secrets) {
+        expect(secret.Properties.KmsKeyId).toBeDefined();
+        const generated = secret.Properties.GenerateSecretString;
+        if (id.includes('Token')) expect(generated.PasswordLength).toBe(48);
+      }
+    });
+    test('the emulator task role writes its own two secrets and not the token', () => {
+      const t = build(on);
+      const policies = Object.values(t.findResources('AWS::IAM::Policy')) as any[];
+      const statements = policies.flatMap(p => p.Properties.PolicyDocument.Statement as any[])
+        .filter(s => ([] as string[]).concat(s.Action).includes('secretsmanager:PutSecretValue'))
+        .filter(s => /K8sApi/.test(JSON.stringify(s.Resource)));
+      expect(statements.length).toBeGreaterThan(0);
+      const resources = JSON.stringify(statements.map(s => s.Resource));
+      expect(resources).toMatch(/K8sApiPki/);
+      expect(resources).toMatch(/K8sApiCaCertificate/);
+      expect(resources).not.toMatch(/K8sApiToken/);
+    });
+    test('the task role can use the stack key to read and write its secrets, the execution role to read the token', () => {
+      const t = build(on);
+      const roleOf = (policy: any) => JSON.stringify(policy.Properties.Roles);
+      const policies = (Object.values(t.findResources('AWS::IAM::Policy')) as any[]).filter(p => /K8sApi/.test(roleOf(p)));
+      const kmsActions = (kind: RegExp) => policies.filter(p => kind.test(roleOf(p)))
+        .flatMap(p => p.Properties.PolicyDocument.Statement as any[])
+        .filter(s => ([] as string[]).concat(s.Action).some(a => a.startsWith('kms:'))).flatMap(s => ([] as string[]).concat(s.Action));
+      expect(kmsActions(/TaskRole/)).toEqual(expect.arrayContaining(['kms:Decrypt', 'kms:GenerateDataKey*']));
+      expect(kmsActions(/ExecutionRole/)).toContain('kms:Decrypt');
+    });
+    test('the TAK tasks (both roles) get the token and CA certificate as secrets, and KUBERNETES_SERVICE_HOST and PORT', () => {
+      const t = build(on);
+      expect(takDefs(t)).toHaveLength(2);
+      for (const d of takDefs(t)) {
+        expect(envOf(d).KUBERNETES_SERVICE_HOST).toBe('kubernetes.default.svc.cluster.local');
+        expect(envOf(d).KUBERNETES_SERVICE_PORT).toBe('443');
+        expect(secretsOf(d).TAK_K8S_API_TOKEN).toMatch(/K8sApiToken/);
+        expect(secretsOf(d).TAK_K8S_API_CA_CERT).toMatch(/K8sApiCaCertificate/);
+        expect(envOf(d).TAK_K8S_API_CA_CERT).toBeUndefined();
+      }
+    });
+    test('the TAK tasks reach the emulator on 443 and nothing else reaches it', () => {
+      const t = build(on);
+      const ingress = (Object.values(t.findResources('AWS::EC2::SecurityGroupIngress')) as any[]).map(r => r.Properties)
+        .filter(r => /K8sApi/.test(JSON.stringify(r.GroupId)));
+      expect(ingress).toHaveLength(1);
+      expect(ingress[0].FromPort).toBe(443);
+      expect(ingress[0].SourceSecurityGroupId).toBeDefined();
+      expect(ingress[0].CidrIp).toBeUndefined();
+    });
+    test('both TAK services wait for the emulator', () => {
+      const t = build(on);
+      const [emulatorId] = named(t, '-K8sApi')!;
+      expect(named(t, '-TakServer')![1].DependsOn).toContain(emulatorId);
+      expect(named(t, '-TakControl')![1].DependsOn).toContain(emulatorId);
+    });
+    test('no key or certificate is kept in the emulator folder', () => {
+      const dir = path.join(__dirname, '..', '..', 'docker', 'k8s-api-emulator');
+      const files = fs.readdirSync(dir, { recursive: true }) as string[];
+      expect(files.filter(f => /(^|\/)certs(\/|$)|\.(pem|key|crt|p12)$/.test(f))).toEqual([]);
+      for (const f of files.filter(f => fs.statSync(path.join(dir, f)).isFile())) {
+        expect(fs.readFileSync(path.join(dir, f), 'utf8')).not.toMatch(/BEGIN [A-Z ]*PRIVATE KEY/);
+      }
     });
   });
   describe('NATS servers for cluster mode (#9)', () => {

@@ -15,3 +15,12 @@ updates:
     directory: "/docker/nats"
     schedule:
       interval: "weekly"
+  # The Kubernetes API emulator of the TAK Server cluster (#254): base image and the pinned Python packages
+  - package-ecosystem: "docker"
+    directory: "/docker/k8s-api-emulator"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "pip"
+    directory: "/docker/k8s-api-emulator"
+    schedule:
+      interval: "weekly"
