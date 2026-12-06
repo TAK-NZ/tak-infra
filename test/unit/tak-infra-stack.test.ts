@@ -339,7 +339,7 @@ describe('TakInfraStack', () => {
       const t = build(on);
       const container = emulatorDef(t).Properties.ContainerDefinitions[0];
       expect(container.ReadonlyRootFilesystem).toBe(true);
-      expect(container.MountPoints).toEqual([{ ContainerPath: '/tmp', ReadOnly: false, SourceVolume: 'tmp' }]);
+      expect(container.MountPoints ?? []).toEqual([]);
       expect(Object.keys(envOf(emulatorDef(t))).sort()).toEqual(['EMU_CA_SECRET_ID', 'EMU_ENDPOINTS', 'EMU_PKI_SECRET_ID', 'EMU_PORT']);
       expect(envOf(emulatorDef(t)).EMU_ENDPOINTS).toBe('takserver-ignite=ignite.tak-devtest.local');
       expect(Object.keys(secretsOf(emulatorDef(t)))).toEqual(['EMU_TOKEN']);

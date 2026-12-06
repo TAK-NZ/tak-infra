@@ -252,8 +252,10 @@ def make_server(port, cert_file, key_file, token, endpoints):
 
 
 def write_pem_files(material):
-    """The server certificate and key as files that the SSL context can load (a private temporary directory)"""
-    directory = tempfile.mkdtemp(prefix="emu-")
+    """The server certificate and key as files that the SSL context can load: a private directory in memory (/dev/shm) when there is one, so the
+    read-only root file system of the container is not a problem and the key never reaches a disk"""
+    shm = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else None
+    directory = tempfile.mkdtemp(prefix="emu-", dir=shm)
     cert_file, key_file = os.path.join(directory, "server.crt"), os.path.join(directory, "server.key")
     for path, text in ((cert_file, material["server_cert"]), (key_file, material["server_key"])):
         with open(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600), "w") as handle:

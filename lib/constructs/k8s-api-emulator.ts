@@ -108,9 +108,7 @@ export class K8sApiEmulator extends Construct {
     // The secrets are encrypted with the stack key, which is imported: its grants have to be given by hand (as for the TAK task)
     kmsKey.grantEncryptDecrypt(taskDefinition.taskRole);
     kmsKey.grantDecrypt(taskDefinition.obtainExecutionRole());
-    // The root file system is read-only; the emulator writes its certificate files to /tmp
-    taskDefinition.addVolume({ name: 'tmp' });
-    const container = taskDefinition.addContainer('K8sApi', {
+    taskDefinition.addContainer('K8sApi', {
       image: ecs.ContainerImage.fromDockerImageAsset(image),
       environment: {
         EMU_PORT: String(K8S_API_PORT),
@@ -120,6 +118,7 @@ export class K8sApiEmulator extends Construct {
       },
       secrets: { EMU_TOKEN: ecs.Secret.fromSecretsManager(this.token) },
       logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: 'k8s-api' }),
+      // The emulator writes its certificate files to /dev/shm (memory) only
       readonlyRootFilesystem: true,
       // Healthy once the server answers: the certificates exist by then, and ECS registers the DNS record for a healthy container only
       healthCheck: {
@@ -132,7 +131,6 @@ export class K8sApiEmulator extends Construct {
       stopTimeout: Duration.seconds(10),
       portMappings: [{ containerPort: K8S_API_PORT, protocol: ecs.Protocol.TCP }]
     });
-    container.addMountPoints({ containerPath: '/tmp', sourceVolume: 'tmp', readOnly: false });
 
     this.service = new ecs.FargateService(this, 'Service', {
       serviceName: `${Stack.of(this).stackName}-K8sApi`,
