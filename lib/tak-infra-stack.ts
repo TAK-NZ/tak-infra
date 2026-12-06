@@ -7,6 +7,7 @@ import * as kms from 'aws-cdk-lib/aws-kms';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as servicediscovery from 'aws-cdk-lib/aws-servicediscovery';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 
 // Construct imports
@@ -17,6 +18,7 @@ import { SecurityGroups } from './constructs/security-groups';
 import { Elb } from './constructs/elb';
 import { Route53 } from './constructs/route53';
 import { TakServer } from './constructs/tak-server';
+import { Ignite, igniteHostName } from './constructs/ignite';
 import { WebTakOidcSetup } from './constructs/webtak-oidc-setup';
 
 // Utility imports
@@ -299,6 +301,16 @@ export class TakInfraStack extends cdk.Stack {
       containerImageUri = `${this.account}.dkr.ecr.${this.region}.amazonaws.com/${Token.asString(ecrRepoName)}:${takImageTag}`;
     }
 
+    // Multi-node cluster (#6, #8): an Ignite server tier behind a Cloud Map name. Off unless `cluster.enabled` (the stack stays the
+    // single-node stack with the Ignite server inside the messaging JVM).
+    let clusterNamespace: servicediscovery.PrivateDnsNamespace | undefined;
+    if (envConfig.cluster?.enabled) {
+      clusterNamespace = new servicediscovery.PrivateDnsNamespace(this, 'ClusterNamespace', {
+        name: `tak-${stackNameComponent.toLowerCase()}.local`,
+        vpc,
+        description: 'Service discovery of the TAK Server cluster (Ignite servers)'
+      });
+    }
     // Create ECS service
     const takServerService = new TakServer(this, 'TakServer', {
       environment: props.environment,
@@ -317,8 +329,26 @@ export class TakInfraStack extends cdk.Stack {
       targetGroups: loadBalancer.targetGroups,
       takFqdn: route53.takFqdn,
       database: database.cluster,
-      containerImageUri
+      containerImageUri,
+      igniteHost: clusterNamespace ? igniteHostName(clusterNamespace.namespaceName) : undefined
     });
+    // The TAK JVMs are Ignite clients: the servers are created (and their records exist) before the TAK service starts
+    if (clusterNamespace) {
+      // The Ignite servers run from the TAK image
+      const ignite = new Ignite(this, 'Ignite', {
+        environment: props.environment,
+        contextConfig: envConfig,
+        infrastructure,
+        namespace: clusterNamespace,
+        containerImage: takServerService.containerImage
+      });
+      takServerService.ecsService.node.addDependency(ignite.service);
+      new CfnOutput(this, 'IgniteHost', {
+        value: ignite.igniteHost,
+        description: 'Cloud Map name of the Ignite servers (TAKIgniteConfig.xml igniteHost)',
+        exportName: `${resolvedStackName}-IgniteHost`
+      });
+    }
     
     // =================
     // STACK OUTPUTS

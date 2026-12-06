@@ -137,11 +137,20 @@ standalone mode `igniteHost` is also the node's own bind address (`setLocalHost`
 N all-in-one tasks cannot be used there. With `clusterEnabled` unset the stack stays as today: the
 messaging JVM is the Ignite server inside the single task.
 
-### Ignite version
+### Ignite version and the server image
 
 **2.18.0**, the version in `takserver-docker-hardened-5.9-RELEASE-24.zip` (`ignite-core-2.18.0.jar` in
 `takserver.war`). Earlier text named 2.17.0, the version of TAK Server 5.7. Server and TAK clients must
-be the same version, so the Ignite image version follows `takserver.version` in `cdk.json`.
+be the same version.
+
+The servers run from **the TAK Server image**, started by `ignite-server.sh` (`takserver.war` through its
+launcher, the Ignite command line starter as main class), not from the Apache Ignite distribution. Found
+on Dev with 5.9-RELEASE-24: the TAK JVMs put a class of their own into the cache configuration
+(`IgniteCacheHolder$ProfileNodeFilter`), a stock Ignite server cannot load it and stops itself. The TAK
+image also makes the version equal by construction. The servers carry the node attribute
+`tak-profile=messaging`: TAK 5.9 places two replicated caches on nodes with that profile (messaging or
+api), and the TAK JVMs are clients, so without it the caches cannot start. Details and what was checked:
+`docs/IGNITE_CLUSTER.md` (tak-infra #8).
 
 ### Discovery: `TcpDiscoveryVmIpFinder` + Cloud Map DNS name
 
@@ -171,12 +180,12 @@ client configured like TAK's cluster mode joins in 7 to 10 s.
 
 #### 2a. Ignite server ECS service
 
-A Fargate service `ignite` (2 tasks in dev-test, 3 in prod until #127 says otherwise) from an image
-built in tak-infra: the Apache binary distribution of the pinned version, checksum verified (the study's
-`docker/Dockerfile` is the starting point). Server configuration: `TcpDiscoverySpi` with the
-`igniteHost:47500..47600` finder, `failureDetectionTimeout` from `cdk.json`. Needs an ECS health check
-that notices a frozen JVM (a TCP connect to 47500 still succeeds on a frozen JVM) and the file log
-(`/opt/ignite/work/log`) shipped to CloudWatch.
+A Fargate service `ignite` (2 tasks, 3 in prod once #127 says so) from the TAK Server image with the
+command `ignite-server.sh`. Server configuration: `TcpDiscoverySpi` with the `igniteHost:47500..47600`
+finder, `failureDetectionTimeout` from the configuration, `tak-profile=messaging`. An ECS health check
+asks the JVM with the thin client handshake (a TCP connect to a frozen JVM still succeeds); it passes
+while the script waits for its Cloud Map record, because ECS adds the record only for a healthy
+container. The full log goes to CloudWatch (`IGNITE_QUIET=false`).
 
 #### 2b. Cloud Map namespace and service
 
@@ -228,8 +237,11 @@ export const IGNITE_PORTS = {
 
 - Cache backups: the study cache had none, so entries on a stopped server were lost. Check what the TAK
   caches configure and whether the server count has to follow.
-- The study used a stand-in client. The real TAK 5.9 JVMs (Java 25, TAK's caches and services, the
-  `forClients().forAttribute(profile)` lookups) are checked when Phase 4 runs.
+- Checked on Dev with one TAK task as the client (API, LDAP test, enrolment, an mTLS connection on 8089, a
+  graceful stop, a `kill -9` and a frozen server). Not yet: more than one TAK task (needs #9 and #125).
+- If every Ignite server is gone at once, the TAK API answers HTTP 500 (`cache is stopped`) for about 4
+  minutes after the servers come back and then recovers by itself (Dev, measured twice). Keep servers in two
+  Availability Zones and replace them one at a time.
 
 ### Verification
 

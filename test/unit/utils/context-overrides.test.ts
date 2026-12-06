@@ -235,3 +235,28 @@ describe('Context Overrides', () => {
 
   });
 });
+
+describe('Context Overrides: cluster (#8)', () => {
+  const appWith = (values: Record<string, unknown>) => ({ node: { tryGetContext: (key: string) => values[key] } }) as any;
+  test('unset everywhere leaves the cluster setting unset (single-node stack)', () => {
+    expect(applyContextOverrides(appWith({}), MOCK_CONFIGS.DEV_TEST).cluster).toBeUndefined();
+  });
+  test('--context clusterEnabled=true switches it on with the default settings', () => {
+    const result = applyContextOverrides(appWith({ clusterEnabled: 'true' }), MOCK_CONFIGS.DEV_TEST);
+    expect(result.cluster).toEqual({ enabled: true, ignite: {} });
+  });
+  test('the Ignite settings are numbers', () => {
+    const result = applyContextOverrides(appWith({
+      clusterEnabled: 'true', igniteDesiredCount: '3', igniteCpu: '2048', igniteMemoryMiB: '4096', igniteFailureDetectionTimeoutSeconds: '30', igniteTakProfile: 'messaging'
+    }), MOCK_CONFIGS.DEV_TEST);
+    expect(result.cluster).toEqual({ enabled: true, ignite: { desiredCount: 3, cpu: 2048, memoryMiB: 4096, failureDetectionTimeoutSeconds: 30, takProfile: 'messaging' } });
+  });
+  test('false switches off a setting of the configuration', () => {
+    const base = { ...MOCK_CONFIGS.DEV_TEST, cluster: { enabled: true, ignite: { desiredCount: 3 } } };
+    expect(applyContextOverrides(appWith({ clusterEnabled: 'false' }), base).cluster).toEqual({ enabled: false, ignite: { desiredCount: 3 } });
+    expect(applyContextOverrides(appWith({}), base).cluster).toEqual({ enabled: true, ignite: { desiredCount: 3 } });
+  });
+  test('a setting without clusterEnabled does not switch the cluster on', () => {
+    expect(applyContextOverrides(appWith({ igniteDesiredCount: '3' }), MOCK_CONFIGS.DEV_TEST).cluster?.enabled).toBe(false);
+  });
+});

@@ -85,6 +85,38 @@ export interface ContextEnvironmentConfig {
     takImageTag?: string;
   };
   /**
+   * Multi-node cluster (#6). Unset or `enabled: false` is today's single-node stack: the messaging JVM is the Ignite server inside
+   * the one TAK task. With `enabled` the stack adds an Ignite server tier (an ECS service run from the TAK Server image,
+   * #8) behind a Cloud Map name, and the TAK JVMs run as Ignite clients of it (`TAKIgniteConfig.xml` with `clusterEnabled`).
+   * Not in cdk.json: switch it on with `--context clusterEnabled=true`. Cluster mode also needs NATS (#9) and more than one TAK task
+   * (#125) to be a cluster; the Ignite tier alone can be checked first.
+   */
+  cluster?: {
+    enabled: boolean;
+    ignite?: {
+      /** Number of Ignite servers. Default 2. */
+      desiredCount?: number;
+      /** Fargate CPU units per server. Default 1024. */
+      cpu?: number;
+      /** Fargate memory per server in MiB. Default 2048; the JVM heap is half of it. */
+      memoryMiB?: number;
+      /**
+       * Failure detection timeout of the servers in seconds. Default 600 (TAK's own default). A killed server is noticed at once, but a
+       * frozen one blocks every join until the timeout has passed (feasibility study ignite-cloudmap-discovery: a client joined after
+       * 541 s at 600 s and after 36 s at 30 s). Lower values detect a hung server sooner and tolerate long GC pauses less.
+       */
+      failureDetectionTimeoutSeconds?: number;
+      /**
+       * Value of the node attribute `tak-profile` of the Ignite servers (`messaging` or `api`). Default `messaging`. TAK Server 5.9 places
+       * two replicated caches (the user inbound and outbound group caches) on the nodes whose `tak-profile` is messaging or api
+       * (IgniteCacheHolder$ProfileNodeFilter). Without the attribute no server qualifies and the caches cannot start ("Failed to find
+       * affinity server node with data storage configuration", checked on Dev with 5.9-RELEASE-24); the TAK JVMs that start them are
+       * clients and never hold data.
+       */
+      takProfile?: string;
+    };
+  };
+  /**
    * PKI settings for new stacks (#136, #171, #189).
    */
   pki?: {

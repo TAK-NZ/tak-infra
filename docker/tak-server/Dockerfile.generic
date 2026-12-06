@@ -64,6 +64,9 @@ RUN chmod +x /opt/tak/scripts/start-tak.sh \
     && chmod +x /opt/tak/scripts/keystore-pass.sh \
     && chmod +x /opt/tak/scripts/health-check.sh \
     && chmod +x /opt/tak/scripts/certbot-renew.sh \
+    && chmod +x /opt/tak/scripts/write-ignite-config.sh \
+    && chmod +x /opt/tak/scripts/ignite-server.sh \
+    && chmod +x /opt/tak/scripts/ignite-healthcheck.sh \
     && chmod +x /opt/tak/scripts/server-cert-rotate.sh \
     && chmod +x /opt/tak/scripts/admin-cert-rotate.sh \
     && chmod +x /opt/tak/scripts/pki-rotate.sh \

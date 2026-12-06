@@ -71,6 +71,7 @@ export function applyContextOverrides(
       ...baseConfig.docker,
       takImageTag: app.node.tryGetContext('takImageTag') ?? baseConfig.docker?.takImageTag,
     },
+    cluster: applyClusterOverrides(app, baseConfig.cluster),
     pki: applyPkiOverrides(app, baseConfig.pki, app.node.tryGetContext('stackName') ?? baseConfig.stackName),
   };
 }
@@ -87,6 +88,34 @@ function defaultEnvironmentLabel(stackName: string | undefined, enabled: boolean
     throw new Error(`The stack name "${stackName}" cannot be the PKI environment label (1-24 letters, digits, spaces or hyphens): set --context pkiEnvironmentLabel=<label> or pki.kmsCa.environmentLabel`);
   }
   return stackName;
+}
+/**
+ * Cluster overrides (#6, #8): `--context clusterEnabled=true|false`, `igniteDesiredCount`, `igniteCpu`, `igniteMemoryMiB`,
+ * `igniteFailureDetectionTimeoutSeconds`, `igniteTakProfile`. Unset everywhere leaves the cluster setting unset (single-node stack).
+ */
+function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['cluster']): ContextEnvironmentConfig['cluster'] {
+  const enabled = parseContextBoolean(app.node.tryGetContext('clusterEnabled'));
+  const desiredCount = parseContextNumber(app.node.tryGetContext('igniteDesiredCount'));
+  const cpu = parseContextNumber(app.node.tryGetContext('igniteCpu'));
+  const memoryMiB = parseContextNumber(app.node.tryGetContext('igniteMemoryMiB'));
+  const failureDetectionTimeoutSeconds = parseContextNumber(app.node.tryGetContext('igniteFailureDetectionTimeoutSeconds'));
+  const takProfile = app.node.tryGetContext('igniteTakProfile');
+  if (!base && enabled === undefined && desiredCount === undefined && cpu === undefined && memoryMiB === undefined &&
+      failureDetectionTimeoutSeconds === undefined && takProfile === undefined) {
+    return undefined;
+  }
+  return {
+    ...base,
+    enabled: enabled ?? base?.enabled ?? false,
+    ignite: {
+      ...base?.ignite,
+      ...(desiredCount !== undefined ? { desiredCount } : {}),
+      ...(cpu !== undefined ? { cpu } : {}),
+      ...(memoryMiB !== undefined ? { memoryMiB } : {}),
+      ...(failureDetectionTimeoutSeconds !== undefined ? { failureDetectionTimeoutSeconds } : {}),
+      ...(takProfile !== undefined ? { takProfile: String(takProfile) } : {}),
+    },
+  };
 }
 /**
  * Root CA / Intermediate CA keys in KMS (#136) and the first-boot PKI. cdk.json turns it on for the dev-test and
