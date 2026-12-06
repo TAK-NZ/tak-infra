@@ -65,6 +65,46 @@ assert_eq "no api" "$(has 'profiles.active=api')" "0"
 echo "== a role that does not exist"
 assert_eq "refused" "$(run_role frontend)" "1"
 assert_eq "nothing started" "$(calls | wc -l)" "0"
+echo "== SIGTERM: the JVMs are told to stop, waited for, and a stubborn one is killed"
+# A JVM that records its SIGTERM and needs a moment to stop, and one that ignores SIGTERM
+cat > "${WORK}/bin/java" <<SH
+#!/bin/sh
+case "\$*" in
+  *profiles.active=messaging*)
+    trap 'echo "messaging TERM" >> "${WORK}/term.log"; sleep 1; echo "messaging stopped" >> "${WORK}/term.log"; exit 0' TERM
+    ;;
+  *profiles.active=api*)
+    trap '' TERM
+    echo "api started" >> "${WORK}/term.log"
+    ;;
+esac
+while true; do sleep 0.2; done
+SH
+chmod +x "${WORK}/bin/java"
+: > "${WORK}/term.log"
+PATH="${WORK}/bin:${PATH}" TAK_HOME="${WORK}/home" TAK_STOP_WAIT=3 "${START}" node > "${WORK}/stop.out" 2>&1 &
+SPID=$!
+sleep 1.5
+START_T=$(date +%s.%N)
+kill -TERM "${SPID}"
+wait "${SPID}"; RC=$?
+ELAPSED=$(awk -v a="$(date +%s.%N)" -v b="${START_T}" 'BEGIN { printf "%.2f", a - b }')
+assert_eq "the script ends with 0" "${RC}" "0"
+assert_eq "the messaging JVM was told to stop" "$(grep -c 'messaging TERM' "${WORK}/term.log")" "1"
+assert_eq "and was waited for (it needs a second to stop)" "$(grep -c 'messaging stopped' "${WORK}/term.log")" "1"
+assert_eq "the JVM that ignores SIGTERM does not hold the stop longer than TAK_STOP_WAIT" "$(awk -v e="${ELAPSED}" 'BEGIN { print (e < 6) ? 1 : 0 }')" "1"
+assert_eq "no JVM is left running" "$(pgrep -f "${WORK}/bin/java" | wc -l)" "0"
+assert_eq "the stop is logged" "$(grep -c 'the JVMs have stopped' "${WORK}/stop.out")" "1"
+echo "== SIGTERM for the control role"
+: > "${WORK}/term.log"
+printf '#!/bin/sh\ntrap "echo ${WORK}-term >> \\"%s/term.log\\"; exit 0" TERM\nwhile true; do sleep 0.2; done\n' "${WORK}" > "${WORK}/bin/java"; chmod +x "${WORK}/bin/java"
+PATH="${WORK}/bin:${PATH}" TAK_HOME="${WORK}/home" TAK_STOP_WAIT=3 "${START}" control > "${WORK}/stop2.out" 2>&1 &
+SPID=$!
+sleep 1.5; kill -TERM "${SPID}"; wait "${SPID}"; RC=$?
+assert_eq "the script ends with 0" "${RC}" "0"
+assert_eq "all three JVMs were told to stop" "$(grep -c 'term' "${WORK}/term.log")" "3"
+# the fake java of the other tests again
+printf '#!/bin/sh\necho "java $*" >> "%s/calls.log"\n' "${WORK}" > "${WORK}/bin/java"; chmod +x "${WORK}/bin/java"
 echo "== configureInDocker.sh without the line of a JVM"
 grep -v 'takserver-retention.jar' "${WORK}/home/configureInDocker.sh" > "${WORK}/home/c2.sh"; cp "${WORK}/home/configureInDocker.sh" "${WORK}/home/c.orig"; cp "${WORK}/home/c2.sh" "${WORK}/home/configureInDocker.sh"; chmod +x "${WORK}/home/configureInDocker.sh"
 assert_eq "control is refused" "$(run_role control)" "1"
