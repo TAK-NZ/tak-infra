@@ -123,6 +123,8 @@ jobs:
         run: test/Ignite/test-ignite-server.sh
       - name: Test ignite-healthcheck.sh (a frozen Ignite server is unhealthy, the wait for DNS is healthy)
         run: test/Ignite/test-ignite-healthcheck.sh
+      - name: Test start-jvms.sh and the control branch of health-check.sh (TAK_ROLE all, node, control, #256)
+        run: test/Roles/test-start-jvms.sh
       - name: Setup Go (enrollment signer)
         uses: actions/setup-go@v6
         with:

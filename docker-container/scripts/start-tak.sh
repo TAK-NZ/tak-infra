@@ -45,7 +45,7 @@ check_commands() {
     fi
 }
 
-echo "TAK Server - New ECS Task starting..."
+echo "TAK Server - New ECS Task starting... (role: ${TAK_ROLE:-all})"
 
 # Validate environment and commands
 validate_environment
@@ -394,6 +394,8 @@ EOF
 # Daily expiry check of the CA certificates for the alarms in #129 (only on stacks with the first-boot PKI,
 # the script itself does nothing otherwise). A loop in the container rather than a cron job: the loop keeps
 # the task's environment and credentials, which cron jobs do not get.
+# The control task of a cluster (#256) runs no web port and does not rotate: the node tasks do.
+if [ "${TAK_ROLE:-all}" != "control" ]; then
 (
     sleep 60
     while true; do
@@ -401,11 +403,13 @@ EOF
         sleep 86400
     done
 ) &
+fi
 # Daily run of the rotation orchestrator (#171, only on stacks with the first-boot PKI): the admin certificate
 # (#132) and the TAK Server certificate (#131) when 60 days or fewer are left, then the orchestrated rotations
 # of the CAs, then the checks behind the alarms. The first run comes 15 minutes after the start, so a rotation
 # does not compete with the start of TAK Server. The server certificate is rotated last: its rotation ends in a
 # rolling deployment that replaces this task.
+if [ "${TAK_ROLE:-all}" != "control" ]; then
 (
     sleep 900
     while true; do
@@ -413,6 +417,7 @@ EOF
         sleep 86400
     done
 ) &
+fi
 # Start cron in background
 echo "Certbot - Starting cron for certbot renewals"
 /usr/sbin/cron &
@@ -463,5 +468,6 @@ tail -F /opt/tak/logs/takserver-esapi.log 2>/dev/null &
 tail -F /opt/tak/logs/takserver.log 2>/dev/null &
 
 # Run TAK server as main process (not in background)
-echo "TAK Server - Starting main TAK server process..."
-exec /opt/tak/configureInDocker.sh init
+echo "TAK Server - Starting main TAK server process (role: ${TAK_ROLE:-all})..."
+# TAK_ROLE all (the default) runs configureInDocker.sh of the release as it was; node and control start their part of a cluster (#256).
+exec /opt/tak/scripts/start-jvms.sh
