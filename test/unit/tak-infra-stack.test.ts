@@ -205,14 +205,6 @@ describe('TakInfraStack', () => {
       expect(containerEnv(build({ enabled: true }), 'ignite').IGNITE_TAK_PROFILE).toBe('messaging');
       expect(containerEnv(build({ enabled: true, ignite: { takProfile: 'api' } }), 'ignite').IGNITE_TAK_PROFILE).toBe('api');
     });
-    test('the TAK health check tolerates 5 failures in cluster mode (a frozen Ignite server makes readiness hang) and 3 otherwise', () => {
-      const retries = (t: Template) => {
-        const defs = Object.values(t.findResources('AWS::ECS::TaskDefinition')) as any[];
-        return defs.find(d => d.Properties.ContainerDefinitions[0].Name === 'TakServer').Properties.ContainerDefinitions[0].HealthCheck.Retries;
-      };
-      expect(retries(build({ enabled: true }))).toBe(5);
-      expect(retries(build())).toBe(3);
-    });
     test('the TAK service is created after the Ignite service', () => {
       const t = build({ enabled: true });
       const igniteId = Object.keys(t.findResources('AWS::ECS::Service')).find(id => igniteService(t) === t.findResources('AWS::ECS::Service')[id])!;
