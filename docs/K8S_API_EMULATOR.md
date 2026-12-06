@@ -23,6 +23,13 @@ The CDK dependencies make the TAK services wait for the emulator, so the CA cert
 - The task runs as a non-root user (`setcap` lets the interpreter bind 443), with a read-only root file system (the certificate files are written to `/dev/shm`, memory, only). Its task role can read and write its two secrets and use the stack key, nothing else.
 - Requests are limited: 64 KiB per body, 1000 leases, 10 s per socket operation, names checked against the Kubernetes name rules.
 - The emulator holds no TAK data. A forged lease could make a node run or drop a piece of leased work (a federation connection), so the token is as sensitive as the TAK task's access to the cluster.
-## Checked
+## Checked on Dev (AKL, TAK Server 5.9-RELEASE-24, 2 node tasks, 1 control task, 1 emulator task)
+- First start: the emulator made the CA (valid to 2036) and the server certificate, wrote both secrets, and the CA certificate secret holds the certificate and no key. All three TAK tasks (node and control) have the same CA certificate in `ca.crt`, verify the emulator's certificate including the host name, and refuse it without the CA. The Ignite servers were found through the Endpoints answer, and no "no lease store" line appears.
+- An outgoing federation added through the admin API was claimed by one node 4 s later, and only that node had TCP connections to port 9001.
+- The emulator task was stopped and replaced (2 min until healthy): the CA was unchanged (the stored PKI was reused), the TAK tasks did not restart, the holder lost its lease 23 s after the emulator went away (by design, it stops the federation), and the federation ran on the other node from 20:15:50, 30 s after the new emulator listened, about 96 s after it stopped. Expect leased work to pause for about as long as an emulator replacement takes.
+- A hard failure of a holder (`kill -9` of its messaging JVM) moved a federation in 22.6 s; the same figure as in the feasibility study (22.8 s locally).
+- Not tested: a `CONNECTED` outgoing federation to a real peer (the test peer was the cluster itself), multicast inputs, static subscriptions, the renewal of the server certificate (unit-tested only), the rotation of the CA, and Test (PDX) and Demo (SYD).
+
+## Tests
 - Unit tests (`docker/k8s-api-emulator/test_emulator.py`, CI): the certificates (create, reuse, reissue from the same CA, replace garbage, the CA secret never holds a key), the API (token on everything, the life cycle with every conflict, label selectors, bad input, size and count limits, Endpoints from DNS) and TLS with host name verification. Jest tests of the service, the secrets and roles, the TAK task settings and the dependencies, and that no key is kept in the folder.
 - Local, with TAK 5.9's own `KubernetesLeaseStore`, `ClusterWorkCoordinator` and Ignite finder (feasibility study tak-k8s-lease-emulation in TAK-NZ/feasibility-studies).
