@@ -23,6 +23,7 @@ What was looked at (jnats 2.16.13 from the 5.9 bundle, against nats-server 2.15.
 - `tls://` makes jnats use the JVM default `SSLContext`, so the NATS certificate would have to chain to a CA in the TAK JVM trust store. Not tested.
 
 ## Switching an existing stack to cluster mode
+Cluster mode also splits the TAK tasks into node tasks and one control task (`docs/CLUSTER_ROLES.md`, #256).
 A stack that runs standalone switches with a normal deploy of `--context clusterEnabled=true`: the Ignite and NATS services start first, the TAK service then starts a new task in cluster mode next to the old one (`minHealthyPercent` 100) and stops the old one. Tested on Dev (about 7 minutes, no rollback, the new task healthy).
 One state needs a manual step. A TAK task that is an Ignite client of the tier but has no `<cluster>` (the Ignite tier of #8 without NATS, which only existed on Dev) answers the new JVMs with `cluster.enabled=false` through the shared config service. They then start without the `cluster` profile, the messaging JVM fails (`coordinator is null`, `No qualifying bean ClusterManager`) and the deployment rolls back. Scale the TAK service to 0 first in that case.
 
