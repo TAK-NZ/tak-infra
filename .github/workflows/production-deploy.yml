@@ -4,12 +4,6 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      force_deploy:
-        description: 'Force deployment without tag'
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   id-token: write
@@ -44,16 +38,6 @@ jobs:
             npx cdk bootstrap aws://${{ secrets.PROD_AWS_ACCOUNT_ID }}/${{ secrets.PROD_AWS_REGION }} --context envType=prod
           fi
 
-      - name: Validate Production Change Set
-        run: |
-          # Check if override is requested
-          COMMIT_MSG="${{ github.event.head_commit.message }}"
-          if [[ "$COMMIT_MSG" == *"[force-deploy]"* ]]; then
-            echo "🚨 Force deploy detected - skipping change set validation"
-          else
-            ./scripts/github/validate-changeset.sh TAK-${{ vars.PROD_STACK_NAME }}-TakInfra
-          fi
-
       - name: Configure PKI notifications
         id: pki-config
         env:
@@ -69,5 +53,13 @@ jobs:
             flags="${flags} --context ${pair%%=*}=${value}"
           done
           echo "context=${flags}" >> "$GITHUB_OUTPUT"
+      - name: Synthesize Production Template
+        # The change set is made from this template (cdk.out), so it has to be the one that gets
+        # deployed: same profile, stack name, image tag and PKI flags as the deploy step below.
+        run: npm run cdk synth -- --context envType=prod --context stackName=${{ vars.PROD_STACK_NAME }} --context usePreBuiltImages=true --context takImageTag=${{ needs.build-images.outputs.tak-tag }} ${{ steps.pki-config.outputs.context }}
+      - name: Validate Production Change Set
+        # Blocks the deploy when a resource would be deleted, unless its logical ID is listed
+        # in .github/accepted-deletes.txt (changed through a reviewed pull request).
+        run: ./scripts/github/validate-changeset.sh TAK-${{ vars.PROD_STACK_NAME }}-TakInfra
       - name: Deploy Production
         run: npm run cdk deploy -- --context envType=prod --context stackName=${{ vars.PROD_STACK_NAME }} --context usePreBuiltImages=true --context takImageTag=${{ needs.build-images.outputs.tak-tag }} ${{ steps.pki-config.outputs.context }} --require-approval never

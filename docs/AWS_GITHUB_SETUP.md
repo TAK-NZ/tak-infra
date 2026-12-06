@@ -44,32 +44,35 @@ In your TakInfra GitHub repository, go to **Settings → Environments** and crea
 
 ## 5. Breaking Change Detection for TakInfra
 
-### 5.1 TakInfra-Specific Breaking Changes
+### 5.1 What is blocked
 
-**Critical resources that trigger breaking change detection:**
-- PostgreSQL database cluster replacements
-- EFS file system replacements
-- Network Load Balancer replacements
-- Secrets Manager secret deletions
-- TAK server configuration changes
+`scripts/github/validate-changeset.sh` creates a CloudFormation change set for the stack and stops the deploy if
+the change set **deletes any resource** (change action `Remove`). It runs in Demo Deployment and in Production
+Deployment, before `cdk deploy`. Resource replacements are not checked.
 
-### 5.2 Implementation
+The change set is made from the template that the deploy step uses, with the same profile, stack name, context and
+image tag. Removals of `AWS::Lambda::Version` are ignored: CDK names that resource after the function's properties,
+so a new function image or code removes one Version and adds another. A Version is an immutable snapshot and
+holds no data.
 
-TakInfra uses the same breaking change detection system as BaseInfra:
+If CloudFormation cannot create the change set at all (for example an early validation error), the script
+prints a warning and skips the check. CloudFormation then enforces its own constraints during the deploy.
 
-1. **Stage 1 (PR Level)**: CDK diff analysis during pull requests - fast feedback
-2. **Stage 2 (Deploy Level)**: CloudFormation change set validation before demo deployment - comprehensive validation
+### 5.2 Accepting a deliberate delete
 
-### 5.3 Override Mechanism
+A delete passes only when its CloudFormation logical ID is listed in `.github/accepted-deletes.txt`. The
+failing step prints the logical IDs it blocked. Add them, with a comment, in the same pull request that
+removes the resource, so a reviewer sees both. Keep the entry until the change has reached Production (the
+next `v*` tag), because Demo and Production can see different deletes, then remove it in a later PR.
 
-See [BaseInfra's override mechanism](https://github.com/TAK-NZ/base-infra/blob/main/docs/AWS_GITHUB_SETUP.md#54-override-mechanism)
-(`[force-deploy]` in the commit message) - identical here.
+There is no override in the commit message or in a workflow input. For an emergency, deploy by hand with the
+break-glass procedure instead of the pipeline.
 
 ## 6. GitHub Actions Workflows
 
 ### 6.1 Workflow Architecture
 
-### 6.2 Demo Testing Workflow (`demo-deploy.yml`)
+### 6.2 Demo Deployment Workflow (`demo-deploy.yml`)
 
 **Triggers:**
 - Push to `main` branch
@@ -78,9 +81,16 @@ See [BaseInfra's override mechanism](https://github.com/TAK-NZ/base-infra/blob/m
 **Jobs:**
 1. **test**: Run CDK unit tests and linting
 2. **build-images**: Build TAK server Docker images for demo environment
-3. **validate-prod**: Validate production configuration (runs in parallel)
-4. **deploy-and-test**: Deploy with prod profile and run tests
-5. **revert-to-dev-test**: Always revert to dev-test configuration
+3. **deploy-demo**: Synthesize with the built image tag, validate the change set against the live Demo stack, deploy
+
+Demo stays on the `dev-test` profile for the whole run. It is not switched to the prod profile and back, so the
+TAK Server restarts once per deploy and not twice. The prod profile is covered by the CDK unit tests, and by
+Production Deployment on a version tag. To try the prod profile on a live stack, deploy it by hand to Test.
+
+Every CDK command in this workflow uses the same flags, defined once as `CDK_CONTEXT` at the top of the file
+(`envType=dev-test`, `stackName`, `pkiKmsCaEnabled=false`, `letsEncryptMode=production`,
+`useS3TAKServerConfigFile=true`), plus `usePreBuiltImages` and the built image tag. A unit test checks that
+`pkiKmsCaEnabled=false` is in that set.
 
 ### 6.3 Production Deployment Workflow (`production-deploy.yml`)
 
@@ -96,13 +106,13 @@ See [BaseInfra's override mechanism](https://github.com/TAK-NZ/base-infra/blob/m
 ### 6.4 Build Workflows
 
 **Demo Build (`demo-build.yml`):**
-- Triggers on push to main (docker/ or cdk.json changes)
+- Called by Demo Deployment (every push to main); it has no push trigger of its own
 - Uses `dev-test` context from cdk.json
 - Builds TAK server image with tak-nz branding
 - Pushes to demo ECR repository
 
 **Production Build (`production-build.yml`):**
-- Triggers only on version tags (`v*`)
+- Called by Production Deployment (version tags); it has no tag trigger of its own
 - Uses `prod` context from cdk.json
 - Builds TAK server image with production configuration
 - Pushes to production ECR repository
@@ -134,25 +144,25 @@ consolidates checkout, Node.js setup, AWS credentials, and dependency installati
 
 Test the TakInfra setup:
 
-1. **Demo Testing:** Push to `main` branch - Should deploy demo with prod profile, wait, run tests, and revert to dev-test profile
+1. **Demo Deployment:** Push to `main` branch - Should run the tests, build the image, validate the change set and deploy demo with the dev-test profile
 2. **Production:** Create and push version tag (v1.0.0) - Should require approval before deployment
 
 ### 8.1 Deployment Flow
 
 **Main Branch Push:**
 ```
-Push to main → Tests → Demo (prod profile) → Wait → Tests → Demo (dev-test profile)
+Push to main → Tests + Build → Change set validation → Demo (dev-test profile)
 ```
 
 **Version Tag Push:**
 ```
-Tag v* → Tests → Production (prod profile) [requires approval]
+Tag v* → Tests + Build → Change set validation → Production (prod profile) [requires approval]
 ```
 
 **Benefits:**
-- Cost optimization: Demo runs dev-test profile between deployments
-- Risk mitigation: Both profiles tested in demo before production
-- Separation: Independent workflows for demo testing vs production deployment
+- Demo is stable: it is not switched between profiles, so the TAK Server restarts once per deploy
+- Deletes are blocked in both environments unless a reviewed pull request accepts them
+- Separation: Independent workflows for demo and production deployment
 
 ## 9. Troubleshooting
 
@@ -188,10 +198,9 @@ identical here. TakInfra adds one more:
 
 ### 9.3 Breaking Change Detection
 
-TakInfra-specific breaking changes are listed in §5.1 above. The override process
-(`[force-deploy]`) is the same as [BaseInfra's](https://github.com/TAK-NZ/base-infra/blob/main/docs/AWS_GITHUB_SETUP.md#54-override-mechanism):
-review the change and plan for downtime, add the override flag, monitor the deployment, then
-verify functionality.
+A failed "Validate Change Set" step lists the resources the deploy would delete. If the delete is intended, add the
+logical IDs to `.github/accepted-deletes.txt` in a pull request (see §5.2), review the change and plan for
+downtime, then monitor the deployment and verify functionality.
 
 ### 9.4 Dependencies on BaseInfra and AuthInfra
 
