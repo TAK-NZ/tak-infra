@@ -165,7 +165,7 @@ Use CDK's built-in `--context` flag with **flat parameter names** to override an
 |-----------|-------------|----------|------|
 | `taskCpu` | CPU units for ECS tasks | `2048` | `4096` |
 | `taskMemory` | Memory (MB) for ECS tasks | `4096` | `8192` |
-| `desiredCount` | Desired number of running tasks | `1` | `1` |
+| `desiredCount` | Desired number of running tasks. Above 1 needs `cluster.enabled` (the synth fails otherwise) | `1` | `2` |
 | `enableDetailedLogging` | Enable detailed application logging | `true` | `false` |
 | `enableEcsExec` | Enable ECS exec for debugging | `true` | `false` |
 
