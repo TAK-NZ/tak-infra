@@ -3,7 +3,7 @@
 # epoch, role, pid, cpu_ticks, threads, open_fds, rss_kb, heap_used_mb, heap_cap_mb, old_used_mb, ygc, ygct, fgc, fgct, established_8089
 while true; do
   ts=$(date +%s)
-  est=$(cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$2 ~ /:1F91$/ && $4=="01"' | wc -l)
+  est=$(cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$2 ~ /:1F99$/ && $4=="01"' | wc -l)
   for role in messaging api; do
     pid=$(pgrep -f "spring.profiles.active=$role" | head -1)
     [ -z "$pid" ] && continue

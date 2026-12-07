@@ -127,6 +127,15 @@ leaving it unset causes the script to fall back to the XSD default listed.
 | `TAKSERVER_CoreConfig_Network_Input_8089_Archive` | `true` | When `false`, CoTs received on 8089 are routed to connected clients only and not persisted to the database |
 | `TAKSERVER_CoreConfig_Network_AlwaysArchiveMissionCot` | `false` | Always archive mission-related CoT messages, independent of the `Input_8089_Archive` setting above |
 
+### Filter and QoS Switches
+
+Unset keeps the template value (both `true`). Only `true` and `false` are accepted.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `TAKSERVER_CoreConfig_Filter_Injectionfilter_Enable` | `true` | In cluster mode every CoT message passes `ClusterUidCotTagInjector`, which creates one Ignite set (a cache, and so a cluster-wide partition map exchange) for every CoT uid it has not seen before and never removes it. `false` skips that and also turns off the admin API that injects tags into the messages of one uid. See [CLUSTER_CAPACITY.md](CLUSTER_CAPACITY.md) |
+| `TAKSERVER_CoreConfig_Filter_Qos_DeliveryRateLimiter_Enabled` | `true` | With `true`, once a node has 500 or more clients TAK Server delivers the messages of one sender to one receiver at most once per 200 s (300 s from 1,000 clients, 400 s from 2,000, 800 s from 5,000, 1,200 s from 10,000). `false` delivers every message |
+
 ### Mission Settings
 
 | Variable | Default | Effect |
