@@ -65,6 +65,14 @@ export class Ignite extends Construct {
     if (!Number.isInteger(desiredCount) || desiredCount < 1) {
       throw new Error(`cluster.ignite.desiredCount must be a whole number of at least 1 (got ${desiredCount})`);
     }
+    for (const [name, value] of [['dataRegionMiB', settings.dataRegionMiB], ['metricsLogSeconds', settings.metricsLogSeconds]] as const) {
+      if (value !== undefined && (!Number.isInteger(value) || value < (name === 'dataRegionMiB' ? 64 : 0))) {
+        throw new Error(`cluster.ignite.${name} must be a whole number${name === 'dataRegionMiB' ? ' of at least 64' : ' of at least 0'} (got ${value})`);
+      }
+    }
+    if (settings.dataRegionMiB !== undefined && settings.dataRegionMiB + Math.floor(memoryMiB / 2) + 512 > memoryMiB) {
+      throw new Error(`cluster.ignite.dataRegionMiB (${settings.dataRegionMiB}) plus the heap (${Math.floor(memoryMiB / 2)}) and 512 MiB for the JVM must fit in cluster.ignite.memoryMiB (${memoryMiB})`);
+    }
     if (!Number.isInteger(failureDetectionSeconds) || failureDetectionSeconds < 1) {
       throw new Error(`cluster.ignite.failureDetectionTimeoutSeconds must be a whole number of at least 1 (got ${failureDetectionSeconds})`);
     }
@@ -114,6 +122,8 @@ export class Ignite extends Construct {
         // The rest of the memory is for the off-heap data region (20% of the RAM by default), the JVM and the thread stacks
         HEAP_MB: String(Math.floor(memoryMiB / 2)),
         IGNITE_TAK_PROFILE: settings.takProfile ?? IGNITE_DEFAULTS.TAK_PROFILE,
+        ...(settings.dataRegionMiB !== undefined ? { DATA_REGION_MB: String(settings.dataRegionMiB) } : {}),
+        ...(settings.metricsLogSeconds ? { METRICS_LOG_SECONDS: String(settings.metricsLogSeconds) } : {}),
       },
       logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: 'ignite' }),
       stopTimeout: Duration.seconds(30),

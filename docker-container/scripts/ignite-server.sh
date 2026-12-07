@@ -9,6 +9,8 @@
 #   DISCOVERY_HOST         the Cloud Map name of the Ignite service (ignite.<namespace>)
 #   FAILURE_DETECTION_MS   failure detection timeout, default 600000 (TAK's default)
 #   HEAP_MB                JVM heap, default 1024
+#   DATA_REGION_MB         maximum size of the default (off-heap) data region in MiB; unset keeps Ignite's default of 20% of the RAM
+#   METRICS_LOG_SECONDS    how often Ignite logs its metrics (including the data region fill); unset or 0 keeps the log quiet
 #   DNS_WAIT_SECONDS       how long to wait for the own address in DNS, default 180
 #   IGNITE_TAK_PROFILE     optional: value of the node attribute `tak-profile` (see IgniteCacheHolder$ProfileNodeFilter)
 #   IGNITE_SERVER_XML      where to write the generated configuration (default /tmp/ignite-server.xml; for the tests)
@@ -27,7 +29,9 @@ if [[ ! "${DISCOVERY_HOST}" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]
 fi
 failure_ms="${FAILURE_DETECTION_MS:-600000}"
 heap_mb="${HEAP_MB:-1024}"
-for n in "${failure_ms}" "${heap_mb}"; do
+region_mb="${DATA_REGION_MB:-}"
+metrics_s="${METRICS_LOG_SECONDS:-0}"
+for n in "${failure_ms}" "${heap_mb}" "${metrics_s}" ${region_mb:+"${region_mb}"}; do
   [[ "${n}" =~ ^[0-9]+$ ]] || { echo "Ignite - not a number: ${n}" >&2; exit 1; }
 done
 profile="${IGNITE_TAK_PROFILE:-}"
@@ -36,6 +40,12 @@ if [[ -n "${profile}" && ! "${profile}" =~ ^[A-Za-z0-9._-]+$ ]]; then
   exit 1
 fi
 xml="${IGNITE_SERVER_XML:-/tmp/ignite-server.xml}"
+data_storage=""
+if [[ -n "${region_mb}" ]]; then
+  # Every TAK client puts entries into the caches of the servers (about 60 KB per connected client, measured in #127). The default
+  # region of 20% of the RAM filled at about 27,000 clients with 8 GiB, and Ignite stops the node on IgniteOutOfMemoryException.
+  data_storage="    <property name=\"dataStorageConfiguration\"><bean class=\"org.apache.ignite.configuration.DataStorageConfiguration\"><property name=\"defaultDataRegionConfiguration\"><bean class=\"org.apache.ignite.configuration.DataRegionConfiguration\"><property name=\"name\" value=\"default\"/><property name=\"maxSize\" value=\"$((region_mb * 1024 * 1024))\"/></bean></property></bean></property>"
+fi
 attributes=""
 if [[ -n "${profile}" ]]; then
   attributes="    <property name=\"userAttributes\"><map><entry key=\"tak-profile\" value=\"${profile}\"/></map></property>"
@@ -48,7 +58,8 @@ cat > "${xml}" <<XML
        xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
   <bean class="org.apache.ignite.configuration.IgniteConfiguration">
     <property name="failureDetectionTimeout" value="${failure_ms}"/>
-    <property name="metricsLogFrequency" value="0"/>
+    <property name="metricsLogFrequency" value="$((metrics_s * 1000))"/>
+${data_storage}
 ${attributes}
     <property name="discoverySpi">
       <bean class="org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi">

@@ -91,13 +91,15 @@ function defaultEnvironmentLabel(stackName: string | undefined, enabled: boolean
 }
 /**
  * Cluster overrides (#6, #8): `--context clusterEnabled=true|false`, `igniteDesiredCount`, `igniteCpu`, `igniteMemoryMiB`,
- * `igniteFailureDetectionTimeoutSeconds`, `igniteTakProfile`, `natsDesiredCount`, `natsCpu`, `natsMemoryMiB`. Unset everywhere leaves the cluster setting unset (single-node stack).
+ * `igniteDataRegionMiB`, `igniteMetricsLogSeconds`, `igniteFailureDetectionTimeoutSeconds`, `igniteTakProfile`, `natsDesiredCount`, `natsCpu`, `natsMemoryMiB`. Unset everywhere leaves the cluster setting unset (single-node stack).
  */
 function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['cluster']): ContextEnvironmentConfig['cluster'] {
   const enabled = parseContextBoolean(app.node.tryGetContext('clusterEnabled'));
   const desiredCount = parseContextNumber(app.node.tryGetContext('igniteDesiredCount'));
   const cpu = parseContextNumber(app.node.tryGetContext('igniteCpu'));
   const memoryMiB = parseContextNumber(app.node.tryGetContext('igniteMemoryMiB'));
+  const dataRegionMiB = parseContextNumber(app.node.tryGetContext('igniteDataRegionMiB'));
+  const metricsLogSeconds = parseContextNumber(app.node.tryGetContext('igniteMetricsLogSeconds'));
   const failureDetectionTimeoutSeconds = parseContextNumber(app.node.tryGetContext('igniteFailureDetectionTimeoutSeconds'));
   const takProfile = app.node.tryGetContext('igniteTakProfile');
   const natsDesiredCount = parseContextNumber(app.node.tryGetContext('natsDesiredCount'));
@@ -105,7 +107,7 @@ function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['clu
   const natsMemoryMiB = parseContextNumber(app.node.tryGetContext('natsMemoryMiB'));
   const k8sApi = parseContextBoolean(app.node.tryGetContext('clusterK8sApi'));
   if (!base && k8sApi === undefined && enabled === undefined && desiredCount === undefined && cpu === undefined && memoryMiB === undefined &&
-      failureDetectionTimeoutSeconds === undefined && takProfile === undefined && natsDesiredCount === undefined &&
+      dataRegionMiB === undefined && metricsLogSeconds === undefined && failureDetectionTimeoutSeconds === undefined && takProfile === undefined && natsDesiredCount === undefined &&
       natsCpu === undefined && natsMemoryMiB === undefined) {
     return undefined;
   }
@@ -117,6 +119,8 @@ function applyClusterOverrides(app: cdk.App, base: ContextEnvironmentConfig['clu
       ...(desiredCount !== undefined ? { desiredCount } : {}),
       ...(cpu !== undefined ? { cpu } : {}),
       ...(memoryMiB !== undefined ? { memoryMiB } : {}),
+      ...(dataRegionMiB !== undefined ? { dataRegionMiB } : {}),
+      ...(metricsLogSeconds !== undefined ? { metricsLogSeconds } : {}),
       ...(failureDetectionTimeoutSeconds !== undefined ? { failureDetectionTimeoutSeconds } : {}),
       ...(takProfile !== undefined ? { takProfile: String(takProfile) } : {}),
     },

@@ -169,6 +169,17 @@ describe('TakInfraStack', () => {
       expect(igniteService(t).Properties.DesiredCount).toBe(3);
       expect(containerEnv(t, 'ignite')).toMatchObject({ FAILURE_DETECTION_MS: '30000', HEAP_MB: '2048' });
     });
+    test('the data region and the metrics log are only set when asked for (#127)', () => {
+      const none = containerEnv(build({ enabled: true }), 'ignite');
+      expect(none).not.toHaveProperty('DATA_REGION_MB');
+      expect(none).not.toHaveProperty('METRICS_LOG_SECONDS');
+      const t = build({ enabled: true, ignite: { cpu: 4096, memoryMiB: 16384, dataRegionMiB: 6144, metricsLogSeconds: 30 } });
+      expect(containerEnv(t, 'ignite')).toMatchObject({ HEAP_MB: '8192', DATA_REGION_MB: '6144', METRICS_LOG_SECONDS: '30' });
+    });
+    test('a data region that does not fit the task memory fails the synth (#127)', () => {
+      expect(() => build({ enabled: true, ignite: { memoryMiB: 4096, dataRegionMiB: 4096 } })).toThrow(/dataRegionMiB/);
+      expect(() => build({ enabled: true, ignite: { dataRegionMiB: 10 } })).toThrow(/dataRegionMiB/);
+    });
     test('a count or timeout that cannot work fails the synth', () => {
       expect(() => build({ enabled: true, ignite: { desiredCount: 0 } })).toThrow(/desiredCount/);
       expect(() => build({ enabled: true, ignite: { failureDetectionTimeoutSeconds: 0 } })).toThrow(/failureDetectionTimeoutSeconds/);

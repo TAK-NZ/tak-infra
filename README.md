@@ -186,6 +186,7 @@ npm run deploy:dev -- --context branding=generic
 - **[🧩 Ignite server tier](docs/IGNITE_CLUSTER.md)** - The Apache Ignite servers of a multi-node TAK Server cluster (`cluster.enabled`, off by default)
 - **[📨 NATS servers](docs/NATS_CLUSTER.md)** - The NATS servers that carry TAK Server's cluster messages (`cluster.enabled`, off by default)
 - **[🧭 Node and control tasks](docs/CLUSTER_ROLES.md)** - Why a cluster has one control task with the config JVM next to the scalable node tasks (`cluster.enabled`, off by default)
+- **[📈 Cluster capacity](docs/CLUSTER_CAPACITY.md)** - Measured capacity and the sizing of a TAK Server cluster for 50,000 users (`cluster.enabled`, off by default)
 - **[☸️ Kubernetes API emulator](docs/K8S_API_EMULATOR.md)** - The stand-in for the Kubernetes Lease API that lets a TAK Server cluster run federation, multicast inputs and static subscriptions (`cluster.k8sApi`, off by default)
 - **[🔐 WebTAK OIDC Integration](docs/WEBTAK_OIDC.md)** - Single sign-on authentication setup with Authentik
 - **[🐳 Docker Image Strategy](docs/DOCKER_IMAGE_STRATEGY.md)** - Hybrid image strategy for fast CI/CD and flexible development

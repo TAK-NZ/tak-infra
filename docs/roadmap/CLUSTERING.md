@@ -174,7 +174,8 @@ client configured like TAK's cluster mode joins in 7 to 10 s.
 3. **Choose `failureDetectionTimeout` on the servers on purpose.** TAK's default is 600 s. A killed
    JVM is noticed in 2 s, but a frozen server blocks joins for the whole timeout (a client joined after
    541 s at 600 s and after 36 s at 30 s). The value is decided with
-   [#127](https://github.com/TAK-NZ/tak-infra/issues/127).
+   [#127](https://github.com/TAK-NZ/tak-infra/issues/127); the capacity study did not test it under load
+   ([CLUSTER_CAPACITY.md](../CLUSTER_CAPACITY.md)).
 
 ### Components to build
 
@@ -379,4 +380,5 @@ trail. Kept here for historical record:
 
 Also see [#125](https://github.com/TAK-NZ/tak-infra/issues/125) (Phase 4
 scale-out) and [#127](https://github.com/TAK-NZ/tak-infra/issues/127)
-([Spike] validating this all actually holds at the 50,000-user target).
+(validating this all actually holds at the 50,000-user target). The measured results and the
+sizing are in [docs/CLUSTER_CAPACITY.md](../CLUSTER_CAPACITY.md).

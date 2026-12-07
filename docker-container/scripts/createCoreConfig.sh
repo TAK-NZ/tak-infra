@@ -602,6 +602,24 @@ if [[ -n "$nats_url" ]]; then
     safe_xml_update "/Configuration/cluster/@enabled" "true" "$WORK_FILE"
     safe_xml_update "/Configuration/cluster/@natsURL" "$nats_url" "$WORK_FILE"
 fi
+# Optional filter/QoS switches (#127). Unset keeps the template (both on).
+# - Injection filter: in cluster mode TAK Server runs every CoT message through ClusterUidCotTagInjector, which creates one Ignite set
+#   (a cache, so a cluster-wide partition map exchange) per CoT uid it has not seen before. Set `false` to skip that.
+# - Delivery rate limiter: with `true` TAK Server delivers the messages of one sender to one receiver at most once per N seconds once the
+#   node has 500 or more clients (200 s from 500, 1200 s from 10,000 clients). Set `false` to deliver every message.
+for pair in "TAKSERVER_CoreConfig_Filter_Injectionfilter_Enable|/Configuration/filter/injectionfilter/@enable" \
+            "TAKSERVER_CoreConfig_Filter_Qos_DeliveryRateLimiter_Enabled|/Configuration/filter/qos/deliveryRateLimiter/@enabled"; do
+    var="${pair%%|*}"; xpath="${pair#*|}"
+    val="${!var:-}"
+    if [[ -n "$val" ]]; then
+        if [[ "$val" != "true" && "$val" != "false" ]]; then
+            echo "Error: $var must be true or false, not: $val" >&2
+            exit 1
+        fi
+        echo "Applying $var: $val"
+        safe_xml_update "$xpath" "$val" "$WORK_FILE"
+    fi
+done
 ldap_admin_group=$(get_env_value "TAKSERVER_CoreConfig_Auth_LDAP_AdminGroup" "")
 if [[ -n "$ldap_admin_group" ]]; then
     echo "Applying LDAP admin group: $ldap_admin_group"

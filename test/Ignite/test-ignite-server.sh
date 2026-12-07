@@ -26,6 +26,19 @@ run DISCOVERY_HOST=ignite.tak-demo.local FAILURE_DETECTION_MS=30000 IGNITE_TAK_P
 assert_eq "the failure detection timeout is set" "$(x 'string(//*[@name="failureDetectionTimeout"]/@value)')" "30000"
 assert_eq "tak-profile is a node attribute when set" "$(x 'string(//*[@name="userAttributes"]//*[@key="tak-profile"]/@value)')" "messaging"
 assert_eq "well-formed XML with the attribute" "$(xmllint --noout "${WORK}/s.xml" 2>&1 && echo ok)" "ok"
+assert_eq "no data storage section by default (Ignite's 20% of the RAM)" "$(x 'count(//*[@name="dataStorageConfiguration"])')" "0"
+assert_eq "metrics log is off by default" "$(x 'string(//*[@name="metricsLogFrequency"]/@value)')" "0"
+run DISCOVERY_HOST=ignite.tak-demo.local DATA_REGION_MB=6144 METRICS_LOG_SECONDS=30
+assert_eq "the default data region has the requested maximum size in bytes" "$(x 'string(//*[@name="defaultDataRegionConfiguration"]//*[@name="maxSize"]/@value)')" "6442450944"
+assert_eq "the default region keeps the name default" "$(x 'string(//*[@name="defaultDataRegionConfiguration"]//*[@name="name"]/@value)')" "default"
+assert_eq "metrics are logged every 30 s" "$(x 'string(//*[@name="metricsLogFrequency"]/@value)')" "30000"
+assert_eq "well-formed XML with the data region" "$(xmllint --noout "${WORK}/s.xml" 2>&1 && echo ok)" "ok"
+for bad in '10; id' 'abc' '-1'; do
+  run DISCOVERY_HOST=ignite.local DATA_REGION_MB="${bad}"
+  assert_eq "DATA_REGION_MB: ${bad}" "$?" "1"
+  run DISCOVERY_HOST=ignite.local METRICS_LOG_SECONDS="${bad}"
+  assert_eq "METRICS_LOG_SECONDS: ${bad}" "$?" "1"
+done
 echo "== refused input"
 for bad in 'a"b' 'a b' 'x/><evil' '-start' 'end-' '$(id)' 'a;b' ''; do
   run DISCOVERY_HOST="${bad}"

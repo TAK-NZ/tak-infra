@@ -219,6 +219,8 @@ run_test() {
     unset TAKSERVER_CoreConfig_Federation_EnableFederation
     unset TAKSERVER_CoreConfig_Auth_LDAP_Userstring
     unset TAKSERVER_CoreConfig_Network_Connector_8443_EnableAdminUI
+    unset TAKSERVER_CoreConfig_Filter_Injectionfilter_Enable
+    unset TAKSERVER_CoreConfig_Filter_Qos_DeliveryRateLimiter_Enabled
     
     echo ""
 }
@@ -326,6 +328,10 @@ run_test "Submission/Subscription Attributes" \
     "TAKSERVER_CoreConfig_Submission_ValidateXml=true" \
     "TAKSERVER_CoreConfig_Subscription_ReloadPersistent=true"
 
+# Test 13b: Filter and QoS switches (#127)
+run_test "Injection filter and delivery rate limiter off" \
+    "TAKSERVER_CoreConfig_Filter_Injectionfilter_Enable=false" \
+    "TAKSERVER_CoreConfig_Filter_Qos_DeliveryRateLimiter_Enabled=false"
 # Test 14: OIDC Discovery Trust only (e.g. CloudTAK trust with no WebTAK OAuth)
 run_test "OIDC Discovery Trust Only" \
     "TAKSERVER_CoreConfig_OIDCDiscovery_Name=CloudTAK" \

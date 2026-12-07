@@ -254,6 +254,10 @@ describe('Context Overrides: cluster (#8)', () => {
     }), MOCK_CONFIGS.DEV_TEST);
     expect(result.cluster).toEqual({ enabled: true, ignite: { desiredCount: 3, cpu: 2048, memoryMiB: 4096, failureDetectionTimeoutSeconds: 30, takProfile: 'messaging' }, nats: {} });
   });
+  test('the Ignite data region and metrics log settings are numbers (#127)', () => {
+    const result = applyContextOverrides(appWith({ clusterEnabled: 'true', igniteDataRegionMiB: '6144', igniteMetricsLogSeconds: '30' }), MOCK_CONFIGS.DEV_TEST);
+    expect(result.cluster?.ignite).toEqual({ dataRegionMiB: 6144, metricsLogSeconds: 30 });
+  });
   test('false switches off a setting of the configuration', () => {
     const base = { ...MOCK_CONFIGS.DEV_TEST, cluster: { enabled: true, ignite: { desiredCount: 3 } } };
     expect(applyContextOverrides(appWith({ clusterEnabled: 'false' }), base).cluster).toEqual({ enabled: false, ignite: { desiredCount: 3 }, nats: {} });
