@@ -23,8 +23,8 @@ TAK Server delivers each CoT message to every connected client that shares a gro
 | Reference group size G | 50 clients |
 | Sensitivity group sizes | 10 and 200 clients |
 | Client transport | mTLS on port 8089, streaming CoT, through the NLB |
-| Client identities | One certificate per test group, many connections per certificate, unique `clientUid` per connection |
-| Probe pair | One sender and one receiver in different groups of the same size on different node tasks, to measure end-to-end latency and loss |
+| Client identities | One service-account user and one certificate per group (LDAP group `tak_ldNNNN`), G connections per certificate, unique `clientUid` per connection. The load generator and a Dev-only provisioning script live in `scripts/loadtest/` |
+| Probes | In every group, one connection sends a tagged event every 5 s. The other connections of the group measure latency (receive time minus the send timestamp) and count the events they get. A group lives in one load-generator task, so sender and receivers share one clock. Receivers are spread across node tasks by the NLB, so same-node and cross-node deliveries are both measured |
 
 Reference delivered rate at 50,000 clients: 50,000 / 30 s x 50 = about 83,000 messages per second across the cluster.
 
@@ -43,8 +43,8 @@ Each step runs for 15 minutes after all connections are established. A step is o
 | P1 | Unexpected client disconnects during the step | 0 |
 | P2 | Node task CPU, 5-minute average | at most 70% |
 | P3 | JVM heap after garbage collection, messaging and API JVMs | at most 80% of max heap |
-| P4 | End-to-end latency of the probe pair, p99 | at most 2 s |
-| P5 | Messages lost on the probe pair | at most 0.1% |
+| P4 | End-to-end probe latency, p99 over the step | at most 2 s |
+| P5 | Probe events received divided by probe events expected (live receivers at send time), shortfall | at most 0.1% |
 | P6 | Aurora connections in use | at most 70% of `max_connections` |
 | P7 | Ignite server heap and data region occupancy | at most 70% |
 | P8 | NATS server CPU | at most 70% |
