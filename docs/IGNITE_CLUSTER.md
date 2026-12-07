@@ -35,3 +35,7 @@ Study `ignite-cloudmap-discovery` (TAK-NZ/feasibility-studies, tak-infra#124): I
 More than one TAK task, the TAK caches under load, and what happens to the data in the TAK caches when a server is replaced (the caches of the discovery study had no backups, and entries on a stopped server were lost). Test (PDX) and Demo (SYD).
 ## Files
 `lib/constructs/ignite.ts` (service, security group rules, health check), `docker-container/scripts/ignite-server.sh`, `ignite-healthcheck.sh`, `write-ignite-config.sh`; tests `test/Ignite/*.sh` (run in CI) and `test/unit/tak-infra-stack.test.ts`.
+
+## Size of the data region
+
+Each TAK JVM that is an Ignite client puts entries into caches that every server holds in full: about 90 KB per connected client (4.4 GB used on each server with 49,750 clients, measured in [CLUSTER_CAPACITY.md](CLUSTER_CAPACITY.md)). Ignite's default region is 20% of the task memory. When it is full Ignite stops the server (`IgniteOutOfMemoryException`) and, with two servers, both stop together and every client is disconnected. `cluster.ignite.dataRegionMiB` (`--context igniteDataRegionMiB`) sets the maximum region size; it must fit with the heap (half the task memory) and 512 MiB for the JVM into `memoryMiB`. `cluster.ignite.metricsLogSeconds` (`--context igniteMetricsLogSeconds`) makes the servers log the fill of the region.
