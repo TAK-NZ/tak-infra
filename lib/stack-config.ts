@@ -101,6 +101,14 @@ export interface ContextEnvironmentConfig {
       /** Fargate memory per server in MiB. Default 2048; the JVM heap is half of it. */
       memoryMiB?: number;
       /**
+       * Maximum size of the off-heap data region of each server in MiB. Unset keeps Ignite's default, 20% of the task memory. The TAK JVMs
+       * keep about 60 KB per connected client in the caches of the servers (#127), and a full region stops the server (IgniteOutOfMemoryException),
+       * so the region, not the CPU, sets how many clients a cluster holds. See docs/CLUSTER_CAPACITY.md.
+       */
+      dataRegionMiB?: number;
+      /** How often the servers log their metrics, in seconds (includes the fill of the data region). Unset or 0: quiet. */
+      metricsLogSeconds?: number;
+      /**
        * Failure detection timeout of the servers in seconds. Default 600 (TAK's own default). A killed server is noticed at once, but a
        * frozen one blocks every join until the timeout has passed (feasibility study ignite-cloudmap-discovery: a client joined after
        * 541 s at 600 s and after 36 s at 30 s). Lower values detect a hung server sooner and tolerate long GC pauses less.
