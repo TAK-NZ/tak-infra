@@ -313,6 +313,10 @@ export class TakInfraStack extends cdk.Stack {
         description: 'Service discovery of the TAK Server cluster (Ignite servers)'
       });
     }
+    // More than one TAK task without the cluster tiers would start independent TAK Servers on one EFS and one database (#125).
+    if (envConfig.ecs.desiredCount > 1 && !clusterNamespace) {
+      throw new Error(`ecs.desiredCount ${envConfig.ecs.desiredCount} needs cluster.enabled (--context clusterEnabled=true): TAK tasks only work together through the Ignite and NATS servers`);
+    }
     // The Kubernetes API emulator (#254): TAK leases its cluster work (outgoing federation, ...) through it. Created before the TAK service, which
     // takes its CA certificate and token. It is part of cluster mode, so it cannot be on without it.
     if (envConfig.cluster?.k8sApi?.enabled && !clusterNamespace) {

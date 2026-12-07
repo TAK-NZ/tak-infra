@@ -65,6 +65,11 @@ export const MOCK_CONFIGS = {
       enableDetailedLogging: false,
       enableEcsExec: false
     },
+    cluster: {
+      enabled: true,
+      ignite: { cpu: 2048, memoryMiB: 16384, dataRegionMiB: 6144 },
+      k8sApi: { enabled: true }
+    },
     takserver: {
       hostname: 'tak',
       servicename: 'ops',
