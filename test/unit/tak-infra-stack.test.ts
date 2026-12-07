@@ -132,6 +132,17 @@ describe('TakInfraStack', () => {
       ].map((r: any) => r.Properties).filter((r: any) => r.FromPort === 47500 || r.FromPort === 47100);
       return rules;
     };
+    test('more than one TAK task without cluster mode fails the synth (#125)', () => {
+      const buildCount = (desiredCount: number, cluster?: any) => new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
+        environment: 'dev-test',
+        envConfig: { ...MOCK_CONFIGS.DEV_TEST, ecs: { ...MOCK_CONFIGS.DEV_TEST.ecs, desiredCount }, cluster },
+        env: { account: '123456789012', region: 'ap-southeast-2' }
+      });
+      expect(() => buildCount(2)).toThrow(/desiredCount 2 needs cluster.enabled/);
+      expect(() => buildCount(2, { enabled: false })).toThrow(/needs cluster.enabled/);
+      expect(() => buildCount(1)).not.toThrow();
+      expect(() => buildCount(2, { enabled: true })).not.toThrow();
+    });
     test('creates nothing and leaves the TAK task in standalone mode by default', () => {
       for (const cluster of [undefined, { enabled: false }]) {
         const t = build(cluster);
