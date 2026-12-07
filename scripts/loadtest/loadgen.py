@@ -14,7 +14,7 @@ Environment:
   TAK_HOST, TAK_PORT=8089, ENROL_PORT=8446
   USER_PREFIX=ld  USER_FROM=1  USER_PASSWORD   (users ld0001.. are created by provision-users.py)
   GROUP_SIZE=50  STEPS=250,625,1250,2500 (connections per task, per step)  STEP_HOLD=900
-  PLI_INTERVAL=30  CHAT_INTERVAL=600  PROBE_INTERVAL=5  RAMP_PER_SEC=100  STATS_INTERVAL=30
+  START_AT=<epoch>  PLI_INTERVAL=30  CHAT_INTERVAL=600  PROBE_INTERVAL=5  RAMP_PER_SEC=100  STATS_INTERVAL=30
 """
 import asyncio, json, os, re, ssl, subprocess, sys, time, random, tempfile, textwrap, base64
 from datetime import datetime, timedelta, timezone
@@ -28,6 +28,7 @@ HOLD = int(E('STEP_HOLD', '900')); PLI = float(E('PLI_INTERVAL', '30'))
 CHAT = float(E('CHAT_INTERVAL', '600')); PROBE = float(E('PROBE_INTERVAL', '5'))
 RAMP = float(E('RAMP_PER_SEC', '100')); SI = float(E('STATS_INTERVAL', '30'))
 TASK = E('TASK_ID', os.uname().nodename)
+START_AT = float(E('START_AT', '0'))  # epoch: wait for it after enrolment so that all tasks start together
 NG = (max(STEPS) + G - 1) // G
 WORK = tempfile.mkdtemp(prefix='lg')
 
@@ -163,16 +164,27 @@ async def main():
 
     async def one(g):
         async with sem:
-            return await enrol(g)
+            for attempt in range(3):
+                try:
+                    return await enrol(g)
+                except Exception as e:
+                    log(kind='enrol_failed', group=g, attempt=attempt, error=str(e))
+                    await asyncio.sleep(10)
+            return None  # this group is skipped
     ctxs = await asyncio.gather(*[one(g) for g in range(NG)])
-    log(kind='enrolled', users=NG)
+    log(kind='enrolled', users=sum(1 for c in ctxs if c), wanted=NG)
     asyncio.ensure_future(stats())
+    if START_AT > time.time():
+        log(kind='waiting', until=START_AT)
+        await asyncio.sleep(START_AT - time.time())
     started = 0
     for si, n in enumerate(STEPS):
         st['step'] = si + 1; st['target'] = n
         while started < n:
-            asyncio.ensure_future(conn(started, ctxs[started // G])); started += 1
-            await asyncio.sleep(1.0 / RAMP)
+            if ctxs[started // G]:
+                asyncio.ensure_future(conn(started, ctxs[started // G]))
+                await asyncio.sleep(1.0 / RAMP)
+            started += 1
         log(kind='step_started', step=si + 1, conns=n)
         await asyncio.sleep(HOLD)
     log(kind='done')
