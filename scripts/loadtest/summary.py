@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Summarise the load-generator log (/tak-loadtest) since a start time, one line per stats interval.
 
-  summary.py <start-epoch> [end-epoch]
+  summary.py <start-epoch> [end-epoch|-] [bucket-seconds, default 120]
 
 Sums the counters of all tasks per 30 s interval (rounded to the interval) and takes the worst
-latency percentile over the tasks. Run with Dev AWS_PROFILE / AWS_REGION.
+latency percentile over the tasks. Run with Dev AWS_PROFILE / AWS_REGION. TASKS=t00,t01 limits it to those load-generator tasks.
 """
-import sys, json, boto3, collections
+import sys, os, json, boto3, collections
 
-start = int(sys.argv[1]); end = int(sys.argv[2]) if len(sys.argv) > 2 else None
+start = int(sys.argv[1]); end = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] != '-' else None
+BUCKET = int(sys.argv[3]) if len(sys.argv) > 3 else 120  # seconds per output row
 logs = boto3.client('logs')
 kw = dict(logGroupName='/tak-loadtest', startTime=start * 1000, filterPattern='"stats"')
 if end:
@@ -22,7 +23,7 @@ while True:
             j = json.loads(e['message'])
         except ValueError:
             continue
-        if j.get('kind') == 'stats':
+        if j.get('kind') == 'stats' and (not os.environ.get('TASKS') or j['task'] in os.environ['TASKS'].split(',')):
             bytask[j['task']].append(j)
     tok = r.get('nextToken')
     if not tok:
@@ -33,7 +34,7 @@ for task, lst in bytask.items():
     lst.sort(key=lambda x: x['ts'])
     prev = None
     for j in lst:
-        b = j['ts'] // 30 * 30
+        b = j['ts'] // BUCKET * BUCKET
         m = rows[b][task]
         for k in CNT:
             m[k] = m.get(k, 0) + (j[k] - (prev[k] if prev else 0))
@@ -51,5 +52,5 @@ for b in sorted(rows):
     loss = 100 * (1 - d['prx'] / d['pexp']) if d['pexp'] > 0 else 0
     print('%s\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.1f\t%d\t%d\t%.2f\t%s\t%s\t%s\t%.0f\t%.2f' % (
         __import__('time').strftime('%H:%M:%S', __import__('time').gmtime(b)), len(t), max(v['step'] for v in t.values()), up, d['disc'], d['cfail'],
-        d['rx'] / 30, d['sent'] / 30, d['pexp'], d['prx'], loss, lat('lat_p50'), lat('lat_p99'), lat('lat_max'),
+        d['rx'] / BUCKET, d['sent'] / BUCKET, d['pexp'], d['prx'], loss, lat('lat_p50'), lat('lat_p99'), lat('lat_max'),
         max(v['cpu_pct'] for v in t.values()), max(v['lag_s'] for v in t.values())))

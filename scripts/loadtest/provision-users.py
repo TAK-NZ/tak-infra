@@ -5,8 +5,8 @@ Each user ldNNNN is a service account (exempt from the app-password-only bind ru
 Needs AUTHENTIK_URL (for example https://account.dev.tak.nz) and AUTHENTIK_TOKEN in the
 environment. Dev only: never run this against Test or Demo.
 
-  provision-users.py create <count> <password>
-  provision-users.py remove <count>
+  [FIRST=<n>] [THREADS=3] provision-users.py create <last-user-number> <password>
+  provision-users.py remove <last-user-number>
 """
 import json, os, sys, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
@@ -62,11 +62,12 @@ def remove(i):
 
 if __name__ == '__main__':
     cmd, n = sys.argv[1], int(sys.argv[2])
-    with ThreadPoolExecutor(8) as ex:
+    first = int(os.environ.get('FIRST', '1'))  # first user number
+    with ThreadPoolExecutor(int(os.environ.get('THREADS', '3'))) as ex:
         if cmd == 'create':
-            done = list(ex.map(lambda i: create(i, sys.argv[3]), range(1, n + 1)))
+            done = list(ex.map(lambda i: create(i, sys.argv[3]), range(first, n + 1)))
         elif cmd == 'remove':
-            done = list(ex.map(remove, range(1, n + 1)))
+            done = list(ex.map(remove, range(first, n + 1)))
         else:
             sys.exit(__doc__)
     print('%s: %d users' % (cmd, len(done)))

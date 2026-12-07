@@ -14,7 +14,8 @@ Environment:
   TAK_HOST, TAK_PORT=8089, ENROL_PORT=8446
   USER_PREFIX=ld  USER_FROM=1  USER_PASSWORD   (users ld0001.. are created by provision-users.py)
   GROUP_SIZE=50  STEPS=250,625,1250,2500 (connections per task, per step)  STEP_HOLD=900
-  START_AT=<epoch>  PLI_INTERVAL=30  CHAT_INTERVAL=600  PROBE_INTERVAL=5  RAMP_PER_SEC=100  STATS_INTERVAL=30
+  CERT_GET_URL / CERT_PUT_URL (presigned S3 URLs, cache of the enrolled keys and certificates)  ENROL_ONLY=1
+  START_AT=<epoch>  PLI_INTERVAL=30  CHAT_INTERVAL=600  PROBE_INTERVAL=5  RAMP_PER_SEC=100  STATS_INTERVAL=30  ENROL_PAR=8
 """
 import asyncio, json, os, re, ssl, subprocess, sys, time, random, tempfile, textwrap, base64
 from datetime import datetime, timedelta, timezone
@@ -45,8 +46,10 @@ def log(**kw):
 async def enrol(g):
     """Create key+CSR, sign it through the enrolment endpoint, return cert paths."""
     user = '%s%04d' % (PFX, UFROM + g)
-    d = os.path.join(WORK, user); os.makedirs(d)
+    d = os.path.join(WORK, user); os.makedirs(d, exist_ok=True)
     k, c, o = d + '/k.pem', d + '/c.csr', d + '/c.pem'
+    if os.path.exists(k) and os.path.exists(o):  # from the certificate cache
+        return mkctx(o, k)
     p = await asyncio.create_subprocess_exec('openssl', 'req', '-newkey', 'rsa:2048', '-nodes', '-subj',
         '/CN=%s/O=TAK/OU=TAK Unit' % user, '-keyout', k, '-out', c, stderr=subprocess.DEVNULL)
     await p.wait()
@@ -63,10 +66,47 @@ async def enrol(g):
     j = json.load(open(d + '/e.json'))
     pem = lambda b: '-----BEGIN CERTIFICATE-----\n' + '\n'.join(textwrap.wrap(b, 64)) + '\n-----END CERTIFICATE-----\n'
     open(o, 'w').write(pem(j['signedCert']) + ''.join(pem(j[x]) for x in ('ca0', 'ca1', 'ca2') if x in j))
+    NEW.append(user)
+    return mkctx(o, k)
+
+
+NEW = []
+
+
+def mkctx(o, k):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
     ctx.load_cert_chain(o, k)
     return ctx
+
+
+def cache_get():
+    url = E('CERT_GET_URL')
+    if not url:
+        return
+    try:
+        import urllib.request, tarfile, io
+        data = urllib.request.urlopen(url, timeout=60).read()
+        tarfile.open(fileobj=io.BytesIO(data), mode='r:gz').extractall(WORK)
+        log(kind='cache_loaded', bytes=len(data))
+    except Exception as e:
+        log(kind='cache_miss', error=str(e)[:100])
+
+
+def cache_put():
+    url = E('CERT_PUT_URL')
+    if not url or not NEW:
+        return
+    import urllib.request, tarfile, io
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w:gz') as t:
+        for u in sorted(os.listdir(WORK)):
+            for f in ('k.pem', 'c.pem'):
+                if os.path.exists(os.path.join(WORK, u, f)):
+                    t.add(os.path.join(WORK, u, f), arcname=u + '/' + f)
+    req = urllib.request.Request(url, data=buf.getvalue(), method='PUT')
+    urllib.request.urlopen(req, timeout=120).read()
+    log(kind='cache_saved', bytes=len(buf.getvalue()), new_users=len(NEW))
 
 
 def ev(uid, cs, typ, extra='', stale=120):
@@ -160,7 +200,7 @@ async def stats():
 
 async def main():
     log(kind='start', steps=STEPS, group_size=G, groups=NG, host=HOST)
-    sem = asyncio.Semaphore(8)
+    sem = asyncio.Semaphore(int(E('ENROL_PAR', '8')))
 
     async def one(g):
         async with sem:
@@ -171,7 +211,12 @@ async def main():
                     log(kind='enrol_failed', group=g, attempt=attempt, error=str(e))
                     await asyncio.sleep(10)
             return None  # this group is skipped
+    cache_get()
     ctxs = await asyncio.gather(*[one(g) for g in range(NG)])
+    cache_put()
+    if E('ENROL_ONLY'):
+        log(kind='enrol_only_done')
+        return
     log(kind='enrolled', users=sum(1 for c in ctxs if c), wanted=NG)
     asyncio.ensure_future(stats())
     if START_AT > time.time():

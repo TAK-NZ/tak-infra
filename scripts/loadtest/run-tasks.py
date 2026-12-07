@@ -20,6 +20,10 @@ ap.add_argument('--ramp', type=int, default=100)
 ap.add_argument('--first-task', type=int, default=0, help='numbering offset, to add tasks to a running test')
 ap.add_argument('--user-offset', type=int, default=1, help='first user number (ld0001 is 1)')
 ap.add_argument('--start-in', type=int, default=0, help='seconds from now until all tasks start connecting (after enrolment)')
+ap.add_argument('--enrol-par', type=int, default=8, help='parallel enrolments per task')
+ap.add_argument('--certs', help='label of the certificate cache in S3 (loadtest/<label>/tNN.tgz); reused if present, saved after enrolment')
+ap.add_argument('--enrol-only', action='store_true', help='enrol, save to the cache and exit')
+ap.add_argument('--bucket', default='tak-demo-baseinfra-ap-southeast-6-814704514736-config')
 ap.add_argument('--cluster', default='TAK-Demo-BaseInfra')
 ap.add_argument('--subnets', default='subnet-09c8045b5c087e92d,subnet-029dcd303d8b69358')
 ap.add_argument('--sgs', default='sg-04e9767114667839f,sg-0645b14d1acf549eb')
@@ -32,10 +36,20 @@ ecs = boto3.client('ecs')
 import time
 start_at = int(time.time()) + a.start_in if a.start_in else 0
 ids = []
+from botocore.config import Config
+region = os.environ.get('AWS_REGION') or os.environ.get('AWS_DEFAULT_REGION')
+s3 = boto3.client('s3', region_name=region, endpoint_url='https://s3.%s.amazonaws.com' % region,
+                  config=Config(signature_version='s3v4', s3={'addressing_style': 'virtual'})) if a.certs else None
 for t in range(a.first_task, a.first_task + a.tasks):
     env = dict(LOADGEN_B64=b64, TAK_HOST=os.environ.get('TAK_HOST', 'tak.dev.tak.nz'), USER_PASSWORD=os.environ['USER_PASSWORD'],
                USER_FROM=str(a.user_offset + (t - a.first_task) * groups), START_AT=str(start_at), GROUP_SIZE=str(a.group_size), STEPS=a.steps, STEP_HOLD=str(a.hold),
-               PLI_INTERVAL=str(a.pli), RAMP_PER_SEC=str(a.ramp), TASK_ID='t%02d' % t)
+               PLI_INTERVAL=str(a.pli), RAMP_PER_SEC=str(a.ramp), ENROL_PAR=str(a.enrol_par), TASK_ID='t%02d' % t)
+    if a.certs:
+        key = 'loadtest/%s/t%02d.tgz' % (a.certs, t)
+        env['CERT_GET_URL'] = s3.generate_presigned_url('get_object', Params={'Bucket': a.bucket, 'Key': key}, ExpiresIn=43200)
+        env['CERT_PUT_URL'] = s3.generate_presigned_url('put_object', Params={'Bucket': a.bucket, 'Key': key}, ExpiresIn=43200)
+    if a.enrol_only:
+        env['ENROL_ONLY'] = '1'
     r = ecs.run_task(cluster=a.cluster, taskDefinition='tak-loadtest', launchType='FARGATE', count=1,
                      networkConfiguration={'awsvpcConfiguration': {'subnets': a.subnets.split(','),
                                                                    'securityGroups': a.sgs.split(','), 'assignPublicIp': 'DISABLED'}},
