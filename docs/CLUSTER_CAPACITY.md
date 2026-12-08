@@ -152,4 +152,7 @@ Checked on Dev (AKL) with 2 node tasks (4 vCPU, 8 GiB) and 4,000 synthetic clien
 
 **The Ignite data region is the first thing that breaks.** With the default sizing of the Ignite servers (1 vCPU, 2 GiB, so a data region of 410 MiB) the 4,000 clients fill the region (about 90 KB per client). Ignite then stops both servers (`IgniteOutOfMemoryException`), the TAK JVMs lose their Ignite connection (`Client node disconnected` in the log) and the clients that connect in that moment get no groups (`exception searching for ldap groups`): they stay connected but receive nothing. 13 to 26% of the clients were in this state. It looked like an LDAP or Authentik problem and was not. With the servers at 2 vCPU, 8 GiB and a 3,072 MiB region the same load, node stop and rolling deployment showed no LDAP errors.
 
-Not checked: that the schema migration (#7) runs exactly once on a fresh multi-node start, which needs an empty database.
+
+## Schema migration on a fresh multi-node start (#125)
+
+Checked on Dev: the TAK database (106 tables) was dropped and the control task and both node tasks were started at the same moment. The schema migration ran once: one task installed PostGIS and applied the 104 updates, and the two others validated, waited on Flyway's own lock and found nothing to do. One node task failed in the PostGIS step (`CREATE EXTENSION` while another task was creating it) and ECS restarted it, which then started normally. `start-tak.sh` now looks again whether the extension exists and retries, so that start no longer needs a restart. I tested the retry logic with a stubbed `psql`, not on Dev.

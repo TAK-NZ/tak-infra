@@ -337,7 +337,19 @@ if grep -q "does not appear to be initialized" "$VALIDATE_LOG"; then
         PGPASSWORD="$PostgresPassword" psql -v ON_ERROR_STOP=1 -qtA \
             -h "$DB_HOST" -p "${DB_PORT:-5432}" -U "$PostgresUsername" -d "$DB_NAME" -c "$1"
     }
-    if ! run_sql "CREATE EXTENSION IF NOT EXISTS postgis"; then
+    # Tasks of a cluster that start together on an empty database all get here, and two CREATE EXTENSION at once fail for one of them
+    # (checked on Dev, #125): look again whether the other task has installed it before giving up.
+    postgis_ready=0
+    for attempt in 1 2 3; do
+        if run_sql "CREATE EXTENSION IF NOT EXISTS postgis" \
+            || [ "$(run_sql "SELECT count(*) FROM pg_extension WHERE extname = 'postgis'" 2> /dev/null)" = "1" ]; then
+            postgis_ready=1
+            break
+        fi
+        echo "TAK Server - PostGIS install attempt $attempt/3 failed, retrying in 5 seconds..."
+        sleep 5
+    done
+    if [ "$postgis_ready" != "1" ]; then
         echo "Error: Failed to install the PostGIS extension in database $DB_NAME on $DB_HOST"
         exit 1
     fi
