@@ -1,18 +1,33 @@
 # TAK Server Clustering Plan
 
-> **Status: not implemented.** This is a design/roadmap document, not a
-> description of the current deployment. All work described here is tracked
-> in GitHub issue [#6](https://github.com/TAK-NZ/tak-infra/issues/6) and its
-> sub-issues (#7, #8, #9, #124, #125, #126, #127, #247). Check those issues for
-> current status before assuming anything below is built. This doc lives in
-> `docs/roadmap/` specifically to keep unimplemented design work visually and
-> physically separate from `docs/` (which documents the system as it actually
-> exists today).
->
-> Several details below have been corrected since first written, based on
-> reading the actual TAK Server source (`TPC_TAK_Server`) and testing
-> assumptions against it — see the issues above for the full reasoning trail.
-> The corrections are reflected inline below.
+> **Status: built.** Cluster mode (`cluster.enabled`) is implemented and was verified on Dev; prod is configured to run it
+> (`cdk.json`), Test and Demo stay single-node. This page is the original plan, kept for the reasoning
+> behind each phase. Where the plan and the build differ, the documents in the table below are right, and the sections
+> further down carry a note where they are known to be out of date. The work was tracked in GitHub issue
+> [#6](https://github.com/TAK-NZ/tak-infra/issues/6); what is still open is in
+> [#266](https://github.com/TAK-NZ/tak-infra/issues/266).
+
+## What was built, and where it is documented
+
+| Part | Document |
+| --- | --- |
+| Ignite servers (run from the TAK Server image, `tak-profile=messaging`), discovery through Cloud Map | [IGNITE_CLUSTER.md](../IGNITE_CLUSTER.md) |
+| NATS, 3 servers, core NATS only | [NATS_CLUSTER.md](../NATS_CLUSTER.md) |
+| Node tasks (messaging and API, behind the NLB) and one control task (config, retention, plugin manager) | [CLUSTER_ROLES.md](../CLUSTER_ROLES.md) |
+| Kubernetes API emulator for the leased work (outgoing federation, multicast inputs, static subscriptions) | [K8S_API_EMULATOR.md](../K8S_API_EMULATOR.md) |
+| Exclusive start-up steps (certificates, Let's Encrypt DNS-01, schema migration) | [CLUSTER_LOCK.md](../CLUSTER_LOCK.md), [LETSENCRYPT.md](../LETSENCRYPT.md) |
+| Capacity, sizing for 50,000 users, node loss, rolling deployment, Aurora failover | [CLUSTER_CAPACITY.md](../CLUSTER_CAPACITY.md) |
+
+## Limits that are accepted
+
+- **The control task is one task** (config JVM, retention, plugin manager). While it is replaced (about 2 minutes) admin and API writes hang; clients keep working.
+- **The Kubernetes API emulator is one task** with its state in memory. The leased work (outgoing federation) moves when it restarts; the study measured 2.9 s to recover after a 60 s outage.
+- **Both Ignite servers hold all client data** (about 90 KB per client). If both stop at once, every client is disconnected from the cluster and reconnects. A full data region does that; size it for the clients you expect (`dataRegionMiB`).
+- **A deployment or a lost node disconnects clients** (all of them in a rolling deployment, one node's worth when a node is lost) and they reconnect within 2 to 3 minutes. This is how TCP connections to a replaced task behave, not something the cluster can hide.
+- **NATS has no TLS or authentication**; access is limited by security groups (accepted).
+- **Node count grows faster than the client count**: every message reaches nearly every node, so about 8 nodes (8 vCPU, 16 GiB) are needed for 50,000 clients at 70% CPU (extrapolated; 6 nodes carried 49,750 at 85%).
+- **An Aurora writer failover takes about 10 seconds** for writes; TAK Server rode through it with 2,000 clients.
+- **Two AZs**: dev-test runs in 2 AZs, and so does prod until [base-infra#107](https://github.com/TAK-NZ/base-infra/issues/107) (3 AZs for prod) is done.
 
 ## Overview
 
@@ -40,7 +55,7 @@ CURRENT STATE                          TARGET STATE
 │  (1 writer)             │                              │ Cloud Map name ignite.<ns>
 └─────────────────────────┘            ┌─────────────────▼────────────────────────────┐
                                        │  ECS Service: Ignite servers (2-3 tasks)     │
-                                       │  stock Apache Ignite 2.18.0                  │
+                                       │  Ignite 2.18.0 from the TAK Server image     │
                                        └─────────────────┬────────────────────────────┘
                                        ┌─────────────────▼────────────────────────────┐
                                        │  Supporting infrastructure                   │
@@ -280,6 +295,8 @@ TAK Server 5.9 (`tak.server.cluster.NatsConnector`) opens one plain NATS connect
 ---
 
 ## Phase 4: Multi-Node TAK Cluster
+
+> **As built:** the TAK tasks are split into node tasks (messaging and API) and one control task (config, retention, plugin manager), because TAK 5.9 keeps the CoreConfig per config JVM; see [CLUSTER_ROLES.md](../CLUSTER_ROLES.md). The plan below, where every node runs all JVMs, is the original one.
 
 ### Goal
 Scale the TAK ECS service to `desiredCount > 1` with all nodes participating in the same Ignite
