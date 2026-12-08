@@ -3,6 +3,8 @@ import { Construct } from 'constructs';
 import { StackProps, Fn, CfnOutput, Token } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import * as rds from 'aws-cdk-lib/aws-rds';
 import * as kms from 'aws-cdk-lib/aws-kms';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
@@ -353,6 +355,25 @@ export class TakInfraStack extends cdk.Stack {
       natsUrl: clusterNamespace ? natsUrl(clusterNamespace.namespaceName) : undefined,
       k8sApi: k8sApi ? { host: K8S_API_HOST, port: K8S_API_PORT, caCertificate: k8sApi.caCertificate, token: k8sApi.token } : undefined
     });
+    // Failover and failure events of the Aurora cluster go to the alert topic of the certificate alarms (#126), so a failover is visible
+    // when it happens. The topic exists with `pki.kmsCa.enabled` (prod); without it nothing is created.
+    const alertTopic = takServerService.certificateAlarms?.alertTopic;
+    if (alertTopic) {
+      alertTopic.addToResourcePolicy(new iam.PolicyStatement({
+        sid: 'AllowRdsEvents',
+        actions: ['sns:Publish'],
+        principals: [new iam.ServicePrincipal('events.rds.amazonaws.com')],
+        resources: [alertTopic.topicArn],
+        conditions: { StringEquals: { 'aws:SourceAccount': this.account } }
+      }));
+      new rds.CfnEventSubscription(this, 'DatabaseFailoverEvents', {
+        snsTopicArn: alertTopic.topicArn,
+        sourceType: 'db-cluster',
+        sourceIds: [database.cluster.clusterIdentifier],
+        eventCategories: ['failover', 'failure'],
+        enabled: true
+      });
+    }
     // The TAK JVMs are Ignite clients: the servers are created (and their records exist) before the TAK service starts
     if (clusterNamespace) {
       // The Ignite servers run from the TAK image

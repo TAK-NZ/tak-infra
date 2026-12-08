@@ -156,3 +156,18 @@ Checked on Dev (AKL) with 2 node tasks (4 vCPU, 8 GiB) and 4,000 synthetic clien
 ## Schema migration on a fresh multi-node start (#125)
 
 Checked on Dev: the TAK database (106 tables) was dropped and the control task and both node tasks were started at the same moment. The schema migration ran once: one task installed PostGIS and applied the 104 updates, and the two others validated, waited on Flyway's own lock and found nothing to do. One node task failed in the PostGIS step (`CREATE EXTENSION` while another task was creating it) and ECS restarted it, which then started normally. `start-tak.sh` now looks again whether the extension exists and retries, so that start no longer needs a restart. I tested the retry logic with a stubbed `psql`, not on Dev.
+
+## Aurora writer failover (#126)
+
+Checked on Dev (AKL) on 2026-12-08: two `db.t4g.large` instances (writer in `ap-southeast-6b`, reader in `6a`), a cluster with 2 node tasks and the control task, and 2,000 synthetic clients sending 67 position updates per second. I ran `aws rds failover-db-cluster` and, from a separate task, wrote one row through the cluster endpoint twice a second (`scripts/loadtest/db-prober.sh`, a new connection for every try).
+
+| Measure | Result |
+| --- | --- |
+| Writes through the cluster endpoint failed | 10.3 seconds (last good write 03:04:07, first good write after it 03:04:17), 3 failed tries of 899 |
+| Writer after the failover | the other instance (the address of the prober's connection changed) |
+| Clients | no disconnects, no deaf connections, 0% probe loss; p99 delivery latency 0.26 s in one 30-second window |
+| TAK tasks | no restart, no health check failure. The connection pool of each node logged `Failed to validate connection` and `marked as broken` (SQLSTATE 08006) for a few connections and replaced them |
+
+So the failover window of this configuration is about 10 seconds and TAK Server rides through it. It is acceptable at the 2,000-client load I ran. What I did not test: a failover at 50,000 clients (about 1,700 writes per second would meet a 10-second outage; I do not know what the messaging JVM does with that backlog), a failover of `db.r7g.2xlarge` instances, and a loss of a whole AZ.
+
+Failover and failure events of the cluster are published to the alert topic of the certificate alarms (an RDS event subscription, categories `failover` and `failure`). That topic exists when `pki.kmsCa.enabled` is on, so prod has the alarm and Demo and Test do not. Set `pki.kmsCa.alertEmail` to receive it by email.

@@ -526,6 +526,13 @@ describe('TakInfraStack', () => {
       expect(build({ kmsCa: { enabled: false, environmentLabel: 'Try' } }).findOutputs('PkiEnvironmentLabel')).toEqual({});
       expect(build().findOutputs('PkiEnvironmentLabel')).toEqual({});
     });
+    test('Aurora failover and failure events go to the alert topic, only with kmsCa (#126)', () => {
+      const on = build({ kmsCa: { enabled: true, environmentLabel: 'Try' } });
+      on.resourceCountIs('AWS::RDS::EventSubscription', 1);
+      on.hasResourceProperties('AWS::RDS::EventSubscription', { SourceType: 'db-cluster', EventCategories: ['failover', 'failure'], Enabled: true });
+      expect(JSON.stringify(Object.values(on.findResources('AWS::SNS::TopicPolicy')))).toContain('events.rds.amazonaws.com');
+      build({ kmsCa: { enabled: false, environmentLabel: 'Try' } }).resourceCountIs('AWS::RDS::EventSubscription', 0);
+    });
     test('creates nothing when disabled', () => {
       expect(kmsKeysWithSigningPolicy(build({ kmsCa: { enabled: false, environmentLabel: 'Try' } }))).toHaveLength(0);
     });
