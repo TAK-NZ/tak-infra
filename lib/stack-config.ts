@@ -96,12 +96,12 @@ export interface ContextEnvironmentConfig {
     ignite?: {
       /** Number of Ignite servers. Default 2. */
       desiredCount?: number;
-      /** Fargate CPU units per server. Default 1024. */
+      /** Fargate CPU units per server. Default 2048. */
       cpu?: number;
-      /** Fargate memory per server in MiB. Default 2048; the JVM heap is half of it. */
+      /** Fargate memory per server in MiB. Default 8192; the JVM heap is half of it. */
       memoryMiB?: number;
       /**
-       * Maximum size of the off-heap data region of each server in MiB. Unset keeps Ignite's default, 20% of the task memory. The TAK JVMs
+       * Maximum size of the off-heap data region of each server in MiB. Unset: three eighths of `memoryMiB` (Ignite's own default, 20%, holds only about 4,000 clients on 2 GiB). The TAK JVMs
        * keep about 60 KB per connected client in the caches of the servers (#127), and a full region stops the server (IgniteOutOfMemoryException),
        * so the region, not the CPU, sets how many clients a cluster holds. See docs/CLUSTER_CAPACITY.md.
        */

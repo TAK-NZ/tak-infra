@@ -33,8 +33,8 @@ export const IGNITE_PORTS = {
 } as const;
 export const IGNITE_DEFAULTS = {
   DESIRED_COUNT: 2,
-  CPU: 1024,
-  MEMORY_MIB: 2048,
+  CPU: 2048,
+  MEMORY_MIB: 8192,
   /** TAK's own default (`igniteFailureDetectionTimeoutSeconds` in TAKIgniteConfig.xsd) */
   FAILURE_DETECTION_TIMEOUT_SECONDS: 600,
   /** `tak-profile` attribute of the servers; TAK 5.9 places two replicated caches on nodes with profile messaging or api */

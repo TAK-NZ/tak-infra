@@ -8,7 +8,7 @@ With `clusterEnabled="true"` in `TAKIgniteConfig.xml` every TAK JVM (config, mes
 |---|---|---|---|
 | `clusterEnabled` | `enabled` | unset (off) | Create the Ignite tier and run the TAK JVMs as its clients |
 | `igniteDesiredCount` | `ignite.desiredCount` | 2 | Number of Ignite servers (3 for prod once #127 says so) |
-| `igniteCpu`, `igniteMemoryMiB` | `ignite.cpu`, `ignite.memoryMiB` | 1024, 2048 | Fargate size of a server; the JVM heap is half of the memory |
+| `igniteCpu`, `igniteMemoryMiB` | `ignite.cpu`, `ignite.memoryMiB` | 2048, 8192 | Fargate size of a server; the JVM heap is half of the memory |
 | `igniteFailureDetectionTimeoutSeconds` | `ignite.failureDetectionTimeoutSeconds` | 600 | See "Failure detection" |
 | `igniteTakProfile` | `ignite.takProfile` | `messaging` | Value of the node attribute `tak-profile` of the servers |
 ## What the servers are
@@ -39,3 +39,5 @@ More than one TAK task, the TAK caches under load, and what happens to the data 
 ## Size of the data region
 
 Each TAK JVM that is an Ignite client puts entries into caches that every server holds in full: about 90 KB per connected client (4.4 GB used on each server with 49,750 clients, measured in [CLUSTER_CAPACITY.md](CLUSTER_CAPACITY.md)). Ignite's default region is 20% of the task memory. When it is full Ignite stops the server (`IgniteOutOfMemoryException`) and, with two servers, both stop together and every client is disconnected. `cluster.ignite.dataRegionMiB` (`--context igniteDataRegionMiB`) sets the maximum region size; it must fit with the heap (half the task memory) and 512 MiB for the JVM into `memoryMiB`. `cluster.ignite.metricsLogSeconds` (`--context igniteMetricsLogSeconds`) makes the servers log the fill of the region.
+
+The default sizing is `cpu` 2048 and `memoryMiB` 8192 with a data region of three eighths of the memory (3,072 MiB), which holds about 30,000 clients. Ignite's own default (20% of the task memory) holds only about 4,000 clients on 2 GiB: past that the servers stop and the clients that connect afterwards have no groups (see "Node loss and rolling deployment" in [CLUSTER_CAPACITY.md](CLUSTER_CAPACITY.md)). Set `memoryMiB` and `dataRegionMiB` for the number of clients you expect, with about 90 KB per client and room for a reconnect.

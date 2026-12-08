@@ -37,6 +37,7 @@ st = dict(up=0, target=0, step=0, disc=0, cfail=0, sent=0, chat=0, rx=0, rxb=0, 
 lat = []  # probe latencies in ms, current interval
 live = {}  # group -> set of live connection indexes
 probe_seq = {}
+rxc = {}  # connection index -> events received since the last stats line (only for live connections)
 
 
 def log(**kw):
@@ -121,7 +122,7 @@ def ev(uid, cs, typ, extra='', stale=120):
 PR = re.compile(rb'PR\|(\w+)\|(\d+)\|(\d+)\|(\d+)\|')
 
 
-async def reader(r, grp):
+async def reader(r, grp, ci):
     buf = b''
     while True:
         data = await r.read(65536)
@@ -131,6 +132,7 @@ async def reader(r, grp):
         parts = (buf + data).split(b'</event>')
         buf = parts[-1]
         st['rx'] += len(parts) - 1
+        rxc[ci] = rxc.get(ci, 0) + len(parts) - 1
         if b'PR|' in data:
             now = time.time_ns()
             for p in parts[:-1]:
@@ -149,7 +151,8 @@ async def conn(i, ctx):
         except Exception as e:
             st['cfail'] += 1; await asyncio.sleep(5 + random.random() * 5); continue
         live.setdefault(grp, set()).add(idx); st['up'] += 1
-        rt = asyncio.ensure_future(reader(r, grp))
+        rxc[i] = 0
+        rt = asyncio.ensure_future(reader(r, grp, i))
         try:
             w.write(ev(uid, cs, 'a-f-G-U-C')); st['sent'] += 1
             await asyncio.sleep(random.random() * PLI)
@@ -179,7 +182,7 @@ async def conn(i, ctx):
         except Exception as e:
             st['disc'] += 1
         finally:
-            st['up'] -= 1; live.get(grp, set()).discard(idx); rt.cancel()
+            st['up'] -= 1; live.get(grp, set()).discard(idx); rt.cancel(); rxc.pop(i, None)
             try:
                 w.close()
             except Exception:
@@ -191,9 +194,11 @@ async def stats():
     last = time.time(); cpu0 = sum(os.times()[:2]); lag = 0
     while True:
         t0 = time.time(); await asyncio.sleep(SI); now = time.time(); lag = now - t0 - SI
+        deaf = sum(1 for v in rxc.values() if v == 0) if st['up'] else 0  # live connections that received nothing in this interval
+        for k in rxc: rxc[k] = 0
         c = sum(os.times()[:2]); l = sorted(lat); lat.clear()
         q = lambda p: round(l[min(len(l) - 1, int(len(l) * p))], 1) if l else None
-        log(kind='stats', **st, lag_s=round(lag, 3), cpu_pct=round(100 * (c - cpu0) / (now - last), 1),
+        log(kind='stats', **st, deaf=deaf, lag_s=round(lag, 3), cpu_pct=round(100 * (c - cpu0) / (now - last), 1),
             lat_n=len(l), lat_p50=q(.5), lat_p95=q(.95), lat_p99=q(.99), lat_max=q(1))
         last, cpu0 = now, c
 

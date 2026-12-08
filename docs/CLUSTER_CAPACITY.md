@@ -140,3 +140,19 @@ Other criteria at 49,750 connections on 6 nodes: P1 41 and 67 unexpected disconn
 ### What is not covered
 
 Sensitivity to the group size (G = 10 and 200), a node lost under load, a rolling deployment under load, the cache backup question, the failure detection timeout under load (the study `ignite-cloudmap-discovery` measured 36 s at 30 s and 541 s at 600 s, with a frozen server), and a run with 8 or 9 nodes. TAK clients other than the synthetic ones were not used.
+
+## Node loss and rolling deployment (#125)
+
+Checked on Dev (AKL) with 2 node tasks (4 vCPU, 8 GiB) and 4,000 synthetic clients, 2026-12-07 and 12-08.
+
+| Check | Result |
+| --- | --- |
+| Stop one node task under load | Only the clients of that node were disconnected (1,541 of 4,000 in the first run, 1,950 in the second); none of the surviving node. The disconnects came 3.4 minutes after `stop-task`, because ECS waits for the NLB to deregister the target (about 92 s) before it sends SIGTERM. All clients were back within a minute; p99 delivery latency 1.7 s for one minute, probe loss 2.8% in that minute, 0 afterwards |
+| Rolling deployment (`force-new-deployment`, `minHealthyPercent` 100, `maxPercent` 200) | New tasks register before the old ones drain. Every client was disconnected once (4,000 disconnects over 2 minutes), all were reconnected within 2 to 3 minutes, p99 up to 1.1 s, probe loss 5% in the worst minute. In one earlier run, 39% of the probes were lost permanently after a rolling deployment and I could not reproduce it or find an error for it; a fresh reconnect of the clients cleared it |
+
+**The Ignite data region is the first thing that breaks.** With the default sizing of the Ignite servers (1 vCPU, 2 GiB, so a data region of 410 MiB) the 4,000 clients fill the region (about 90 KB per client). Ignite then stops both servers (`IgniteOutOfMemoryException`), the TAK JVMs lose their Ignite connection (`Client node disconnected` in the log) and the clients that connect in that moment get no groups (`exception searching for ldap groups`): they stay connected but receive nothing. 13 to 26% of the clients were in this state. It looked like an LDAP or Authentik problem and was not. With the servers at 2 vCPU, 8 GiB and a 3,072 MiB region the same load, node stop and rolling deployment showed no LDAP errors.
+
+
+## Schema migration on a fresh multi-node start (#125)
+
+Checked on Dev: the TAK database (106 tables) was dropped and the control task and both node tasks were started at the same moment. The schema migration ran once: one task installed PostGIS and applied the 104 updates, and the two others validated, waited on Flyway's own lock and found nothing to do. One node task failed in the PostGIS step (`CREATE EXTENSION` while another task was creating it) and ECS restarted it, which then started normally. `start-tak.sh` now looks again whether the extension exists and retries, so that start no longer needs a restart. I tested the retry logic with a stubbed `psql`, not on Dev.
