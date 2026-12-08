@@ -171,18 +171,18 @@ describe('TakInfraStack', () => {
       expect(svc.Properties.DesiredCount).toBe(2);
       expect(svc.Properties.DeploymentConfiguration).toMatchObject({ MinimumHealthyPercent: 100, MaximumPercent: 200 });
       const def = Object.values(t.findResources('AWS::ECS::TaskDefinition')).find((d: any) => d.Properties.ContainerDefinitions[0].Name === 'Ignite') as any;
-      expect(def.Properties.Cpu).toBe('1024');
-      expect(def.Properties.Memory).toBe('2048');
-      expect(containerEnv(t, 'ignite')).toMatchObject({ FAILURE_DETECTION_MS: '600000', HEAP_MB: '1024' });
+      expect(def.Properties.Cpu).toBe('2048');
+      expect(def.Properties.Memory).toBe('8192');
+      expect(containerEnv(t, 'ignite')).toMatchObject({ FAILURE_DETECTION_MS: '600000', HEAP_MB: '4096', DATA_REGION_MB: '3072' });
     });
     test('the settings: server count, size and failure detection timeout', () => {
       const t = build({ enabled: true, ignite: { desiredCount: 3, cpu: 2048, memoryMiB: 4096, failureDetectionTimeoutSeconds: 30 } });
       expect(igniteService(t).Properties.DesiredCount).toBe(3);
-      expect(containerEnv(t, 'ignite')).toMatchObject({ FAILURE_DETECTION_MS: '30000', HEAP_MB: '2048' });
+      expect(containerEnv(t, 'ignite')).toMatchObject({ FAILURE_DETECTION_MS: '30000', HEAP_MB: '2048', DATA_REGION_MB: '1536' });
     });
-    test('the data region and the metrics log are only set when asked for (#127)', () => {
+    test('the data region is three eighths of the memory unless set, the metrics log only when asked for (#127, #125)', () => {
       const none = containerEnv(build({ enabled: true }), 'ignite');
-      expect(none).not.toHaveProperty('DATA_REGION_MB');
+      expect(none).toMatchObject({ DATA_REGION_MB: '3072' });
       expect(none).not.toHaveProperty('METRICS_LOG_SECONDS');
       const t = build({ enabled: true, ignite: { cpu: 4096, memoryMiB: 16384, dataRegionMiB: 6144, metricsLogSeconds: 30 } });
       expect(containerEnv(t, 'ignite')).toMatchObject({ HEAP_MB: '8192', DATA_REGION_MB: '6144', METRICS_LOG_SECONDS: '30' });
