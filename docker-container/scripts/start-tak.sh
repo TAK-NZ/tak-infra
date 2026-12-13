@@ -328,15 +328,15 @@ done
 # PostgreSQL 18, which rolls back "create extension postgis" with it. CREATE EXTENSION IF NOT
 # EXISTS is idempotent, so a restart after a failed upgrade is safe. PostGIS is required; the
 # other three extensions are the ones SetupRds installs and are best effort.
+DB_HOST=$(echo "$PostgresURL" | sed -E 's#^jdbc:postgresql://([^:/]+).*#\1#')
+DB_PORT=$(echo "$PostgresURL" | sed -nE 's#^jdbc:postgresql://[^:/]+:([0-9]+)/.*#\1#p')
+DB_NAME=$(echo "$PostgresURL" | sed -E 's#^jdbc:postgresql://[^/]+/([^?]+).*#\1#')
+run_sql() {
+    PGPASSWORD="$PostgresPassword" psql -v ON_ERROR_STOP=1 -qtA \
+        -h "$DB_HOST" -p "${DB_PORT:-5432}" -U "$PostgresUsername" -d "$DB_NAME" -c "$1"
+}
 if grep -q "does not appear to be initialized" "$VALIDATE_LOG"; then
     echo "TAK Server - Database is not initialized, installing PostGIS extensions"
-    DB_HOST=$(echo "$PostgresURL" | sed -E 's#^jdbc:postgresql://([^:/]+).*#\1#')
-    DB_PORT=$(echo "$PostgresURL" | sed -nE 's#^jdbc:postgresql://[^:/]+:([0-9]+)/.*#\1#p')
-    DB_NAME=$(echo "$PostgresURL" | sed -E 's#^jdbc:postgresql://[^/]+/([^?]+).*#\1#')
-    run_sql() {
-        PGPASSWORD="$PostgresPassword" psql -v ON_ERROR_STOP=1 -qtA \
-            -h "$DB_HOST" -p "${DB_PORT:-5432}" -U "$PostgresUsername" -d "$DB_NAME" -c "$1"
-    }
     # Tasks of a cluster that start together on an empty database all get here, and two CREATE EXTENSION at once fail for one of them
     # (checked on Dev, #125): look again whether the other task has installed it before giving up.
     postgis_ready=0
@@ -358,6 +358,30 @@ if grep -q "does not appear to be initialized" "$VALIDATE_LOG"; then
             || echo "TAK Server - Warning: could not install extension $ext, continuing"
     done
     echo "TAK Server - PostGIS extensions installed"
+fi
+# The file upload of TAK Server 5.9 hashes with pgcrypto's digest(), through the sha256() function that migration V9 creates. The 5.9
+# migrations no longer create the extension (earlier ones did; setup.sql and SetupRds do), so a database made by this script has none and
+# every upload (data packages, Mission files, ExCheck templates) fails with "function digest(bytea, unknown) does not exist" while the
+# server starts and looks healthy. It is checked on every start, not only on a new database, so databases made before this are repaired.
+# Best effort: a start must not fail for it, but the warning says what stops working.
+if [ "$(run_sql "SELECT count(*) FROM pg_extension WHERE extname = 'pgcrypto'" 2> /dev/null)" != "1" ]; then
+    echo "TAK Server - Installing the pgcrypto extension"
+    pgcrypto_ready=0
+    for attempt in 1 2 3; do
+        # Tasks that start together can run CREATE EXTENSION at the same moment and one fails (as for PostGIS): look again before giving up
+        if run_sql "CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA public" \
+            || [ "$(run_sql "SELECT count(*) FROM pg_extension WHERE extname = 'pgcrypto'" 2> /dev/null)" = "1" ]; then
+            pgcrypto_ready=1
+            break
+        fi
+        echo "TAK Server - pgcrypto install attempt $attempt/3 failed, retrying in 5 seconds..."
+        sleep 5
+    done
+    if [ "$pgcrypto_ready" = "1" ]; then
+        echo "TAK Server - pgcrypto extension installed"
+    else
+        echo "TAK Server - Warning: could not install the pgcrypto extension in database $DB_NAME, file uploads will fail until it is installed"
+    fi
 fi
 rm -f "$VALIDATE_LOG"
 echo "TAK Server - Upgrading DB schema"
