@@ -81,6 +81,30 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref }}
           repository: ${{ github.event.pull_request.head.repo.full_name }}
 
+      - name: Restore the Ubuntu APT sources if the runner image left them empty
+        # Some ubuntu-26.04 runners boot with an empty /etc/apt/sources.list.d/ubuntu.sources, so apt only sees
+        # the Microsoft repository and cannot find any Ubuntu package (actions/runner-images#15501).
+        # Does nothing on a runner whose file has content. Remove when the upstream issue is closed.
+        run: |
+          if [ ! -s /etc/apt/sources.list.d/ubuntu.sources ] && [ -r /etc/os-release ]; then
+            . /etc/os-release
+            if [ "${ID}" = "ubuntu" ] && [ -n "${VERSION_CODENAME}" ]; then
+              echo "ubuntu.sources is empty: restoring the standard Ubuntu sources for ${VERSION_CODENAME}"
+              sudo tee /etc/apt/sources.list.d/ubuntu.sources > /dev/null <<EOF
+          Types: deb
+          URIs: http://archive.ubuntu.com/ubuntu/
+          Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates ${VERSION_CODENAME}-backports
+          Components: main universe restricted multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: http://security.ubuntu.com/ubuntu/
+          Suites: ${VERSION_CODENAME}-security
+          Components: main universe restricted multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+            fi
+          fi
       - name: Install system dependencies
         # Required for TAK server XML configuration validation (xmllint) and the CoreConfig tests (xmlstarlet; python3 is on the runner)
         # Note: auth-infra doesn't need this, but tak-infra has XML validation tests.
