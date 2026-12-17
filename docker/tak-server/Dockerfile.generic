@@ -21,7 +21,7 @@ RUN python3 -m venv /opt/aws-cli \
 # enrollment signer added, branding and JVM flags patched). It is a separate stage so that the zip, and every other zip
 # in the build context, never ends up in a layer of the image: the final stage copies only /opt/tak.
 FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f AS tak-dist
-ARG TAK_VERSION=takserver-docker-5.9-RELEASE-24
+ARG TAK_VERSION=takserver-docker-5.9-RELEASE-39
 RUN apt-get update \
     && apt-get install -y --no-install-recommends unzip zip python3 \
     && apt-get clean \
@@ -86,7 +86,7 @@ FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85
 LABEL org.opencontainers.image.source=https://github.com/tak-nz/takserver
 LABEL org.opencontainers.image.description="TAK server for deployment with AWS ECS"
 LABEL org.opencontainers.image.licenses=MIT
-ARG TAK_VERSION=takserver-docker-5.9-RELEASE-24
+ARG TAK_VERSION=takserver-docker-5.9-RELEASE-39
 RUN apt update \
     && apt-get install -y net-tools netcat-openbsd \
         tini cron certbot python3-certbot-dns-route53 curl libxml2-utils xmlstarlet unzip jq postgresql-client \

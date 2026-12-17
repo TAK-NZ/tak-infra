@@ -1,6 +1,6 @@
 {
   "name": "@tak-nz/tak-infra",
-  "version": "5.9.24",
+  "version": "5.9.39",
   "description": "TAK Server infrastructure for TAK-NZ projects using AWS CDK",
   "private": true,
   "bin": {
@@ -39,7 +39,7 @@
   "devDependencies": {
     "@types/jest": "^30.0.0",
     "@types/node": "22.20.0",
-    "aws-cdk": "^2.1149.0",
+    "aws-cdk": "^2.1151.0",
     "jest": "^30.5.2",
     "ts-jest": "^29.2.5",
     "ts-node": "^10.9.2",
@@ -59,7 +59,7 @@
     "minimatch": ">=11.0.10"
   },
   "dependencies": {
-    "aws-cdk-lib": "^2.278.0",
+    "aws-cdk-lib": "^2.279.0",
     "axios": "^1.21.0",
     "constructs": "^10.8.1",
     "form-data": "^4.0.1",
