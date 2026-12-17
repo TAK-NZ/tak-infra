@@ -1,6 +1,8 @@
 import https from 'node:https';
 import { APIAuthCertificate, TAKAPI } from '@tak-ps/node-tak';
 import type { Identity } from './identity.ts';
+import { instrumentApi } from './instrument.ts';
+import { recordPath } from './recorder.ts';
 import type { Target } from './targets.ts';
 
 export interface RawResponse {
@@ -36,12 +38,13 @@ export class Rest {
 
     static async connect(target: Target, identity: Identity, port: number = target.ports.api): Promise<Rest> {
         const baseUrl = new URL(`https://${target.host}:${port}`);
-        const api = await TAKAPI.init(baseUrl, new APIAuthCertificate(identity.cert, identity.key));
+        const api = instrumentApi(await TAKAPI.init(baseUrl, new APIAuthCertificate(identity.cert, identity.key)));
         return new Rest(api, baseUrl, identity);
     }
 
     raw(method: string, path: string, opts: RawOptions = {}): Promise<RawResponse> {
         const url = new URL(path, this.baseUrl);
+        recordPath(url.pathname);
         return new Promise((resolve, reject) => {
             const req = https.request(url, { method, agent: this.#agent, headers: opts.headers, timeout: opts.timeoutMs ?? 30_000 }, (res) => {
                 const chunks: Buffer[] = [];

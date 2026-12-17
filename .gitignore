@@ -86,3 +86,5 @@ __pycache__/
 
 # Live scenario tests: run results are local
 test/live/results/
+# ...but test/live/coverage/ holds source (the list of CloudTAK calls and its check), not Jest output
+!test/live/coverage/

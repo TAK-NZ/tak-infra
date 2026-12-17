@@ -1,4 +1,5 @@
 import type { CapturedConfig } from './capture.ts';
+import type { Recorded } from './recorder.ts';
 
 export type Outcome = 'pass' | 'fail' | 'skip';
 
@@ -17,6 +18,8 @@ export interface RunResult {
     finishedAt: string;
     config: CapturedConfig;
     results: ScenarioResult[];
+    /** What the scenarios called, merged over all scenario processes (see lib/recorder.ts). */
+    coverage?: Recorded;
 }
 
 export interface Known {

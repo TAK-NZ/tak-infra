@@ -16,6 +16,7 @@ npm run live -- --target dev-akl           # all scenarios, compared with baseli
 npm run live -- --target dev-akl --files smoke
 npm run live -- --target dev-akl --write-baseline   # record this run as the new baseline
 npm run sweep -- --target dev-akl --dry-run         # list leftovers of a failed run
+npm run coverage                           # which calls of CloudTAK no scenario makes yet
 ```
 
 The exit code is 1 when a scenario that passed in the baseline fails now, or when a scenario that is not in the baseline fails. A result file goes to `test/live/results/` (not committed).
@@ -29,7 +30,14 @@ The exit code is 1 when a scenario that passed in the baseline fails now, or whe
 5. Runs the `scenarios/*.scenario.ts` files with `node --test` and writes the result.
 6. Compares with the baseline: regressions, new failures, fixes, added and removed scenarios, and the configuration values that differ from the baseline run.
 
-## Layout
+## Coverage of CloudTAK's calls
+
+The aim is that every call CloudTAK makes to TAK Server has a scenario. That is measured, not declared.
+
+- `coverage/cloudtak-calls.json` lists what CloudTAK asks of TAK Server. `npm run coverage:extract -- --cloudtak <path to CloudTAK>` writes it by reading CloudTAK's TypeScript with the type checker, so calls through variables, destructuring and wrappers are found, which a text search misses (a text search found 76 SDK methods; the type checker finds 78). It has three kinds of entries: SDK calls (`Mission.create`), `/Marti/...` paths that CloudTAK's own code calls outside the SDK (ExCheck, packages, enrolment), and the CoT stream connection. It also lists the SDK methods CloudTAK never calls (`sdkUnused`). Re-run it, and review the diff, when CloudTAK or node-tak changes.
+- During a run, each scenario process records the SDK methods it calls (the API object is wrapped, `lib/instrument.ts`), the request paths of `ctx.rest.raw`, and the CoT stream connections (`lib/recorder.ts`). `run.ts` merges them into the `coverage` field of the result file, and the baseline keeps the coverage of the baseline run.
+- `npm run coverage` compares the two and lists what is missing. It exits 1 while a call has neither a scenario nor an entry in `coverage/excluded.json` (`{ "id": "Mission.access", "reason": "..." }`). An exclusion needs a reason, and an exclusion for something that is not in the manifest any more is reported as stale. `--include-unused` also lists the SDK methods CloudTAK never calls, for the contract checks planned for them.
+- "Covered" means a scenario made the call. Whether the scenario asserts the right thing is for review, as with any test.
 
 ```
 test/live/
@@ -38,6 +46,7 @@ test/live/
                             waits, names, cleanup, config capture, report and comparison
   scenarios/*.scenario.ts   the scenarios
   unit/*.unit.ts            tests of lib/ (no server)
+  coverage/                 what CloudTAK calls (extracted), the exclusions, and the check
   baseline/<name>.json      the recorded run per target; known-failing.json lists expected failures
   run.ts  sweep.ts          entry points
 ```
@@ -57,4 +66,4 @@ The directory has its own `package.json` and lock file, so `npm audit`, `npm ci`
 
 - Dev (AKL) is a cluster and Test (PDX) is not, and their settings differ (for example `x509useGroupCache`). The report records them so that results are compared only with a baseline from the same setup.
 - The suite runs from a machine with AWS access and reaches the TAK Server through its public name. Dev uses a Let's Encrypt staging certificate, so the server certificate is not verified (`serverCertificate: skip-verify`).
-- Not covered yet: users and certificate enrolment through Authentik (tak-infra#146), the Data Sync and CoT scenarios (#148), files, admin APIs and cluster consistency (#150), a check that every call CloudTAK makes has a scenario, and runs against a stack built from nothing (#270).
+- Not covered yet: users and certificate enrolment through Authentik (tak-infra#146), the Data Sync and CoT scenarios (#148), files, admin APIs and cluster consistency (#150), and runs against a stack built from nothing (#270). `npm run coverage` shows the current gap.

@@ -3,6 +3,7 @@ import { Cleanup } from './cleanup.ts';
 import { CotClient } from './cot-client.ts';
 import { loadAdminIdentity, type Identity } from './identity.ts';
 import { missionName, newRunId, uid } from './names.ts';
+import { flushOnExit } from './recorder.ts';
 import { Rest } from './rest.ts';
 import { loadTarget, type Target } from './targets.ts';
 
@@ -35,6 +36,7 @@ export async function getContext(): Promise<Context> {
     if (account !== target.awsAccountId) {
         throw new Error(`AWS profile ${target.awsProfile} is account ${account}, the target ${target.name} is ${target.awsAccountId}`);
     }
+    flushOnExit();
     const runId = process.env.LIVE_RUN_ID ?? newRunId();
     const admin = await loadAdminIdentity(target);
     const rest = await Rest.connect(target, admin);

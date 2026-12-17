@@ -1,9 +1,9 @@
 {
-  "runId": "20261217t012710-878bc6",
-  "startedAt": "2026-12-17T01:27:10.193Z",
-  "finishedAt": "2026-12-17T01:27:33.779Z",
+  "runId": "20261217t020440-e0b9fc",
+  "startedAt": "2026-12-17T02:04:40.784Z",
+  "finishedAt": "2026-12-17T02:05:04.505Z",
   "config": {
-    "capturedAt": "2026-12-17T01:27:24.638Z",
+    "capturedAt": "2026-12-17T02:04:55.204Z",
     "target": "dev-akl",
     "takServer": {
       "version": "5.9.39-RELEASE",
@@ -58,7 +58,7 @@
         "mscaTruststorePass": "(redacted)",
         "mscaTemplateName": "TAKClient"
       },
-      "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e73809c2365-f028-43c6-af8b-924541799369"
+      "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e7315214f22-6ccb-46d1-bfc3-4b69f0e04722"
     },
     "authentication": {
       "version": "3",
@@ -137,7 +137,7 @@
     {
       "name": "smoke::cleanup: a mission made by the suite is removed by the cleanup step",
       "outcome": "pass",
-      "durationMs": 2537
+      "durationMs": 2582
     },
     {
       "name": "smoke::CoT: a client connects on the CoT port and the server answers the ping",
@@ -147,27 +147,63 @@
     {
       "name": "smoke::CoT: a position report is stored and readable through the API",
       "outcome": "pass",
-      "durationMs": 1126
+      "durationMs": 1165
     },
     {
       "name": "smoke::REST: the admin certificate sees the __ANON__ group",
       "outcome": "pass",
-      "durationMs": 517
+      "durationMs": 538
     },
     {
       "name": "smoke::REST: the version call answers with the server version",
       "outcome": "pass",
-      "durationMs": 523
+      "durationMs": 519
     },
     {
       "name": "smoke::REST: the version config names a node",
       "outcome": "pass",
-      "durationMs": 515
+      "durationMs": 507
     },
     {
       "name": "smoke::SDK: node-tak lists missions with the admin certificate",
       "outcome": "pass",
-      "durationMs": 605
+      "durationMs": 625
     }
-  ]
+  ],
+  "coverage": {
+    "sdk": {
+      "Group.list": [
+        "smoke"
+      ],
+      "Mission.create": [
+        "smoke"
+      ],
+      "Mission.delete": [
+        "smoke"
+      ],
+      "Mission.get": [
+        "smoke"
+      ],
+      "Mission.list": [
+        "smoke"
+      ]
+    },
+    "paths": {
+      "/Marti/api/cot/xml/zz-scenario-20261217t020440-e0b9fc-smoke-pli": [
+        "smoke"
+      ],
+      "/Marti/api/missions/test-scenario-20261217t020440-e0b9fc-smoke-cleanup": [
+        "smoke"
+      ],
+      "/Marti/api/version": [
+        "smoke"
+      ],
+      "/Marti/api/version/config": [
+        "smoke"
+      ]
+    },
+    "stream": [
+      "smoke"
+    ]
+  }
 }

@@ -6,7 +6,7 @@
  * Exit code 1 when a scenario that passed in the baseline fails, or a scenario that is not in the
  * baseline fails. Not part of `npm test` and not run by CI.
  */
-import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run } from 'node:test';
@@ -15,6 +15,7 @@ import { callerAccount } from './lib/aws.ts';
 import { captureConfig } from './lib/capture.ts';
 import { loadAdminIdentity } from './lib/identity.ts';
 import { newRunId } from './lib/names.ts';
+import { merge, type Recorded } from './lib/recorder.ts';
 import { compare, formatComparison, isFailure, type Known, type RunResult, type ScenarioResult } from './lib/report.ts';
 import { Rest } from './lib/rest.ts';
 import { loadTarget } from './lib/targets.ts';
@@ -43,6 +44,8 @@ if (account !== target.awsAccountId) {
 const runId = newRunId();
 process.env.LIVE_TARGET = target.name;
 process.env.LIVE_RUN_ID = runId;
+const covDir = join(here, 'results', `.coverage-${runId}`);
+process.env.LIVE_COVERAGE_DIR = covDir;
 
 console.log(`run ${runId} against ${target.name} (${target.host})`);
 const startedAt = new Date().toISOString();
@@ -91,7 +94,12 @@ await new Promise<void>((resolve) => {
     stream.on('close', resolve);
 });
 
-const result: RunResult = { runId, startedAt, finishedAt: new Date().toISOString(), config, results: results.sort((a, b) => a.name.localeCompare(b.name)) };
+// merge what each scenario process recorded, then remove those small files
+const covFiles = existsSync(covDir) ? readdirSync(covDir).filter((f) => f.endsWith('.json')) : [];
+const coverage = merge(covFiles.map((f) => JSON.parse(readFileSync(join(covDir, f), 'utf8')) as Recorded));
+for (const f of covFiles) unlinkSync(join(covDir, f));
+
+const result: RunResult = { runId, startedAt, finishedAt: new Date().toISOString(), config, results: results.sort((a, b) => a.name.localeCompare(b.name)), coverage };
 mkdirSync(join(here, 'results'), { recursive: true });
 const outFile = join(here, 'results', `${target.name}-${runId}.json`);
 writeFileSync(outFile, `${JSON.stringify(result, null, 2)}\n`);

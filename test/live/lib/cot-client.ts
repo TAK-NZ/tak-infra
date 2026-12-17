@@ -1,6 +1,7 @@
 import TAK from '@tak-ps/node-tak';
 import CoT, { CoTParser } from '@tak-ps/node-cot';
 import type { Identity } from './identity.ts';
+import { recordStream } from './recorder.ts';
 import type { Target } from './targets.ts';
 import { eventually } from './wait.ts';
 
@@ -59,6 +60,7 @@ export class CotClient {
     }
 
     static async connect(name: string, target: Target, identity: Identity, timeoutMs = 20_000): Promise<CotClient> {
+        recordStream();
         const url = new URL(`ssl://${target.host}:${target.ports.cot}`);
         const tak = await TAK.connect(url, { cert: identity.cert, key: identity.key, rejectUnauthorized: false }, { id: name, type: 'live-test' });
         const client = new CotClient(name, tak);

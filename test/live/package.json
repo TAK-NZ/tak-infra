@@ -8,7 +8,9 @@
     "typecheck": "tsc --noEmit",
     "test:unit": "node --import tsx --test unit/*.unit.ts",
     "live": "tsx run.ts",
-    "sweep": "tsx sweep.ts"
+    "sweep": "tsx sweep.ts",
+    "coverage:extract": "tsx coverage/extract.ts",
+    "coverage": "tsx coverage/check.ts"
   },
   "engines": {
     "node": ">= 24"
