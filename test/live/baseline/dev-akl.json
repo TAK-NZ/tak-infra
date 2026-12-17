@@ -1,9 +1,9 @@
 {
-  "runId": "20261217t024218-fb22b6",
-  "startedAt": "2026-12-17T02:42:18.727Z",
-  "finishedAt": "2026-12-17T02:50:07.892Z",
+  "runId": "20261217t050327-265812",
+  "startedAt": "2026-12-17T05:03:27.628Z",
+  "finishedAt": "2026-12-17T05:20:47.700Z",
   "config": {
-    "capturedAt": "2026-12-17T02:42:33.135Z",
+    "capturedAt": "2026-12-17T05:03:42.072Z",
     "target": "dev-akl",
     "takServer": {
       "version": "5.9.39-RELEASE",
@@ -15,7 +15,7 @@
           "api": "3",
           "hostname": "tak.dev.tak.nz"
         },
-        "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e7315214f22-6ccb-46d1-bfc3-4b69f0e04722"
+        "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e73809c2365-f028-43c6-af8b-924541799369"
       }
     },
     "nodeIdsSeen": [
@@ -135,124 +135,491 @@
   },
   "results": [
     {
+      "name": "cot-store::chat: a GeoChat message reaches a second connection with its text intact",
+      "outcome": "pass",
+      "durationMs": 1409
+    },
+    {
+      "name": "cot-store::delete task: the delete is delivered to other clients (the stored latest CoT stays; recorded as it is)",
+      "outcome": "pass",
+      "durationMs": 8611
+    },
+    {
+      "name": "cot-store::extensions: an unknown element inside <detail> with attributes, nesting and escaped text comes back unchanged",
+      "outcome": "pass",
+      "durationMs": 1930
+    },
+    {
+      "name": "cot-store::large CoT: a CoT with 150 KB of remarks is stored and delivered whole",
+      "outcome": "pass",
+      "durationMs": 3420
+    },
+    {
+      "name": "cot-store::position: a moving client is stored with its latest position, and the history keeps both positions",
+      "outcome": "pass",
+      "durationMs": 3706
+    },
+    {
+      "name": "cot-store::queries: the situational awareness query lists a recent client, and the client and contact lists show it",
+      "outcome": "pass",
+      "durationMs": 3380
+    },
+    {
+      "name": "datasync-content::CoT stream: a CoT with <marti><dest mission> on the TLS port is added to the mission",
+      "outcome": "pass",
+      "durationMs": 4809
+    },
+    {
+      "name": "datasync-content::CoT stream: the same CoT is not added when the client uid is not subscribed to the mission",
+      "outcome": "pass",
+      "durationMs": 14757
+    },
+    {
+      "name": "datasync-content::CoT stream: the same CoT is not added when the connection did not announce its client uid",
+      "outcome": "pass",
+      "durationMs": 13227
+    },
+    {
+      "name": "datasync-content::detach: a CoT removed from the mission leaves it, and the changes feed shows it squashed or in full",
+      "outcome": "pass",
+      "durationMs": 7981
+    },
+    {
+      "name": "datasync-content::files: a file is uploaded, attached to the mission by hash, downloaded and detached",
+      "outcome": "pass",
+      "durationMs": 5264
+    },
+    {
+      "name": "datasync-content::latest CoT and contacts: the mission returns the stored CoT of its uids",
+      "outcome": "pass",
+      "durationMs": 6424
+    },
+    {
+      "name": "datasync-content::live notification: a subscriber that is connected is told when a CoT is added to the mission",
+      "outcome": "pass",
+      "durationMs": 9134
+    },
+    {
+      "name": "datasync-content::Mission Package: a package with a changes.json adds a CoT to the mission",
+      "outcome": "pass",
+      "durationMs": 2551
+    },
+    {
+      "name": "datasync-content::REST add by uid: the node-tak SDK call (no creatorUid) answers 200 and adds nothing (known behaviour of the SDK call)",
+      "outcome": "pass",
+      "durationMs": 11172
+    },
+    {
+      "name": "datasync-content::REST add by uid: the uid is added when the call carries creatorUid",
+      "outcome": "pass",
+      "durationMs": 3174
+    },
+    {
+      "name": "datasync-groups::cluster: a mission created through one node is read, changed and deleted through the other",
+      "outcome": "pass",
+      "durationMs": 4470
+    },
+    {
+      "name": "datasync-groups::group rules: a user in the group reads the mission and sees it in the list",
+      "outcome": "pass",
+      "durationMs": 1806
+    },
+    {
+      "name": "datasync-groups::group rules: a user outside the group cannot add a CoT to the mission, and a user in the group can",
+      "outcome": "pass",
+      "durationMs": 5282
+    },
+    {
+      "name": "datasync-groups::group rules: a user outside the group cannot read, list, subscribe to or change the mission",
+      "outcome": "pass",
+      "durationMs": 4321
+    },
+    {
+      "name": "datasync-mission::archive: the mission can be downloaded as an archive",
+      "outcome": "pass",
+      "durationMs": 1839
+    },
+    {
+      "name": "datasync-mission::changes: the changes feed shows the creation of the mission",
+      "outcome": "pass",
+      "durationMs": 1240
+    },
+    {
+      "name": "datasync-mission::invitations: invite a client, list the invitation for it and for the mission, then withdraw it",
+      "outcome": "pass",
+      "durationMs": 3308
+    },
+    {
+      "name": "datasync-mission::layers: a group with a layer in it can be created, read, renamed, moved and deleted",
+      "outcome": "pass",
+      "durationMs": 7034
+    },
+    {
+      "name": "datasync-mission::logs: a log entry is created, changed and deleted, and shows in the mission",
+      "outcome": "pass",
+      "durationMs": 4650
+    },
+    {
+      "name": "datasync-mission::mission: a mission with the owner role is hidden from the plain list and shown with defaultRole=true",
+      "outcome": "pass",
+      "durationMs": 1770
+    },
+    {
+      "name": "datasync-mission::mission: a password protects the mission, it is needed to read it, and removing it opens the mission again",
+      "outcome": "pass",
+      "durationMs": 5215
+    },
+    {
+      "name": "datasync-mission::mission: create, read by name and by guid, list, update and delete",
+      "outcome": "pass",
+      "durationMs": 5279
+    },
+    {
+      "name": "datasync-mission::mission: keywords are set and read back",
+      "outcome": "pass",
+      "durationMs": 2493
+    },
+    {
+      "name": "datasync-mission::mission: the plain mission list can lag after a password is removed (recorded, not asserted)",
+      "outcome": "pass",
+      "durationMs": 33220
+    },
+    {
+      "name": "datasync-mission::properties: set, get, list with a prefix, delete one and delete all",
+      "outcome": "pass",
+      "durationMs": 10419
+    },
+    {
+      "name": "datasync-mission::subscription: a role below the default role of a mission without a password is refused",
+      "outcome": "pass",
+      "durationMs": 1754
+    },
+    {
+      "name": "datasync-mission::subscription: subscribe, list, read the role, unsubscribe",
+      "outcome": "pass",
+      "durationMs": 5496
+    },
+    {
+      "name": "datasync-mission::subscription: the role of a subscriber can be raised and lowered back to the default, and removeUser removes it",
+      "outcome": "pass",
+      "durationMs": 6524
+    },
+    {
       "name": "smoke::cleanup: a mission made by the suite is removed by the cleanup step",
       "outcome": "pass",
-      "durationMs": 2706
+      "durationMs": 2415
     },
     {
       "name": "smoke::CoT: a client connects on the CoT port and the server answers the ping",
       "outcome": "pass",
-      "durationMs": 704
+      "durationMs": 604
     },
     {
       "name": "smoke::CoT: a position report is stored and readable through the API",
       "outcome": "pass",
-      "durationMs": 1142
+      "durationMs": 1144
     },
     {
       "name": "smoke::REST: the admin certificate sees the __ANON__ group",
       "outcome": "pass",
-      "durationMs": 507
+      "durationMs": 519
     },
     {
       "name": "smoke::REST: the version call answers with the server version",
       "outcome": "pass",
-      "durationMs": 518
+      "durationMs": 526
     },
     {
       "name": "smoke::REST: the version config names a node",
       "outcome": "pass",
-      "durationMs": 518
+      "durationMs": 508
     },
     {
       "name": "smoke::SDK: node-tak lists missions with the admin certificate",
       "outcome": "pass",
-      "durationMs": 631
+      "durationMs": 539
     },
     {
       "name": "users::authorisation: a user without the admin role is refused the admin calls",
       "outcome": "pass",
-      "durationMs": 1541
+      "durationMs": 1585
     },
     {
       "name": "users::cleanup: users and groups made by the suite are deleted from Authentik",
       "outcome": "pass",
-      "durationMs": 14695
+      "durationMs": 15003
     },
     {
       "name": "users::CoT routing: a position report reaches a user in the same group and not a user in another group",
       "outcome": "pass",
-      "durationMs": 10031
+      "durationMs": 10122
     },
     {
       "name": "users::enrolment: a user that does not exist is refused",
       "outcome": "pass",
-      "durationMs": 2693
+      "durationMs": 3317
     },
     {
       "name": "users::enrolment: a wrong password is refused and no certificate is issued",
       "outcome": "pass",
-      "durationMs": 2083
+      "durationMs": 2211
     },
     {
       "name": "users::enrolment: the certificate has the user name, a chain and a validity that has started",
       "outcome": "pass",
-      "durationMs": 1
+      "durationMs": 4
     },
     {
       "name": "users::enrolment: the certificate is signed by the first CA of the chain, and the chain links up",
       "outcome": "pass",
-      "durationMs": 1
+      "durationMs": 4
     },
     {
       "name": "users::groups: each user sees exactly the groups it is in",
       "outcome": "pass",
-      "durationMs": 1527
+      "durationMs": 1568
     },
     {
       "name": "users::groups: moving a user from one group to another changes what its certificate sees",
       "outcome": "pass",
-      "durationMs": 295270
+      "durationMs": 295306
     }
   ],
   "coverage": {
     "sdk": {
+      "Client.list": [
+        "cot-store"
+      ],
+      "Contacts.list": [
+        "cot-store"
+      ],
+      "Files.adminDelete": [
+        "datasync-content"
+      ],
+      "Files.download": [
+        "datasync-content"
+      ],
+      "Files.upload": [
+        "datasync-content"
+      ],
       "Group.list": [
         "smoke"
       ],
+      "Mission.access": [
+        "datasync-groups",
+        "datasync-mission"
+      ],
+      "Mission.attachContents": [
+        "datasync-content",
+        "datasync-groups"
+      ],
+      "Mission.changes": [
+        "datasync-content",
+        "datasync-mission"
+      ],
+      "Mission.contacts": [
+        "datasync-content"
+      ],
       "Mission.create": [
+        "datasync-content",
+        "datasync-groups",
+        "datasync-mission",
         "smoke"
       ],
       "Mission.delete": [
+        "datasync-content",
+        "datasync-groups",
+        "datasync-mission",
         "smoke"
+      ],
+      "Mission.detachContents": [
+        "datasync-content"
       ],
       "Mission.get": [
+        "datasync-content",
+        "datasync-groups",
+        "datasync-mission",
         "smoke"
       ],
+      "Mission.getArchive": [
+        "datasync-mission"
+      ],
+      "Mission.getGuid": [
+        "datasync-mission"
+      ],
+      "Mission.latestCots": [
+        "datasync-content"
+      ],
       "Mission.list": [
+        "datasync-groups",
+        "datasync-mission",
         "smoke"
+      ],
+      "Mission.removePassword": [
+        "datasync-mission"
+      ],
+      "Mission.removeUser": [
+        "datasync-mission"
+      ],
+      "Mission.role": [
+        "datasync-mission"
+      ],
+      "Mission.setKeywords": [
+        "datasync-mission"
+      ],
+      "Mission.setPassword": [
+        "datasync-mission"
+      ],
+      "Mission.setRole": [
+        "datasync-mission"
+      ],
+      "Mission.subscribe": [
+        "datasync-content",
+        "datasync-groups",
+        "datasync-mission"
+      ],
+      "Mission.subscription": [
+        "datasync-mission"
+      ],
+      "Mission.subscriptionRoles": [
+        "datasync-mission"
+      ],
+      "Mission.subscriptions": [
+        "datasync-mission"
+      ],
+      "Mission.unsubscribe": [
+        "datasync-mission"
+      ],
+      "Mission.update": [
+        "datasync-groups",
+        "datasync-mission"
+      ],
+      "MissionInvite.get": [
+        "datasync-mission"
+      ],
+      "MissionInvite.invite": [
+        "datasync-mission"
+      ],
+      "MissionInvite.list": [
+        "datasync-mission"
+      ],
+      "MissionInvite.uninvite": [
+        "datasync-mission"
+      ],
+      "MissionLayer.create": [
+        "datasync-mission"
+      ],
+      "MissionLayer.delete": [
+        "datasync-mission"
+      ],
+      "MissionLayer.get": [
+        "datasync-mission"
+      ],
+      "MissionLayer.latestFeats": [
+        "datasync-mission"
+      ],
+      "MissionLayer.list": [
+        "datasync-mission"
+      ],
+      "MissionLayer.listAsPathMap": [
+        "datasync-mission"
+      ],
+      "MissionLayer.rename": [
+        "datasync-mission"
+      ],
+      "MissionLayer.setParent": [
+        "datasync-mission"
+      ],
+      "MissionLog.create": [
+        "datasync-mission"
+      ],
+      "MissionLog.delete": [
+        "datasync-mission"
+      ],
+      "MissionLog.update": [
+        "datasync-mission"
+      ],
+      "MissionProperty.delete": [
+        "datasync-mission"
+      ],
+      "MissionProperty.deleteAll": [
+        "datasync-mission"
+      ],
+      "MissionProperty.get": [
+        "datasync-mission"
+      ],
+      "MissionProperty.list": [
+        "datasync-mission"
+      ],
+      "MissionProperty.set": [
+        "datasync-mission"
+      ],
+      "Query.historyFeats": [
+        "cot-store"
+      ],
+      "Query.saFeats": [
+        "cot-store"
+      ],
+      "Query.singleFeat": [
+        "cot-store"
       ]
     },
     "paths": {
       "/Marti/api/certadmin/cert": [
         "users"
       ],
-      "/Marti/api/cot/xml/zz-scenario-20261217t024218-fb22b6-smoke-pli": [
+      "/Marti/api/cot/xml/zz-scenario-20261217t050327-265812-attach-poi": [
+        "datasync-content"
+      ],
+      "/Marti/api/cot/xml/zz-scenario-20261217t050327-265812-big": [
+        "cot-store"
+      ],
+      "/Marti/api/cot/xml/zz-scenario-20261217t050327-265812-del": [
+        "cot-store"
+      ],
+      "/Marti/api/cot/xml/zz-scenario-20261217t050327-265812-ext": [
+        "cot-store"
+      ],
+      "/Marti/api/cot/xml/zz-scenario-20261217t050327-265812-noannounce-poi": [
+        "datasync-content"
+      ],
+      "/Marti/api/cot/xml/zz-scenario-20261217t050327-265812-nosub-poi": [
+        "datasync-content"
+      ],
+      "/Marti/api/cot/xml/zz-scenario-20261217t050327-265812-pos": [
+        "cot-store"
+      ],
+      "/Marti/api/cot/xml/zz-scenario-20261217t050327-265812-sdkattach-poi": [
+        "datasync-content"
+      ],
+      "/Marti/api/cot/xml/zz-scenario-20261217t050327-265812-smoke-pli": [
         "smoke"
       ],
       "/Marti/api/groups/all": [
+        "datasync-groups",
         "users"
       ],
-      "/Marti/api/missions/test-scenario-20261217t024218-fb22b6-smoke-cleanup": [
+      "/Marti/api/missions/test-scenario-20261217t050327-265812-attach/contents": [
+        "datasync-content"
+      ],
+      "/Marti/api/missions/test-scenario-20261217t050327-265812-grp-cluster": [
+        "datasync-groups"
+      ],
+      "/Marti/api/missions/test-scenario-20261217t050327-265812-package/contents/missionpackage": [
+        "datasync-content"
+      ],
+      "/Marti/api/missions/test-scenario-20261217t050327-265812-smoke-cleanup": [
         "smoke"
       ],
       "/Marti/api/security/config": [
         "users"
       ],
       "/Marti/api/tls/config": [
+        "datasync-groups",
         "users"
       ],
       "/Marti/api/tls/signClient/v2": [
+        "datasync-groups",
         "users"
       ],
       "/Marti/api/util/isAdmin": [
@@ -262,10 +629,14 @@
         "smoke"
       ],
       "/Marti/api/version/config": [
+        "datasync-groups",
         "smoke"
       ]
     },
     "stream": [
+      "cot-store",
+      "datasync-content",
+      "datasync-groups",
       "smoke",
       "users"
     ]

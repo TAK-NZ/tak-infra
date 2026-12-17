@@ -72,6 +72,21 @@ await ctx.waitForGroups(alice, [ctx.takGroup(one)]);     // wait until TAK Serve
 - The cleanup deletes the users and groups from Authentik. The certificates issued to the users are not revoked and expire with their validity. `npm run sweep` removes leftovers of a failed run.
 - Enrolment, a wrong password and an unknown user are covered; the OIDC bearer-token enrolment that CloudTAK uses after a web login is not.
 
+## What TAK Server does that a scenario has to know (Data Sync and CoT)
+
+Found while writing the Data Sync scenarios on Dev with TAK Server 5.9-RELEASE-39. Most of these look like failures of the server until they are known.
+
+- **`<marti><dest mission>` needs an announced, subscribed client.** A CoT with a destination mission is added to the mission only when the connection has announced its client uid with a position report (ATAK and CloudTAK do this at once) and that uid is subscribed to the mission or is its creator. Otherwise the CoT is stored and delivered and silently not added. `connectWriter` in `lib/datasync.ts` does the announcement and the subscription.
+- **REST add by uid needs `creatorUid`.** `PUT /missions/:name/contents` with `uids` adds the CoT only when the call has `creatorUid`. Without it the call answers 200 and adds nothing. The node-tak SDK call `Mission.attachContents` sends none, so it never adds a uid; CloudTAK uses it only for files by hash. The add by uid is also not immediate (under a second to a few seconds), so check with a wait.
+- **Check what a mission holds in `uids[].data`.** The creator's uid is in the mission document anyway. Use a CoT uid that is not the creator's.
+- **Roles.** A role can be set only on a mission that was created with a `defaultRole`. The call needs the mission token of the owner (the token of the creator's own subscription), and TAK Server refuses a role below the default role of a mission without a password.
+- **Unsubscribe.** `DELETE .../subscription` defaults to `disconnectOnly=true` and keeps the subscription. Pass `disconnectOnly: false` to remove it.
+- **The mission list.** `GET /Marti/api/missions` lists only missions with no password and with the default role `MISSION_SUBSCRIBER` unless `passwordProtected=true` or `defaultRole=true` is given. A list that was read while a mission was hidden by its password stayed stale for 366 to 377 seconds after the password was removed, on both nodes. The mission itself is readable at once.
+- **The changes feed is squashed by default.** An add that was removed again is folded into the remove. Use `squashed: false` for the full history.
+- **A delete task is delivered, the stored CoT stays.** After a `t-x-d-d` the other clients receive the delete, and `/Marti/api/cot/xml/<uid>` and the situational awareness query still return the CoT. Not compared with 5.9-RELEASE-24.
+- **A user who is not an admin cannot pass `group=`** when creating a mission; the mission gets the user's groups. The SDK declares a wrong type for `Mission.subscriptions` (the server returns a list of client uids; use `subscribers()` in `lib/datasync.ts`).
+- A large CoT (150 KB of remarks) and an unknown element with attributes, nesting and escaped text inside `<detail>` are stored and delivered unchanged.
+
 ## Writing a scenario
 
 - File name `<area>.scenario.ts`. The result name is `<area>::<test name>`, so test names must be unique in a file.
@@ -85,4 +100,4 @@ await ctx.waitForGroups(alice, [ctx.takGroup(one)]);     // wait until TAK Serve
 
 - Dev (AKL) is a cluster and Test (PDX) is not, and their settings differ (for example `x509useGroupCache`). The report records them so that results are compared only with a baseline from the same setup.
 - The suite runs from a machine with AWS access and reaches the TAK Server through its public name. Dev uses a Let's Encrypt staging certificate, so the server certificate is not verified (`serverCertificate: skip-verify`).
-- Not covered yet: the OIDC bearer-token enrolment, the Data Sync and CoT scenarios (#148), files, admin APIs and cluster consistency (#150), and runs against a stack built from nothing (#270). `npm run coverage` shows the current gap.
+- Not covered yet: the OIDC bearer-token enrolment, video, injectors, repeaters, certificate administration and the rest of the file API (#150), and runs against a stack built from nothing (#270). `npm run coverage` shows the current gap. `npm run coverage` shows the current gap.
