@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
 import { Authentik } from '../lib/authentik.ts';
 import { createCsr, derLength, oid } from '../lib/csr.ts';
+import { requestHeaders } from '../lib/http.ts';
 import { certificateChain, nameEntries } from '../lib/enrollment.ts';
 import { groupName, runIdOf, takGroupName, userName } from '../lib/names.ts';
 
@@ -82,5 +83,17 @@ describe('Authentik guards and names', () => {
         assert.equal(takGroupName(g), 'zz-scenario-20261217t031500-a1b2c3-team-a');
         assert.equal(runIdOf(g), run);
         assert.equal(runIdOf(userName(run, 'u')), run);
+    });
+});
+
+describe('request headers', () => {
+    it('adds the length of a body, counting bytes and not characters', () => {
+        assert.equal(requestHeaders({ 'Content-Type': 'application/xml' }, 'h\u00e9llo')['Content-Length'], '6');
+        assert.equal(requestHeaders(undefined, Buffer.alloc(10))['Content-Length'], '10');
+    });
+    it('keeps a length that the caller set, whatever its case, and sends none without a body', () => {
+        assert.equal(requestHeaders({ 'content-length': '99' }, 'abc')['Content-Length'], undefined);
+        assert.equal(requestHeaders({ 'Content-Length': '99' }, 'abc')['Content-Length'], '99');
+        assert.deepEqual(requestHeaders({ Accept: 'x' }, undefined), { Accept: 'x' });
     });
 });

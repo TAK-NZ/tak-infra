@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
 import { callerAccount } from './lib/aws.ts';
-import { captureConfig } from './lib/capture.ts';
+import { captureConfig, checkConfigService } from './lib/capture.ts';
 import { loadAdminIdentity } from './lib/identity.ts';
 import { newRunId } from './lib/names.ts';
 import { merge, type Recorded } from './lib/recorder.ts';
@@ -52,6 +52,9 @@ const startedAt = new Date().toISOString();
 const admin = await loadAdminIdentity(target);
 const rest = await Rest.connect(target, admin);
 const config = await captureConfig(target, rest);
+const configCheck = await checkConfigService(rest);
+console.log(configCheck.ok ? configCheck.message : `WARNING: ${configCheck.message}`);
+if (!configCheck.ok && flag('require-healthy')) { console.error('refused: --require-healthy and the config service is not healthy'); process.exit(2); }
 rest.close();
 console.log(`TAK Server ${config.takServer.version}, ${config.clusterMode ? 'cluster' : 'single node'}, ${config.nodeIdsSeen.length} node id(s) seen, image ${config.image}`);
 

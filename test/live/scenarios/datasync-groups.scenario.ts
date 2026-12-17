@@ -32,6 +32,12 @@ describe('datasync-groups', () => {
     }, { timeout: GROUP_PROPAGATION_MS + 120_000 });
     after(async () => { await ctx.close(); });
 
+    let sharedTeam: { name: string; creatorUid: string } | undefined;
+    /** One team mission for the scenarios that only read or write it (a mission stays in the memory of the config JVM, about 5 MB each). */
+    async function sharedTeamMission(): Promise<{ name: string; creatorUid: string }> {
+        return (sharedTeam ??= await teamMission('grp-shared'));
+    }
+
     /** A mission that `insider` creates in the group of the team (a user without admin rights gets the groups of the user). */
     async function teamMission(label: string): Promise<{ name: string; creatorUid: string }> {
         const api = (await ctx.restAs(insider)).api;
@@ -44,14 +50,14 @@ describe('datasync-groups', () => {
     }
 
     it('group rules: a user in the group reads the mission and sees it in the list', async () => {
-        const { name } = await teamMission('grp-read');
+        const { name } = await sharedTeamMission();
         const mate = (await ctx.restAs(teammate)).api;
         assert.equal((await mate.Mission.get(name, {})).name, name);
         assert.ok((await mate.Mission.list({ defaultRole: true })).data.some((m: { name: string }) => m.name === name), 'the mission is not in the list of a user in its group');
     });
 
     it('group rules: a user outside the group cannot read, list, subscribe to or change the mission', async () => {
-        const { name, creatorUid } = await teamMission('grp-deny');
+        const { name, creatorUid } = await sharedTeamMission();
         const out = (await ctx.restAs(outsider)).api;
         await assert.rejects(out.Mission.get(name, {}), (e: { status?: number }) => e.status === 404 || e.status === 403, 'an outsider read the mission');
         assert.equal(await out.Mission.access(name), false);
@@ -64,7 +70,7 @@ describe('datasync-groups', () => {
     });
 
     it('group rules: a user outside the group cannot add a CoT to the mission, and a user in the group can', async () => {
-        const { name } = await teamMission('grp-write');
+        const { name } = await sharedTeamMission();
         const mateClient = await ctx.connectCot('grp-teammate', teammate.identity);
         const mateUid = ctx.uid('grp-teammate-client');
         mateClient.sendEvent(mateUid, { callsign: 'MATE' });

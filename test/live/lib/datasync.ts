@@ -21,6 +21,12 @@ export interface MissionDoc {
     token?: string;
 }
 
+/** True for the errors of a mission that no longer exists (404 not found, 410 gone). */
+export function isGone(e: unknown): boolean {
+    const status = (e as { status?: number })?.status;
+    return status === 404 || status === 410;
+}
+
 /** The CoT uids a mission holds. */
 export async function missionUids(ctx: Context, name: string): Promise<string[]> {
     const m = (await ctx.rest.api.Mission.get(name, {})) as unknown as MissionDoc;
@@ -80,7 +86,12 @@ export async function createMission(ctx: Context, label: string, extra: { defaul
     const creatorUid = ctx.uid(`${label}-creator`);
     const mission = (await ctx.rest.api.Mission.create({ name, creatorUid, defaultRole: extra.defaultRole ?? 'MISSION_SUBSCRIBER', description: extra.description, password: extra.password })) as unknown as MissionDoc;
     ctx.cleanup.add(`delete mission ${name}`, async () => {
-        await ctx.rest.api.Mission.delete(name, { creatorUid });
+        try {
+            await ctx.rest.api.Mission.delete(name, { creatorUid });
+        } catch (e) {
+            // a scenario that deleted its own mission has nothing left to clean
+            if (!isGone(e)) throw e;
+        }
     });
     return { name, creatorUid, mission };
 }

@@ -22,11 +22,19 @@ export function patternToRegex(pattern: string): RegExp {
 /** The number of fixed (non-wildcard) segments; the pattern with more of them is the better match. */
 const specificity = (pattern: string): number => pattern.split('/').filter((s) => s !== '' && s !== '{}').length;
 
-/** Which manifest pattern a request path belongs to: the matching pattern with the most fixed segments. */
+/**
+ * Which manifest pattern a request path belongs to: the matching pattern with the most fixed segments. A pattern that CloudTAK
+ * only uses as the start of longer paths (`const BASE = '/Marti/api/excheck'`) also takes the paths below it, when no pattern
+ * matches them more closely.
+ */
 export function matchDirect(patterns: string[], path: string): string | undefined {
-    return patterns
+    const exact = patterns
         .filter((p) => patternToRegex(p).test(path))
         .sort((a, b) => specificity(b) - specificity(a))[0];
+    if (exact) return exact;
+    return patterns
+        .filter((p) => !p.includes('{}') && path.startsWith(`${p}/`))
+        .sort((a, b) => b.length - a.length)[0];
 }
 
 /**

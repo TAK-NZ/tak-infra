@@ -87,6 +87,60 @@ Found while writing the Data Sync scenarios on Dev with TAK Server 5.9-RELEASE-3
 - **A user who is not an admin cannot pass `group=`** when creating a mission; the mission gets the user's groups. The SDK declares a wrong type for `Mission.subscriptions` (the server returns a list of client uids; use `subscribers()` in `lib/datasync.ts`).
 - A large CoT (150 KB of remarks) and an unknown element with attributes, nesting and escaped text inside `<detail>` are stored and delivered unchanged.
 
+## Findings on 5.9-RELEASE-39 from the API area scenarios (files, certificates, ExCheck, admin APIs)
+
+- **The file configuration moved, and node-tak did not follow.** 5.9-RELEASE-24 served the upload size limit at `/files/api/config`. 5.9-RELEASE-39 serves it at `/Marti/api/files/config` (`FileConfigurationApi` and `security-context.xml` differ between the two bundles; the -39 file lists the path as admin only, but a user certificate without the admin role also gets 200 on the REST port, checked on Dev). node-tak 12.43.0 `Files.config()` still asks `/files/api/config` and gets 404. CloudTAK calls it when it checks a TAK Server connection (`stateless/routes/server.ts`), so adding or patching a server in CloudTAK is expected to fail against -39. Known failing in `baseline/known-failing.json`.
+- **`DELETE /Marti/sync/delete` answers 403 and the file stays**, for the admin certificate and for a user, with no log line. The cause is TAK Server's own security rule, in the -24 and the -39 bundle alike: `security-context.xml` has `<intercept-url pattern="/Marti/**" method="DELETE" access="ROLE_NONEXISTENT"/>` (comment: "disallow OPTIONS and DELETE for all URLs"), and only a path with its own DELETE rule is let through (`/Marti/api/files/**`, `/Marti/api/missions/**` and others). `/Marti/sync/delete` has a rule without a method, which lets `GET` and `POST` in, and no DELETE rule. `DELETE` and `OPTIONS` on `/Marti/sync/delete` and `/Marti/sync/upload` get 403 before the servlet is reached (no `Allow` header), while `DELETE` on `/Marti/sync/content` reaches its servlet and gets a normal 405. `DeleteServlet` itself handles GET, POST and DELETE. node-tak `Files.delete()` sends the DELETE and CloudTAK's file delete route calls it, so it has probably never worked against this server; `POST /Marti/sync/delete` or `DELETE /Marti/api/files/{hash}` do the job, also for a user without the admin role. Known failing.
+- **A revoked certificate stops working.** After `Certificate.revoke`, `Certificate.validate` reports it as revoked, it is in the revoked list, the REST port answers it with a 500 and the CoT port refuses the connection.
+- **The password route of node-tak enrols a user** (`TAKAPI.init` with `APIAuthPassword`, then `Credentials.generate()`): the certificate, a chain of two and an RSA key, and the login token has the user name in `sub`. node-tak checks the server certificate, so on Dev (a staging certificate) it needs `NODE_TLS_REJECT_UNAUTHORIZED=0`.
+- **ExCheck needs `clientUid` on every call** and answers 400 without it. A template is created with `POST /excheck/template` (`application/xml`), a checklist is started with `POST /excheck/{template}/start` and becomes a Data Sync mission named with its uid (read it by name with a direct call: node-tak takes a UUID-like name for a GUID). A task is created with 201 and changed with 200. A template that was removed is read as a 500.
+- **A template stored as a file** goes to `/Marti/sync/upload` with the capitalised parameters CloudTAK sends, is attached to the `exchecktemplates` mission with `PUT .../contents?creatorUid=` and `{"hashes":[...]}`, and is listed by `GET /Marti/api/files/metadata?mission=exchecktemplates`.
+- **A request body needs a `Content-Length`.** Node sends a body without one as chunked, and `/Marti/sync/upload` answers a chunked body with a bare 400 and no log line. The harness always sends the length.
+- A video connection, an injector (TAK stores the text as `<text/>`), the group list and an update that changes nothing, the KML and KMZ export, the subscription list of connected clients, and the cluster reads (a file, a mission, a contact seen through both nodes) all behave as expected.
+
+## The config JVM of the Control task runs out of heap under mission churn (found by these scenarios)
+
+TAK Server's config JVM (`spring.profiles.active=config`) runs in the Control task of a cluster, and in the single node stack with the others. TAK's `setenv.sh` sizes it at `RAM / 35000` MB, which is **239 MB for the 8 GiB task** (`CONFIG_MAX_HEAP`; this repository patches the messaging and API heaps, not this one). Measured on Dev (AKL), TAK Server 5.9-RELEASE-39, after a forced full GC:
+
+| after | live data in the config JVM |
+|---|---|
+| a fresh JVM | 80 MB |
+| 25 missions created and deleted | 207 MB |
+| 25 more missions kept | 239 MB (the whole heap) |
+
+A mission costs about 6 MB, about half when it is created and half when it is deleted, and the memory is not given back. Measured with a class histogram after a full GC, on a fresh Control task each time:
+
+| step | live data |
+|---|---|
+| fresh JVM | 88 MB |
+| 10 missions created | 115 MB |
+| the same 10 deleted | 144 MB |
+| idle 5, 15 and 30 minutes | 144.3 MB each time |
+| 10 more created and deleted | 204 MB |
+| a user in one group, 10 created and deleted (twice) | +66 MB and +62 MB |
+| 60 plain API calls, 10 missions read, the list read 5 times | no change |
+
+So the growth comes from creating and from deleting missions (not from reading), it is not warm-up (later batches add the same again), it does not depend on the number of groups (Dev has 97, the user had one), and nothing is released in 30 minutes. A cache of soft references would have been cleared before the OutOfMemoryError. A longer run with `CONFIG_MAX_HEAP=1024` (Dev task definition revision with that variable, then reverted) shows no plateau: every batch of 10 missions created and deleted added 64 to 69 MB, from 96 MB to 967 MB over 130 missions, and the 967 MB were still live after 10 idle minutes. A Java Flight Recorder old-object sample (path to GC roots) puts it in Ignite's topology history: `GridDiscoveryManager.discoCacheHist` (each `DiscoCache` holds a map of every cache descriptor) and the partition exchange history. Each mission created and each mission deleted adds 3 `DynamicCacheDescriptor`, 3 `DiscoCache` and 3 `GridDhtPartitionsExchangeFuture` instances, so memory grows with the number of caches times the number of history entries. Why: TAK Server's mission cache resolvers (`MissionCacheResolver`, `MissionLayerCacheResolver`, `MissionChangeCacheResolver`, `MissionCacheResolverGuid`, source 5.7, same behaviour measured on -39) ask the Ignite cache manager for caches named `<mission>`, `<mission>-layers`, `<mission>-changes`, `mg-<guid>` and `mg-<guid>-layers`; the manager creates them on first use, deleting a mission only empties them (`@CacheEvict(allEntries=true)`), and nothing in `takserver-core` destroys a cache. A heap dump of the config JVM shows mission names as cache names. Dev holds about 5,250 caches.
+
+Every Ignite member has the same growth. Class histograms after a full GC, before and after 15 missions created and deleted:
+
+| JVM | before | after | topology history entries |
+|---|---|---|---|
+| node 1 messaging | 350 MB | 458 MB | 198 to 288 |
+| node 1 api | 381 MB | 493 MB | 197 to 287 |
+| node 2 messaging | 887 MB | 995 MB | 685 to 775 |
+| node 2 api | 931 MB | 1,044 MB | 686 to 776 |
+| config (Control) | 99 MB | 207 MB | 3 to 93 |
+| Ignite server 1 | 971 MB | 994 MB | 1,002 (does not grow) |
+| Ignite server 2 | 1,459 MB | 1,476 MB | 1,002 (does not grow) |
+
+Each entry holds a map of every cache descriptor, about 1.2 MB at 4,700 caches, so the cost per entry grows with the number of caches, which only grows. The node JVMs have a 1,331 MB heap and node 2 was at about 1 GB, so a node JVM can run out of heap the same way as the config JVM. The Ignite servers keep a cache context per cache (+1.5 MB per mission created and deleted). Tried on the Control task, fresh each time: `IGNITE_DISCOVERY_HISTORY_SIZE=20` (environment variable and `-D` through `JAVA_TOOL_OPTIONS`) changed nothing; `IGNITE_EXCHANGE_HISTORY_SIZE=20` capped the exchange futures at 20, but the discovery history kept growing (81 entries after 12 missions, 153 after 24) and the heap ran out after about 36. `IGNITE_AFFINITY_HISTORY_SIZE` was not tried. So a larger heap or a flag does not remove the problem; TAK Server has to destroy a mission's caches when the mission is deleted. Not tested: a single-node (non-cluster) TAK Server. At the cap the JVM does full GCs without end (13,679 of them, 1,773 s of a 36 minute life, old generation 99.97%), cannot answer `jcmd`, and answers configuration calls such as `Injectors.delete` with a 500 after 60 seconds. Then it throws `java.lang.OutOfMemoryError: Java heap space` and Ignite's failure handler logs `JVM will be halted immediately`. The config process is gone, the container health check (`health-check.sh`, which looks for that process and for its start line in the log) fails three times at 30 second intervals, and ECS replaces the Control task about 100 seconds after the halt. On the day this was found it happened six times between 04:07 and 07:33 UTC, while the suite ran or just after it; each replaced task's own log has the OutOfMemoryError burst about two minutes before the ECS event, and the Control task had been stable for the four hours before. A healthy idle Control task sits at 2% CPU and 17% memory, and then the config JVM still uses 80 to 85% of its heap.
+
+- **The suite shares missions** (one per file where a scenario does not need its own), and the sweep removes injectors and video connections as well.
+- **A real deployment creates missions far less often than the suite**, so the size of this problem on Test, Demo and production is not known. It is worth setting `CONFIG_MAX_HEAP` for the Control task (and for the single node stack) when the cluster goes to production, and checking the heap of the config JVM with a forced GC after a day of real use: `jcmd <pid> GC.run` and `jstat -gc <pid>`.
+- The task definition has no way to set it today. TAK's `setenv.sh` keeps a `CONFIG_MAX_HEAP` that is already in the environment, so it can be added as an environment variable of the Control container.
+- `Injectors.delete` needs the text the injector was created with (`inject-me`); the list shows it as an element (`<inject-me/>`) and a delete with that form answers 500.
+
 ## Writing a scenario
 
 - File name `<area>.scenario.ts`. The result name is `<area>::<test name>`, so test names must be unique in a file.
@@ -100,4 +154,4 @@ Found while writing the Data Sync scenarios on Dev with TAK Server 5.9-RELEASE-3
 
 - Dev (AKL) is a cluster and Test (PDX) is not, and their settings differ (for example `x509useGroupCache`). The report records them so that results are compared only with a baseline from the same setup.
 - The suite runs from a machine with AWS access and reaches the TAK Server through its public name. Dev uses a Let's Encrypt staging certificate, so the server certificate is not verified (`serverCertificate: skip-verify`).
-- Not covered yet: the OIDC bearer-token enrolment, video, injectors, repeaters, certificate administration and the rest of the file API (#150), and runs against a stack built from nothing (#270). `npm run coverage` shows the current gap. `npm run coverage` shows the current gap.
+- Not covered yet: the OIDC bearer-token enrolment (the web login of CloudTAK), user management, iconsets, the SDK methods CloudTAK never calls, and runs against a stack built from nothing (#270). `npm run coverage` shows the current gap. `npm run coverage` shows the current gap.

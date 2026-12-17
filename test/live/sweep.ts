@@ -3,6 +3,7 @@
  * still going is not touched):
  *   - TAK missions named `test-scenario-<run>-...`
  *   - Authentik users `zz-scenario-<run>-...` and groups `tak_zz-scenario-<run>-...`
+ *   - injectors and video connections whose uid starts with `zz-scenario-`
  * Certificates issued to the users are not revoked; they expire with their validity.
  *
  *   npm run sweep -- --target dev-akl [--min-age-minutes 60] [--dry-run]
@@ -10,7 +11,7 @@
 import { callerAccount } from './lib/aws.ts';
 import { Authentik } from './lib/authentik.ts';
 import { loadAdminIdentity } from './lib/identity.ts';
-import { isScenarioMission, runIdOf, runIdToDate } from './lib/names.ts';
+import { isScenarioMission, isScenarioUid, runIdOf, runIdToDate } from './lib/names.ts';
 import { Rest } from './lib/rest.ts';
 import { loadTarget } from './lib/targets.ts';
 
@@ -43,6 +44,15 @@ const rest = await Rest.connect(target, await loadAdminIdentity(target));
 const missions = await rest.api.Mission.list({ passwordProtected: true, defaultRole: true });
 for (const m of missions.data) {
     if (isScenarioMission(m.name)) await act('mission', m.name, async () => { await rest.api.Mission.delete(m.name, { creatorUid: m.creatorUid ?? undefined }); });
+}
+const injectors = (await rest.api.Injectors.list()).data as { uid: string; toInject: string }[];
+for (const i of injectors) {
+    if (isScenarioUid(i.uid)) await act('injector', i.uid, async () => { // the list shows the text as an element (`<text/>`); delete wants the text it was created with, and answers 500 for the element
+        await rest.api.Injectors.delete({ uid: i.uid, toInject: i.toInject.replace(/^<|\/>$/g, '') }); });
+}
+const videos = (await rest.api.Video.list({})).videoConnections as { uuid: string }[];
+for (const v of videos) {
+    if (isScenarioUid(v.uuid)) await act('video connection', v.uuid, async () => { await rest.api.Video.delete(v.uuid); });
 }
 rest.close();
 

@@ -37,6 +37,37 @@ export function stripSecrets(value: unknown): unknown {
     return value;
 }
 
+export interface ConfigCheck {
+    /** Milliseconds for a create and a delete of an injector, a small write that goes through the config JVM; undefined when it failed. */
+    roundTripMs?: number;
+    ok: boolean;
+    message: string;
+}
+
+/** Above this, the config JVM is struggling (a healthy one answers in about 1.5 s on Dev; a JVM that is out of heap takes 60 s). */
+export const CONFIG_SLOW_MS = 5_000;
+
+/**
+ * Time a small write through TAK Server's config JVM. A run against a Control task whose config JVM has run out of heap fails in
+ * confusing ways (500 after 60 s), so the runner says so before it starts. See docs/LIVE_TESTS.md.
+ */
+export async function checkConfigService(rest: Rest): Promise<ConfigCheck> {
+    const uid = `zz-scenario-preflight-${Date.now()}`;
+    const injector = { uid, toInject: 'preflight' };
+    const t0 = Date.now();
+    try {
+        await rest.api.Injectors.create(injector);
+        await rest.api.Injectors.delete(injector);
+    } catch (e) {
+        const ms = Date.now() - t0;
+        return { ok: false, roundTripMs: undefined, message: `a write through the config JVM failed after ${ms} ms: ${(e as Error).message.slice(0, 120)}. Replace the Control task (aws ecs update-service --force-new-deployment) before a run` };
+    }
+    const ms = Date.now() - t0;
+    return ms > CONFIG_SLOW_MS
+        ? { ok: false, roundTripMs: ms, message: `a write through the config JVM took ${ms} ms (healthy: about 1500 ms). Its heap may be full; replace the Control task before a run` }
+        : { ok: true, roundTripMs: ms, message: `config write round trip ${ms} ms` };
+}
+
 export interface CapturedConfig {
     capturedAt: string;
     target: string;

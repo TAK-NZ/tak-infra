@@ -34,6 +34,13 @@ describe('direct path matching', () => {
         assert.equal(patternToRegex('/Marti/api/missions/{}').test('/Marti/api/missions/foo/bar'), false);
         assert.equal(patternToRegex('/Marti/a.b').test('/Marti/aXb'), false);
     });
+    it('lets a base path take the paths below it when nothing matches them more closely', () => {
+        const withBase = [...patterns, '/Marti/api/excheck'];
+        assert.equal(matchDirect(withBase, '/Marti/api/excheck/template'), '/Marti/api/excheck');
+        assert.equal(matchDirect(withBase, '/Marti/api/excheck/checklist/abc/task/def'), '/Marti/api/excheck');
+        assert.equal(matchDirect(withBase, '/Marti/api/excheckX'), undefined, 'a name that only starts with the base is not below it');
+        assert.equal(matchDirect(withBase, '/Marti/api/missions/exchecktemplates'), '/Marti/api/missions/exchecktemplates', 'a closer pattern still wins');
+    });
     it('prefers the pattern with more fixed segments', () => {
         assert.equal(matchDirect(patterns, '/Marti/api/missions/exchecktemplates'), '/Marti/api/missions/exchecktemplates');
         assert.equal(matchDirect(patterns, '/Marti/api/missions/my-mission'), '/Marti/api/missions/{}');

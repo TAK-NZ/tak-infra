@@ -23,11 +23,21 @@ export interface HttpOptions {
  * Encrypt staging certificate that no client trusts (see `serverCertificate` in the target file).
  * The path is recorded for the coverage report.
  */
+/**
+ * The headers of a request with a body. Node sends a body without a length as chunked, and some TAK Server servlets
+ * (`/Marti/sync/upload`) refuse a chunked body with a bare 400, so a length is always sent.
+ */
+export function requestHeaders(headers: Record<string, string> | undefined, body: string | Buffer | undefined): Record<string, string> {
+    const out = { ...(headers ?? {}) };
+    if (body !== undefined && !Object.keys(out).some((k) => k.toLowerCase() === 'content-length')) out['Content-Length'] = String(Buffer.byteLength(body));
+    return out;
+}
+
 export function httpsRequest(url: URL, opts: HttpOptions = {}): Promise<RawResponse> {
     recordPath(url.pathname);
     const agent = new https.Agent({ cert: opts.cert, key: opts.key, rejectUnauthorized: false, keepAlive: false });
     return new Promise((resolve, reject) => {
-        const req = https.request(url, { method: opts.method ?? 'GET', agent, headers: opts.headers, timeout: opts.timeoutMs ?? 30_000 }, (res) => {
+        const req = https.request(url, { method: opts.method ?? 'GET', agent, headers: requestHeaders(opts.headers, opts.body), timeout: opts.timeoutMs ?? 30_000 }, (res) => {
             const chunks: Buffer[] = [];
             res.on('data', (c: Buffer) => chunks.push(c));
             res.on('end', () => {

@@ -11,7 +11,10 @@ import { eventually } from '../lib/wait.ts';
 
 describe('datasync-mission', () => {
     let ctx: Context;
-    before(async () => { ctx = await getContext(); });
+    // Every mission a scenario creates stays in the memory of TAK Server's config JVM (about 5 MB each, measured on Dev, and it is
+    // not given back), so scenarios that do not need a mission of their own share this one. Each uses its own uids and keys.
+    let shared: { name: string; creatorUid: string };
+    before(async () => { ctx = await getContext(); shared = await createMission(ctx, 'shared'); });
     after(async () => { await ctx.close(); });
 
     it('mission: create, read by name and by guid, list, update and delete', async () => {
@@ -26,7 +29,8 @@ describe('datasync-mission', () => {
         const updated = await ctx.rest.api.Mission.update(name, { creatorUid, description: 'second' });
         assert.equal(updated.description, 'second');
         assert.equal((await ctx.rest.api.Mission.get(name, {})).description, 'second');
-        await ctx.cleanup.runOrThrow();
+        // delete this mission only: the cleanup list also holds the mission that the other scenarios of the file share
+        await ctx.rest.api.Mission.delete(name, { creatorUid });
         assert.equal(await ctx.rest.api.Mission.access(name), false, 'the mission can still be read after it was deleted');
     });
 
@@ -39,7 +43,7 @@ describe('datasync-mission', () => {
     });
 
     it('mission: keywords are set and read back', async () => {
-        const { name, creatorUid } = await createMission(ctx, 'kw');
+        const { name, creatorUid } = shared;
         const m = await ctx.rest.api.Mission.setKeywords(name, ['alpha', 'beta'], undefined, creatorUid);
         assert.deepEqual([...m.keywords].sort(), ['alpha', 'beta']);
         assert.deepEqual([...(await ctx.rest.api.Mission.get(name, {})).keywords].sort(), ['alpha', 'beta']);
@@ -75,7 +79,7 @@ describe('datasync-mission', () => {
     });
 
     it('subscription: subscribe, list, read the role, unsubscribe', async () => {
-        const { name } = await createMission(ctx, 'sub');
+        const { name } = shared;
         const clientUid = ctx.uid('sub-client');
         const sub = await ctx.rest.api.Mission.subscribe(name, { uid: clientUid });
         assert.ok(sub.data.token, 'no mission token in the subscription');
@@ -111,7 +115,7 @@ describe('datasync-mission', () => {
     });
 
     it('subscription: a role below the default role of a mission without a password is refused', async () => {
-        const { name } = await createMission(ctx, 'rolefloor', { defaultRole: 'MISSION_SUBSCRIBER' });
+        const { name } = shared;
         const clientUid = ctx.uid('floor-client');
         await ctx.rest.api.Mission.subscribe(name, { uid: clientUid });
         await assert.rejects(
@@ -122,7 +126,7 @@ describe('datasync-mission', () => {
     });
 
     it('logs: a log entry is created, changed and deleted, and shows in the mission', async () => {
-        const { name, creatorUid } = await createMission(ctx, 'log');
+        const { name, creatorUid } = shared;
         const logs = async (): Promise<{ id: string; content: string }[]> => ((await ctx.rest.api.Mission.get(name, { logs: true })) as unknown as MissionDoc).logs ?? [];
         await ctx.rest.api.MissionLog.create(name, { dtg: new Date().toISOString(), content: 'first entry', creatorUid, keywords: ['kw'] });
         const [entry] = await logs();
@@ -134,7 +138,7 @@ describe('datasync-mission', () => {
     });
 
     it('properties: set, get, list with a prefix, delete one and delete all', async () => {
-        const { name, creatorUid } = await createMission(ctx, 'prop');
+        const { name, creatorUid } = shared;
         await ctx.rest.api.MissionProperty.set(name, { key: 'a.one', value: '1', creatorUid });
         await ctx.rest.api.MissionProperty.set(name, { key: 'b.two', value: '2', creatorUid });
         assert.equal((await ctx.rest.api.MissionProperty.get(name, 'a.one')).data.value, '1');
@@ -147,7 +151,7 @@ describe('datasync-mission', () => {
     });
 
     it('layers: a group with a layer in it can be created, read, renamed, moved and deleted', async () => {
-        const { name, creatorUid } = await createMission(ctx, 'layer');
+        const { name, creatorUid } = shared;
         const grp = (await ctx.rest.api.MissionLayer.create(name, { name: 'group', type: 'GROUP' as never, creatorUid })) as unknown as { data?: { uid: string }; uid?: string };
         const grpUid = (grp.data ?? grp).uid as string;
         const lay = (await ctx.rest.api.MissionLayer.create(name, { name: 'layer', type: 'UID' as never, parentUid: grpUid, creatorUid })) as unknown as { data?: { uid: string }; uid?: string };
@@ -165,7 +169,7 @@ describe('datasync-mission', () => {
     });
 
     it('invitations: invite a client, list the invitation for it and for the mission, then withdraw it', async () => {
-        const { name, creatorUid } = await createMission(ctx, 'invite');
+        const { name, creatorUid } = shared;
         const invitee = ctx.uid('invitee');
         await ctx.rest.api.MissionInvite.invite(name, 'clientUid' as never, invitee, { creatorUid, role: 'MISSION_SUBSCRIBER' as never });
         const forMission = (await ctx.rest.api.MissionInvite.get(name)) as unknown as { data: { invitee: string }[] };
@@ -178,7 +182,7 @@ describe('datasync-mission', () => {
     });
 
     it('changes: the changes feed shows the creation of the mission', async () => {
-        const { name } = await createMission(ctx, 'changes');
+        const { name } = shared;
         const feed = await eventually(async () => {
             const c = await ctx.rest.api.Mission.changes(name, {});
             return c.data.length > 0 ? c : false;
@@ -187,7 +191,7 @@ describe('datasync-mission', () => {
     });
 
     it('archive: the mission can be downloaded as an archive', async () => {
-        const { name } = await createMission(ctx, 'archive');
+        const { name } = shared;
         const stream = await ctx.rest.api.Mission.getArchive(name);
         const chunks: Buffer[] = [];
         for await (const c of stream) chunks.push(c as Buffer);

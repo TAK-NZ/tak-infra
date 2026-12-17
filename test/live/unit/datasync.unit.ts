@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { zip } from '../lib/datasync.ts';
+import { isGone, zip } from '../lib/datasync.ts';
 
 const hasUnzip = spawnSync('unzip', ['-v']).status === 0;
 
@@ -24,5 +24,15 @@ describe('zip builder', () => {
         assert.equal(spawnSync('unzip', ['-p', file, 'changes.json']).stdout.toString(), '{"missionChanges":[]}');
         assert.equal(spawnSync('unzip', ['-p', file, '0/uid-1.cot']).stdout.toString(), '<event uid="x"/>');
         assert.deepEqual([...spawnSync('unzip', ['-p', file, 'bin.dat']).stdout], [0, 1, 2, 255, 254]);
+    });
+});
+
+describe('isGone', () => {
+    it('is true for a mission that is not found or was deleted, and false for other errors', () => {
+        assert.equal(isGone({ status: 404 }), true);
+        assert.equal(isGone({ status: 410 }), true);
+        assert.equal(isGone({ status: 500 }), false);
+        assert.equal(isGone(new Error('x')), false);
+        assert.equal(isGone(undefined), false);
     });
 });

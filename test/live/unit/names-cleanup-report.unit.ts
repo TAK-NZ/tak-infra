@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { CapturedConfig } from '../lib/capture.ts';
-import { parseEnvFile, redactEnv, stripSecrets } from '../lib/capture.ts';
+import { CONFIG_SLOW_MS, checkConfigService, parseEnvFile, redactEnv, stripSecrets } from '../lib/capture.ts';
 import { Cleanup } from '../lib/cleanup.ts';
 import { rewrapPem } from '../lib/identity.ts';
 import { isScenarioMission, isScenarioUid, missionName, newRunId, runIdOf, runIdToDate, uid } from '../lib/names.ts';
@@ -123,5 +123,19 @@ describe('PEM', () => {
     });
     it('refuses text with no PEM block', () => {
         assert.throws(() => rewrapPem('nothing'), /no PEM block/);
+    });
+});
+
+describe('config service check', () => {
+    const fake = (create: () => Promise<unknown>, del: () => Promise<unknown>): never => ({ api: { Injectors: { create, delete: del } } }) as never;
+    it('is healthy when the write is quick', async () => {
+        const c = await checkConfigService(fake(async () => ({}), async () => ({})));
+        assert.equal(c.ok, true);
+        assert.ok((c.roundTripMs ?? Infinity) < CONFIG_SLOW_MS);
+    });
+    it('names the Control task when the write fails', async () => {
+        const c = await checkConfigService(fake(async () => ({}), async () => { throw new Error('500 INTERNAL_SERVER_ERROR'); }));
+        assert.equal(c.ok, false);
+        assert.match(c.message, /Replace the Control task/);
     });
 });

@@ -18,7 +18,10 @@ import { eventually, staysFalse } from '../lib/wait.ts';
 
 describe('datasync-content', () => {
     let ctx: Context;
-    before(async () => { ctx = await getContext(); });
+    // One mission for the file: a mission stays in the memory of TAK Server's config JVM (about 5 MB each), and every scenario here
+    // uses its own CoT uids and its own client uids, so they do not disturb each other.
+    let shared: { name: string; creatorUid: string; mission: unknown };
+    before(async () => { ctx = await getContext(); shared = await createMission(ctx, 'shared'); });
     after(async () => { await ctx.close(); });
 
     /** A CoT of this run that is sent to the server; `send()` puts it on a connection that announced itself. */
@@ -29,7 +32,7 @@ describe('datasync-content', () => {
     }
 
     it('CoT stream: a CoT with <marti><dest mission> on the TLS port is added to the mission', async () => {
-        const m = await createMission(ctx, 'stream');
+        const m = shared;
         const w = await connectWriter(ctx, 'stream', { name: m.name });
         const uid = ctx.uid('stream-poi');
         w.sendTo(uid);
@@ -38,7 +41,7 @@ describe('datasync-content', () => {
     });
 
     it('CoT stream: the same CoT is not added when the connection did not announce its client uid', async () => {
-        const m = await createMission(ctx, 'noannounce');
+        const m = shared;
         const w = await connectWriter(ctx, 'noannounce', { name: m.name }, { announce: false });
         const uid = ctx.uid('noannounce-poi');
         w.sendTo(uid);
@@ -51,7 +54,7 @@ describe('datasync-content', () => {
     });
 
     it('CoT stream: the same CoT is not added when the client uid is not subscribed to the mission', async () => {
-        const m = await createMission(ctx, 'nosub');
+        const m = shared;
         const w = await connectWriter(ctx, 'nosub', { name: m.name }, { subscribe: false });
         const uid = ctx.uid('nosub-poi');
         w.sendTo(uid);
@@ -64,7 +67,7 @@ describe('datasync-content', () => {
     });
 
     it('REST add by uid: the uid is added when the call carries creatorUid', async () => {
-        const { name, creatorUid } = await createMission(ctx, 'attach');
+        const { name, creatorUid } = shared;
         const poi = await storedCot('attach-poi');
         poi.send();
         await eventually(async () => (await ctx.rest.raw('GET', `/Marti/api/cot/xml/${encodeURIComponent(poi.uid)}`)).status === 200, { describe: `${poi.uid} is in the CoT store` });
@@ -76,7 +79,7 @@ describe('datasync-content', () => {
     });
 
     it('REST add by uid: the node-tak SDK call (no creatorUid) answers 200 and adds nothing (known behaviour of the SDK call)', async () => {
-        const { name } = await createMission(ctx, 'sdkattach');
+        const { name } = shared;
         const poi = await storedCot('sdkattach-poi');
         poi.send();
         await eventually(async () => (await ctx.rest.raw('GET', `/Marti/api/cot/xml/${encodeURIComponent(poi.uid)}`)).status === 200, { describe: `${poi.uid} is in the CoT store` });
@@ -90,7 +93,7 @@ describe('datasync-content', () => {
     });
 
     it('Mission Package: a package with a changes.json adds a CoT to the mission', async () => {
-        const { name, creatorUid } = await createMission(ctx, 'package');
+        const { name, creatorUid } = shared;
         const uid = ctx.uid('package-poi');
         const now = new Date().toISOString();
         const body = zip([
@@ -103,7 +106,7 @@ describe('datasync-content', () => {
     });
 
     it('files: a file is uploaded, attached to the mission by hash, downloaded and detached', async () => {
-        const { name, creatorUid } = await createMission(ctx, 'file');
+        const { name, creatorUid } = shared;
         const data = randomBytes(4096);
         const hash = createHash('sha256').update(data).digest('hex');
         const content = await ctx.rest.api.Files.upload({ name: 'scenario.bin', contentLength: data.length, contentType: 'application/octet-stream', keywords: [], creatorUid }, data);
@@ -120,7 +123,7 @@ describe('datasync-content', () => {
     });
 
     it('detach: a CoT removed from the mission leaves it, and the changes feed shows it squashed or in full', async () => {
-        const { name } = await createMission(ctx, 'detach');
+        const { name } = shared;
         const w = await connectWriter(ctx, 'detach', { name });
         const uid = ctx.uid('detach-poi');
         w.sendTo(uid);
@@ -138,7 +141,7 @@ describe('datasync-content', () => {
     });
 
     it('latest CoT and contacts: the mission returns the stored CoT of its uids', async () => {
-        const { name } = await createMission(ctx, 'latest');
+        const { name } = shared;
         const w = await connectWriter(ctx, 'latest', { name });
         const poi = { uid: ctx.uid('latest-poi') };
         w.sendTo(poi.uid, { callsign: 'LATEST-POI' });
@@ -152,7 +155,7 @@ describe('datasync-content', () => {
     });
 
     it('live notification: a subscriber that is connected is told when a CoT is added to the mission', async () => {
-        const m = await createMission(ctx, 'notify');
+        const m = shared;
         // as ATAK does: connect, announce the client uid, let the server register it, then subscribe to the mission
         const sub = await ctx.connectCot('notify-subscriber');
         const subUid = ctx.uid('notify-subscriber');
