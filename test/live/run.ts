@@ -66,7 +66,7 @@ if (files.length === 0) {
 }
 
 const results: ScenarioResult[] = [];
-const stream = run({ files, concurrency: 1, timeout: 180_000, execArgv: ['--import', 'tsx'] });
+const stream = run({ files, concurrency: 1, timeout: 900_000, execArgv: ['--import', 'tsx'] });
 stream.on('test:pass', (e) => record(e, 'pass'));
 stream.on('test:fail', (e) => record(e, 'fail'));
 stream.on('test:skip', (e) => record(e, 'skip'));

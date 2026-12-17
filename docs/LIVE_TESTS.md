@@ -53,6 +53,25 @@ test/live/
 
 The directory has its own `package.json` and lock file, so `npm audit`, `npm ci` and the root `npm test` do not mix with it. The root `tsconfig.json` and Jest configuration exclude `test/live`. `@tak-ps/node-tak` and `@tak-ps/node-cot` are pinned to exact versions; move them when CloudTAK moves, so the suite exercises the client code that CloudTAK runs.
 
+## Test users
+
+A scenario that needs a user other than the admin certificate gets it from the context (`lib/context.ts`):
+
+```ts
+const one = await ctx.group('one');                      // Authentik group tak_zz-scenario-<run>-one; TAK shows zz-scenario-<run>-one
+const alice = await ctx.createUser('alice', ['one']);    // Authentik service account zz-scenario-<run>-alice, enrolled
+const bobRest = await ctx.restAs(bob);                   // REST with the certificate of a user
+const cot = await ctx.connectCot('alice', alice.identity);
+await ctx.waitForGroups(alice, [ctx.takGroup(one)]);     // wait until TAK Server sees the groups
+```
+
+- Users are Authentik service accounts. The LDAP bind flow of auth-infra lets them bind with a standing password, where an ordinary user needs an app password. They are made through the Authentik API with the token from Secrets Manager (`TAK-Demo-AuthInfra/Authentik/Admin-API-Token`), and the code refuses to touch any name that does not start with `zz-scenario-` (users) or `tak_zz-scenario-` (groups).
+- Enrolment follows ATAK and CloudTAK: the name entries from `/Marti/api/tls/config` on 8446 with LDAP basic auth, then a request with CN = the user name to `/Marti/api/tls/signClient/v2`. The request is built with Node's crypto module, so the suite does not need the openssl program. The key stays in memory.
+- **A group change in Authentik reaches TAK Server only when the LDAP outpost refreshes its cache, every 5 minutes** (it logs `Update providers`; until then TAK Server sees only `__ANON__` for a new user, and a user can even appear to be in the wrong group). This was measured on Dev: seven users made 35 seconds apart all saw their group within 7 seconds of the same refresh. `waitForGroups` therefore waits up to 7 minutes. Make all membership changes first and wait once. Create the users and groups of a file in `before`, so a file pays for one refresh.
+- Without that wait a CoT routing check proves nothing: all users are in `__ANON__` and see each other's CoT.
+- The cleanup deletes the users and groups from Authentik. The certificates issued to the users are not revoked and expire with their validity. `npm run sweep` removes leftovers of a failed run.
+- Enrolment, a wrong password and an unknown user are covered; the OIDC bearer-token enrolment that CloudTAK uses after a web login is not.
+
 ## Writing a scenario
 
 - File name `<area>.scenario.ts`. The result name is `<area>::<test name>`, so test names must be unique in a file.
@@ -66,4 +85,4 @@ The directory has its own `package.json` and lock file, so `npm audit`, `npm ci`
 
 - Dev (AKL) is a cluster and Test (PDX) is not, and their settings differ (for example `x509useGroupCache`). The report records them so that results are compared only with a baseline from the same setup.
 - The suite runs from a machine with AWS access and reaches the TAK Server through its public name. Dev uses a Let's Encrypt staging certificate, so the server certificate is not verified (`serverCertificate: skip-verify`).
-- Not covered yet: users and certificate enrolment through Authentik (tak-infra#146), the Data Sync and CoT scenarios (#148), files, admin APIs and cluster consistency (#150), and runs against a stack built from nothing (#270). `npm run coverage` shows the current gap.
+- Not covered yet: the OIDC bearer-token enrolment, the Data Sync and CoT scenarios (#148), files, admin APIs and cluster consistency (#150), and runs against a stack built from nothing (#270). `npm run coverage` shows the current gap.

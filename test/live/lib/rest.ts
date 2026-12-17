@@ -1,16 +1,10 @@
-import https from 'node:https';
 import { APIAuthCertificate, TAKAPI } from '@tak-ps/node-tak';
 import type { Identity } from './identity.ts';
+import { httpsRequest, type RawResponse } from './http.ts';
 import { instrumentApi } from './instrument.ts';
-import { recordPath } from './recorder.ts';
 import type { Target } from './targets.ts';
 
-export interface RawResponse {
-    status: number;
-    headers: Record<string, string | string[] | undefined>;
-    text: string;
-    json<T = unknown>(): T;
-}
+export type { RawResponse };
 
 export interface RawOptions {
     body?: string | Buffer;
@@ -27,13 +21,11 @@ export class Rest {
     readonly api: TAKAPI;
     readonly baseUrl: URL;
     readonly identity: Identity;
-    #agent: https.Agent;
 
     private constructor(api: TAKAPI, baseUrl: URL, identity: Identity) {
         this.api = api;
         this.baseUrl = baseUrl;
         this.identity = identity;
-        this.#agent = new https.Agent({ cert: identity.cert, key: identity.key, rejectUnauthorized: false, keepAlive: false });
     }
 
     static async connect(target: Target, identity: Identity, port: number = target.ports.api): Promise<Rest> {
@@ -43,27 +35,7 @@ export class Rest {
     }
 
     raw(method: string, path: string, opts: RawOptions = {}): Promise<RawResponse> {
-        const url = new URL(path, this.baseUrl);
-        recordPath(url.pathname);
-        return new Promise((resolve, reject) => {
-            const req = https.request(url, { method, agent: this.#agent, headers: opts.headers, timeout: opts.timeoutMs ?? 30_000 }, (res) => {
-                const chunks: Buffer[] = [];
-                res.on('data', (c: Buffer) => chunks.push(c));
-                res.on('end', () => {
-                    const text = Buffer.concat(chunks).toString('utf8');
-                    resolve({
-                        status: res.statusCode ?? 0,
-                        headers: res.headers,
-                        text,
-                        json: <T>() => JSON.parse(text) as T,
-                    });
-                });
-            });
-            req.on('timeout', () => req.destroy(new Error(`${method} ${url.pathname} timed out`)));
-            req.on('error', reject);
-            if (opts.body !== undefined) req.write(opts.body);
-            req.end();
-        });
+        return httpsRequest(new URL(path, this.baseUrl), { method, headers: opts.headers, body: opts.body, timeoutMs: opts.timeoutMs, cert: this.identity.cert, key: this.identity.key });
     }
 
     /** The id of the TAK node that answered, taken from the version config. Differs between nodes of a cluster. */
@@ -74,6 +46,6 @@ export class Rest {
     }
 
     close(): void {
-        this.#agent.destroy();
+        // requests do not keep connections open; nothing to release
     }
 }

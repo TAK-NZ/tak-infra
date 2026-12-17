@@ -1,10 +1,14 @@
 /**
- * Remove what a failed run left behind: missions named `test-scenario-<run>-...` older than the
- * given age (default 1 hour, so a run that is still going is not touched).
+ * Remove what a failed run left behind, older than the given age (default 1 hour, so a run that is
+ * still going is not touched):
+ *   - TAK missions named `test-scenario-<run>-...`
+ *   - Authentik users `zz-scenario-<run>-...` and groups `tak_zz-scenario-<run>-...`
+ * Certificates issued to the users are not revoked; they expire with their validity.
  *
  *   npm run sweep -- --target dev-akl [--min-age-minutes 60] [--dry-run]
  */
 import { callerAccount } from './lib/aws.ts';
+import { Authentik } from './lib/authentik.ts';
 import { loadAdminIdentity } from './lib/identity.ts';
 import { isScenarioMission, runIdOf, runIdToDate } from './lib/names.ts';
 import { Rest } from './lib/rest.ts';
@@ -19,17 +23,30 @@ const minAgeMs = Number(arg('min-age-minutes') ?? '60') * 60_000;
 const target = loadTarget(targetName);
 const account = await callerAccount(target);
 if (account !== target.awsAccountId) { console.error(`refused: AWS account ${account} is not ${target.awsAccountId}`); process.exit(2); }
+
+/** True when the name belongs to a run that is too recent to be a leftover. */
+function tooNew(name: string): boolean {
+    const run = runIdOf(name);
+    const started = run ? runIdToDate(run) : undefined;
+    return started !== undefined && Date.now() - started.getTime() < minAgeMs;
+}
+
+let removed = 0;
+const act = async (what: string, name: string, fn: () => Promise<void>): Promise<void> => {
+    if (tooNew(name)) { console.log(`skip (too new): ${what} ${name}`); return; }
+    console.log(`${dry ? 'would delete' : 'delete'}: ${what} ${name}`);
+    if (!dry) { await fn(); removed++; }
+};
+
 const rest = await Rest.connect(target, await loadAdminIdentity(target));
 // defaultRole and passwordProtected make the list include every mission the admin can see
-const list = await rest.api.Mission.list({ passwordProtected: true, defaultRole: true });
-let removed = 0;
-for (const m of list.data) {
-    if (!isScenarioMission(m.name)) continue;
-    const run = runIdOf(m.name);
-    const started = run ? runIdToDate(run) : undefined;
-    if (started && Date.now() - started.getTime() < minAgeMs) { console.log(`skip (too new): ${m.name}`); continue; }
-    console.log(`${dry ? 'would delete' : 'delete'}: ${m.name}`);
-    if (!dry) { await rest.api.Mission.delete(m.name, { creatorUid: m.creatorUid ?? undefined }); removed++; }
+const missions = await rest.api.Mission.list({ passwordProtected: true, defaultRole: true });
+for (const m of missions.data) {
+    if (isScenarioMission(m.name)) await act('mission', m.name, async () => { await rest.api.Mission.delete(m.name, { creatorUid: m.creatorUid ?? undefined }); });
 }
-console.log(`${dry ? 'dry run: nothing deleted' : `deleted ${removed} mission(s)`}`);
 rest.close();
+
+const ak = await Authentik.connect(target);
+for (const u of await ak.listScenarioUsers()) await act('Authentik user', u.username, () => ak.deleteUser(u));
+for (const g of await ak.listScenarioGroups()) await act('Authentik group', g.name, () => ak.deleteGroup(g));
+console.log(dry ? 'dry run: nothing deleted' : `deleted ${removed} object(s)`);

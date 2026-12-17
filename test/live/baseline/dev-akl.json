@@ -1,9 +1,9 @@
 {
-  "runId": "20261217t020440-e0b9fc",
-  "startedAt": "2026-12-17T02:04:40.784Z",
-  "finishedAt": "2026-12-17T02:05:04.505Z",
+  "runId": "20261217t024218-fb22b6",
+  "startedAt": "2026-12-17T02:42:18.727Z",
+  "finishedAt": "2026-12-17T02:50:07.892Z",
   "config": {
-    "capturedAt": "2026-12-17T02:04:55.204Z",
+    "capturedAt": "2026-12-17T02:42:33.135Z",
     "target": "dev-akl",
     "takServer": {
       "version": "5.9.39-RELEASE",
@@ -15,7 +15,7 @@
           "api": "3",
           "hostname": "tak.dev.tak.nz"
         },
-        "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e73809c2365-f028-43c6-af8b-924541799369"
+        "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e7315214f22-6ccb-46d1-bfc3-4b69f0e04722"
       }
     },
     "nodeIdsSeen": [
@@ -58,7 +58,7 @@
         "mscaTruststorePass": "(redacted)",
         "mscaTemplateName": "TAKClient"
       },
-      "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e7315214f22-6ccb-46d1-bfc3-4b69f0e04722"
+      "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e73809c2365-f028-43c6-af8b-924541799369"
     },
     "authentication": {
       "version": "3",
@@ -104,7 +104,7 @@
         "postMissionEventsAsPublic": false,
         "softDeleteUsers": true
       },
-      "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e7315214f22-6ccb-46d1-bfc3-4b69f0e04722"
+      "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e73809c2365-f028-43c6-af8b-924541799369"
     },
     "taskEnvironment": {
       "ECS_TASK_MEMORY_MB": "8192",
@@ -137,37 +137,82 @@
     {
       "name": "smoke::cleanup: a mission made by the suite is removed by the cleanup step",
       "outcome": "pass",
-      "durationMs": 2582
+      "durationMs": 2706
     },
     {
       "name": "smoke::CoT: a client connects on the CoT port and the server answers the ping",
       "outcome": "pass",
-      "durationMs": 604
+      "durationMs": 704
     },
     {
       "name": "smoke::CoT: a position report is stored and readable through the API",
       "outcome": "pass",
-      "durationMs": 1165
+      "durationMs": 1142
     },
     {
       "name": "smoke::REST: the admin certificate sees the __ANON__ group",
       "outcome": "pass",
-      "durationMs": 538
+      "durationMs": 507
     },
     {
       "name": "smoke::REST: the version call answers with the server version",
       "outcome": "pass",
-      "durationMs": 519
+      "durationMs": 518
     },
     {
       "name": "smoke::REST: the version config names a node",
       "outcome": "pass",
-      "durationMs": 507
+      "durationMs": 518
     },
     {
       "name": "smoke::SDK: node-tak lists missions with the admin certificate",
       "outcome": "pass",
-      "durationMs": 625
+      "durationMs": 631
+    },
+    {
+      "name": "users::authorisation: a user without the admin role is refused the admin calls",
+      "outcome": "pass",
+      "durationMs": 1541
+    },
+    {
+      "name": "users::cleanup: users and groups made by the suite are deleted from Authentik",
+      "outcome": "pass",
+      "durationMs": 14695
+    },
+    {
+      "name": "users::CoT routing: a position report reaches a user in the same group and not a user in another group",
+      "outcome": "pass",
+      "durationMs": 10031
+    },
+    {
+      "name": "users::enrolment: a user that does not exist is refused",
+      "outcome": "pass",
+      "durationMs": 2693
+    },
+    {
+      "name": "users::enrolment: a wrong password is refused and no certificate is issued",
+      "outcome": "pass",
+      "durationMs": 2083
+    },
+    {
+      "name": "users::enrolment: the certificate has the user name, a chain and a validity that has started",
+      "outcome": "pass",
+      "durationMs": 1
+    },
+    {
+      "name": "users::enrolment: the certificate is signed by the first CA of the chain, and the chain links up",
+      "outcome": "pass",
+      "durationMs": 1
+    },
+    {
+      "name": "users::groups: each user sees exactly the groups it is in",
+      "outcome": "pass",
+      "durationMs": 1527
+    },
+    {
+      "name": "users::groups: moving a user from one group to another changes what its certificate sees",
+      "outcome": "pass",
+      "durationMs": 295270
     }
   ],
   "coverage": {
@@ -189,11 +234,29 @@
       ]
     },
     "paths": {
-      "/Marti/api/cot/xml/zz-scenario-20261217t020440-e0b9fc-smoke-pli": [
+      "/Marti/api/certadmin/cert": [
+        "users"
+      ],
+      "/Marti/api/cot/xml/zz-scenario-20261217t024218-fb22b6-smoke-pli": [
         "smoke"
       ],
-      "/Marti/api/missions/test-scenario-20261217t020440-e0b9fc-smoke-cleanup": [
+      "/Marti/api/groups/all": [
+        "users"
+      ],
+      "/Marti/api/missions/test-scenario-20261217t024218-fb22b6-smoke-cleanup": [
         "smoke"
+      ],
+      "/Marti/api/security/config": [
+        "users"
+      ],
+      "/Marti/api/tls/config": [
+        "users"
+      ],
+      "/Marti/api/tls/signClient/v2": [
+        "users"
+      ],
+      "/Marti/api/util/isAdmin": [
+        "users"
       ],
       "/Marti/api/version": [
         "smoke"
@@ -203,7 +266,8 @@
       ]
     },
     "stream": [
-      "smoke"
+      "smoke",
+      "users"
     ]
   }
 }
