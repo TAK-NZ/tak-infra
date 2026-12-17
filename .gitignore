@@ -83,3 +83,6 @@ reference/
 __pycache__/
 *.pyc
 
+
+# Live scenario tests: run results are local
+test/live/results/

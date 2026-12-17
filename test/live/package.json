@@ -1,0 +1,27 @@
+{
+  "name": "@tak-nz/tak-infra-live-tests",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Live scenario tests for a deployed TAK Server (manual, not part of npm test or CI)",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test:unit": "node --import tsx --test unit/*.unit.ts",
+    "live": "tsx run.ts",
+    "sweep": "tsx sweep.ts"
+  },
+  "engines": {
+    "node": ">= 24"
+  },
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "@tak-ps/node-cot": "14.65.0",
+    "@tak-ps/node-p12": "1.1.0",
+    "@tak-ps/node-tak": "12.43.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3"
+  }
+}

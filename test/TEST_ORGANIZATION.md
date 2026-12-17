@@ -2,6 +2,11 @@
 
 ## Test Suite Structure
 
+### 📁 **test/live/** - Live scenario tests (manual)
+- **Purpose**: Scenarios that run against a deployed TAK Server (REST calls of the node-tak SDK, CoT on 8089), compared with a recorded baseline.
+- **Not part of**: `npm test`, `cdk-test.yml` or the Jest configuration. It has its own `package.json`; the root `tsconfig.json` and `jest.config.json` exclude it.
+- **See**: `docs/LIVE_TESTS.md`
+
 ### 📁 **test/unit/constructs/** - CDK Construct Tests
 
 #### **database.test.ts** - Database Construct

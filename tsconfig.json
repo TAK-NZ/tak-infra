@@ -32,6 +32,7 @@
     "docker-container",
     "reference",
     "cloudformation",
-    "backup"
+    "backup",
+    "test/live"
   ]
 }
