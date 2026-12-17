@@ -104,7 +104,7 @@ BUCKET_ARN=$(aws cloudformation describe-stacks --stack-name TAK-<n>-BaseInfra \
 BUCKET_NAME=$(echo $BUCKET_ARN | sed 's|arn:aws:s3:::|s3://|')
 
 # Upload TAK Server distribution
-aws s3 cp takserver-docker-hardened-5.9-RELEASE-24.zip $BUCKET_NAME/
+aws s3 cp takserver-docker-hardened-5.9-RELEASE-39.zip $BUCKET_NAME/
 ```
 
 **Note**: The Docker build process will automatically check the local repository first, then fall back to downloading from S3 if the file is not found locally.
@@ -122,7 +122,7 @@ The stack supports different Docker image variants via the `branding` configurat
 Docker images are built with the TAK Server version specified in configuration:
 ```json
 "takserver": {
-  "version": "5.9-RELEASE-24"
+  "version": "5.9-RELEASE-39"
 }
 ```
 

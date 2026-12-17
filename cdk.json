@@ -45,7 +45,7 @@
         "hostname": "tak",
         "servicename": "ops",
         "branding": "tak-nz",
-        "version": "5.9-RELEASE-24",
+        "version": "5.9-RELEASE-39",
         "useS3TAKServerConfigFile": false,
         "cloudtakOidc": {
           "enabled": true,
@@ -129,7 +129,7 @@
         "hostname": "tak",
         "servicename": "ops",
         "branding": "tak-nz",
-        "version": "5.9-RELEASE-24",
+        "version": "5.9-RELEASE-39",
         "useS3TAKServerConfigFile": true,
         "cloudtakOidc": {
           "enabled": true,
