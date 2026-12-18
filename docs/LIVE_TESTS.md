@@ -70,7 +70,7 @@ await ctx.waitForGroups(alice, [ctx.takGroup(one)]);     // wait until TAK Serve
 - **A group change in Authentik reaches TAK Server only when the LDAP outpost refreshes its cache, every 5 minutes** (it logs `Update providers`; until then TAK Server sees only `__ANON__` for a new user, and a user can even appear to be in the wrong group). This was measured on Dev: seven users made 35 seconds apart all saw their group within 7 seconds of the same refresh. `waitForGroups` therefore waits up to 7 minutes. Make all membership changes first and wait once. Create the users and groups of a file in `before`, so a file pays for one refresh.
 - Without that wait a CoT routing check proves nothing: all users are in `__ANON__` and see each other's CoT.
 - The cleanup deletes the users and groups from Authentik. The certificates issued to the users are not revoked and expire with their validity. `npm run sweep` removes leftovers of a failed run.
-- Enrolment, a wrong password and an unknown user are covered; the OIDC bearer-token enrolment that CloudTAK uses after a web login is not.
+- Enrolment, a wrong password and an unknown user are covered, and so is the OIDC bearer-token enrolment that CloudTAK tries after a web login (`api-certificates`, known failing on Dev: the token of the TAK-CloudTAK provider gets a 302 from port 8446, see `baseline/known-failing.json`).
 
 ## What TAK Server does that a scenario has to know (Data Sync and CoT)
 
@@ -154,7 +154,7 @@ Each entry holds a map of every cache descriptor, about 1.2 MB at 4,700 caches, 
 
 - Dev (AKL) is a cluster and Test (PDX) is not, and their settings differ (for example `x509useGroupCache`). The report records them so that results are compared only with a baseline from the same setup.
 - The suite runs from a machine with AWS access and reaches the TAK Server through its public name. Dev uses a Let's Encrypt staging certificate, so the server certificate is not verified (`serverCertificate: skip-verify`).
-- Not covered yet: the OIDC bearer-token enrolment (the web login of CloudTAK), user management, iconsets, the SDK methods CloudTAK never calls, and runs against a stack built from nothing (#270). `npm run coverage` shows the current gap. `npm run coverage` shows the current gap.
+- Not covered yet: the web login of CloudTAK itself, user management, iconsets, the SDK methods CloudTAK never calls, and runs against a stack built from nothing (#270). `npm run coverage` shows the current gap. `npm run coverage` shows the current gap.
 
 ## Fresh stacks (tak-infra#270)
 
@@ -172,5 +172,7 @@ npm run fresh -- run  --stack Fresh1 --mode single                              
 - **`test`**: runs the suite against the stack and compares it with the Dev baseline, so differences in outcome and in the captured configuration show what a fresh build does differently from the long-lived stack.
 - **`down`**: `deployAllLayers --destroy` with the same environment, then prints what it leaves behind: secrets in a recovery window, the retained CA keys, Lambda log groups, the delegated zone. Run those yourself. `run` always calls `down` unless `--keep` is given. Some agent shells refuse `cdk destroy`; run `down` from your own shell.
 - **Region**: `ap-southeast-2` (Sydney) by default, `--region` to change it. Not the region of the Dev stack: the CloudWatch log group names of tak-infra and auth-infra are built from the construct id (`TakServer-takserver`, `AuthentikServer-server`, ...), not from the stack name, so a second stack set in the same account and region fails with "already exists in stack TAK-Demo-AuthInfra" (seen on the first attempt in `ap-southeast-6`). The region needs a CDK bootstrap and enough Elastic IPs (a stack needs about 5; the default quota is 5 per region).
-- **Time and cost**: not measured yet. On the first attempt BaseInfra took about 3.5 minutes.
+- **Stack names are unique per account, not per region**: IAM role and instance profile names (`TAK-<stack>-BaseInfra-MapBuildInstance`, `-MapBuildScheduler`) are global, so a stack with the name of one that exists in another region fails the change set with an "early validation, resource existence check" error.
+- **Time and cost** (first complete run, single node, `ap-southeast-2`, 2026-12-18): BaseInfra 237 s, AuthInfra 967 s, TakInfra 1,032 s including the image build (38 minutes in all, with the zone and the npm installs), then the suite 16 minutes. The stack costs about as much as the Dev stack while it runs (one NAT gateway, two Aurora clusters, Fargate tasks); no figure from billing yet.
+- **Result of that run**: 72 of 74 scenarios passed and the two failures are the two known failures; no outcome differed from the Dev baseline. The configuration differences were the expected ones (single node instead of cluster, the stack's own PKI label and domain names, the Test-aligned TAK settings that the baseline did not yet have).
 - **Not done yet**: the upgrade-path run (deploy the previous version, seed data, upgrade, check the data survived).
