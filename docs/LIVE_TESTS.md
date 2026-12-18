@@ -155,3 +155,21 @@ Each entry holds a map of every cache descriptor, about 1.2 MB at 4,700 caches, 
 - Dev (AKL) is a cluster and Test (PDX) is not, and their settings differ (for example `x509useGroupCache`). The report records them so that results are compared only with a baseline from the same setup.
 - The suite runs from a machine with AWS access and reaches the TAK Server through its public name. Dev uses a Let's Encrypt staging certificate, so the server certificate is not verified (`serverCertificate: skip-verify`).
 - Not covered yet: the OIDC bearer-token enrolment (the web login of CloudTAK), user management, iconsets, the SDK methods CloudTAK never calls, and runs against a stack built from nothing (#270). `npm run coverage` shows the current gap. `npm run coverage` shows the current gap.
+
+## Fresh stacks (tak-infra#270)
+
+`test/live/fresh/` builds a one-off stack in the Dev account, runs the suite against it, and tears it down. It uses [tak-deploy](https://github.com/TAK-NZ/tak-deploy) (`deployAllLayers`) for the layer order and needs its environment overrides (`TAK_DEPLOY_*`, tak-deploy#33).
+
+```bash
+cd test/live
+export AWS_PROFILE=syd TAK_FRESH_DIR=~/tak-fresh     # a directory with the TAK Server zip; tak-deploy clones the layers into it
+npm run fresh -- plan --stack Fresh1 --mode cluster --tak-infra-ref pull/123/head    # prints names, environment and clean-up commands
+npm run fresh -- run  --stack Fresh1 --mode single                                 # up, test, down
+```
+
+- **Stack name**: a capital letter and up to 9 letters or digits; it is part of the S3 bucket and DNS names. `Demo`, `Akl`, `Test` and `Prod` are refused. The stack gets the sub-zone `<stack>.dev.tak.nz`, delegated from the Dev zone, and its own PKI label, so nothing collides with the stack in `Demo`.
+- **`up`**: creates and delegates the zone, copies `fresh/takserver-config.env` (the Test-aligned TAK settings) into the deploy directory, runs `deployAllLayers` (BaseInfra, AuthInfra, TakInfra; no CloudTAK; Let's Encrypt staging), and writes `targets/fresh-<stack>.json`. The allow-list accepts only `fresh-<name>` targets in the Dev account under `.dev.tak.nz`.
+- **`test`**: runs the suite against the stack and compares it with the Dev baseline, so differences in outcome and in the captured configuration show what a fresh build does differently from the long-lived stack.
+- **`down`**: `deployAllLayers --destroy` with the same environment, then prints what it leaves behind: secrets in a recovery window, the retained CA keys, Lambda log groups, the delegated zone. Run those yourself. `run` always calls `down` unless `--keep` is given. Some agent shells refuse `cdk destroy`; run `down` from your own shell.
+- **Before the first run**: the Dev account has 5 Elastic IPs in use of a quota of 5, and a second stack needs about the same number again, so raise the quota first. Time and cost of a run are not measured yet.
+- **Not done yet**: the upgrade-path run (deploy the previous version, seed data, upgrade, check the data survived).

@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { parseTarget } from '../lib/targets.ts';
+import { deployEnv, residueCommands, targetFor, takInfraContext, validateStack, zoneName, type Plan } from '../fresh/plan.ts';
+
+const single: Plan = { stack: 'Fresh1', mode: 'single', takInfraRef: 'main', adminEmail: 'admin@tak.nz' };
+const cluster: Plan = { ...single, mode: 'cluster', takInfraRef: 'pull/123/head' };
+
+describe('fresh plan', () => {
+    it('accepts one-off stack names and refuses the names of existing environments', () => {
+        validateStack('Fresh1');
+        for (const bad of ['Demo', 'Akl', 'Test', 'Prod', 'fresh', 'Fresh-1', 'F', 'Toolongstack1']) assert.throws(() => validateStack(bad), bad);
+    });
+    it('puts the stack in its own sub-zone of the Dev zone', () => {
+        assert.equal(zoneName(single), 'fresh1.dev.tak.nz');
+    });
+    it('makes a target file that the allow-list accepts', () => {
+        const t = parseTarget(JSON.parse(JSON.stringify(targetFor(single))));
+        assert.equal(t.name, 'fresh-fresh1');
+        assert.equal(t.host, 'tak.fresh1.dev.tak.nz');
+        assert.equal(t.configBucket, 'tak-fresh1-baseinfra-ap-southeast-6-814704514736-config');
+        assert.deepEqual(t.ecs.services, ['TAK-Fresh1-TakInfra-TakServer']);
+    });
+    it('adds the control service of a cluster to the target', () => {
+        assert.deepEqual(targetFor(cluster).ecs.services, ['TAK-Fresh1-TakInfra-TakServer', 'TAK-Fresh1-TakInfra-TakControl']);
+    });
+    it('keeps the PKI label apart from Dev and adds the cluster flags only for a cluster', () => {
+        assert.match(takInfraContext(single), /pkiEnvironmentLabel=Fresh1/);
+        assert.doesNotMatch(takInfraContext(single), /clusterEnabled/);
+        assert.match(takInfraContext(cluster), /clusterEnabled=true.*clusterK8sApi=true.*desiredCount=2/);
+    });
+    it('builds the tak-deploy environment: no CloudTAK, staging certificates, the requested tak-infra ref', () => {
+        const env = deployEnv(cluster);
+        assert.equal(env.TAK_DEPLOY_STACK_NAME, 'Fresh1');
+        assert.equal(env.TAK_DEPLOY_DEPLOY_CLOUDTAK, 'false');
+        assert.equal(env.TAK_DEPLOY_LETS_ENCRYPT_MODE, 'staging');
+        assert.equal(env.TAK_DEPLOY_TAK_INFRA_REF, 'pull/123/head');
+        assert.equal(env.TAK_DEPLOY_R53_ZONE_NAME, 'fresh1.dev.tak.nz');
+        assert.equal(deployEnv(single).TAK_DEPLOY_BASE_INFRA_REF, undefined);
+    });
+    it('lists clean-up commands that only name this stack', () => {
+        const text = residueCommands(single).join('\n');
+        assert.match(text, /TAK-Fresh1-/);
+        assert.doesNotMatch(text, /TAK-Demo/);
+    });
+});
