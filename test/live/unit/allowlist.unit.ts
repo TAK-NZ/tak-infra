@@ -6,6 +6,22 @@ import { parseTarget } from '../lib/targets.ts';
 const allowed: AllowedTarget[] = [{ name: 'dev-akl', awsAccountId: '111111111111', awsRegion: 'ap-southeast-6', hostSuffixes: ['.dev.tak.nz'] }];
 const ok = { name: 'dev-akl', awsAccountId: '111111111111', awsRegion: 'ap-southeast-6', host: 'tak.dev.tak.nz' };
 
+describe('allow-list: one-off stacks', () => {
+    const fresh: AllowedTarget[] = [{ name: 'fresh', namePattern: /^fresh-[a-z0-9]{1,10}$/, awsAccountId: '111111111111', awsRegion: 'ap-southeast-6', hostSuffixes: ['.dev.tak.nz'] }];
+    const target = { name: 'fresh-fz1', awsAccountId: '111111111111', awsRegion: 'ap-southeast-6', host: 'tak.fz1.dev.tak.nz' };
+    it('accepts a name that matches the pattern', () => {
+        assert.equal(assertAllowed(target, fresh).name, 'fresh');
+    });
+    it('refuses a name that does not match, and the plain pattern word', () => {
+        assert.throws(() => assertAllowed({ ...target, name: 'fresh' }, fresh), TargetRefused);
+        assert.throws(() => assertAllowed({ ...target, name: 'fresh-' + 'a'.repeat(11) }, fresh), TargetRefused);
+        assert.throws(() => assertAllowed({ ...target, name: 'test-pdx' }, fresh), TargetRefused);
+    });
+    it('still checks account, region and host', () => {
+        assert.throws(() => assertAllowed({ ...target, awsAccountId: '222222222222' }, fresh), /account/);
+        assert.throws(() => assertAllowed({ ...target, host: 'tak.tak.nz' }, fresh), TargetRefused);
+    });
+});
 describe('allow-list', () => {
     it('accepts the listed target', () => {
         assert.equal(assertAllowed(ok, allowed).name, 'dev-akl');

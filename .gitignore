@@ -86,5 +86,7 @@ __pycache__/
 
 # Live scenario tests: run results are local
 test/live/results/
+# target files that test/live/fresh generates for a one-off stack
+test/live/targets/fresh-*.json
 # ...but test/live/coverage/ holds source (the list of CloudTAK calls and its check), not Jest output
 !test/live/coverage/

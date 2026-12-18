@@ -60,6 +60,11 @@ export class Authentik {
         await this.#call('POST', `/core/users/${made.user_pk}/set_password/`, { password });
         return { pk: made.user_pk, username, appToken: made.token };
     }
+    /** Whether an application with this slug exists (a stack without CloudTAK has no `cloudtak` application). */
+    async hasApplication(slug: string): Promise<boolean> {
+        const r = await this.#call<{ slug?: string }>('GET', `/core/applications/${encodeURIComponent(slug)}/`, undefined, [200, 404]);
+        return r.slug === slug;
+    }
     /**
      * An access token that the OAuth2 provider of an Authentik application issues to a service account of the suite
      * (the client credentials grant with the account's app password, which is how a machine gets a token for a user).

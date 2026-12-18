@@ -86,7 +86,9 @@ describe('api-certificates', () => {
             if (previous === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previous;
         }
     });
-    it('bearer-token enrolment: a token that the CloudTAK provider of Authentik issues gets a certificate from the enrolment port', async () => {
+    it('bearer-token enrolment: a token that the CloudTAK provider of Authentik issues gets a certificate from the enrolment port', async (t) => {
+        // a stack without CloudTAK (a fresh stack) has no CloudTAK application in Authentik; nothing to test there
+        if (!(await (await ctx.authentik()).hasApplication('cloudtak'))) { t.skip('Authentik has no cloudtak application'); return; }
         // the path CloudTAK tries first after a web login (stateless/lib/authentik-provider.ts, enrollUserCertificateViaM2M), before it falls back to a temporary password
         const user = await ctx.createUser('cert-bearer', []);
         const { token, claims } = await (await ctx.authentik()).accessToken('cloudtak', user.akUser);
