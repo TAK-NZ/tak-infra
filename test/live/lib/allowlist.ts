@@ -22,11 +22,13 @@ export const ALLOWED_TARGETS: readonly AllowedTarget[] = [
         hostSuffixes: ['.dev.tak.nz'],
     },
     {
-        // a one-off stack that `fresh/` builds in the Dev account under its own sub-domain, e.g. tak.fresh1.dev.tak.nz
+        // a one-off stack that `fresh/` builds in the Dev account under its own sub-domain, e.g. tak.fresh1.dev.tak.nz.
+        // Sydney, not Auckland: the log group names of tak-infra and auth-infra are not stack specific, so a second
+        // stack cannot share the region of the Dev stack.
         name: 'fresh',
         namePattern: /^fresh-[a-z0-9]{1,10}$/,
         awsAccountId: '814704514736',
-        awsRegion: 'ap-southeast-6',
+        awsRegion: 'ap-southeast-2',
         hostSuffixes: ['.dev.tak.nz'],
     },
 ];

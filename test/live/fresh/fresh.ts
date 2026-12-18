@@ -9,13 +9,13 @@
  *
  * Needs the TAK-NZ/tak-deploy checkout (--tak-deploy, or TAK_DEPLOY, or ../tak-deploy next to this repository) and a
  * directory with the TAK Server zip (--deploy-dir or TAK_FRESH_DIR) that tak-deploy also clones the layers into.
- * AWS_PROFILE must be the Dev account. The destroy runs `cdk destroy`, which some agent shells refuse; run `down` yourself.
+ * AWS_PROFILE must be the Dev account. The region defaults to ap-southeast-2 (not the Dev stack's ap-southeast-6, see plan.ts). The destroy runs `cdk destroy`, which some agent shells refuse; run `down` yourself.
  */
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEV_ACCOUNT, deployEnv, PARENT_ZONE, residueCommands, targetFor, targetName, validateStack, zoneName, type Mode, type Plan } from './plan.ts';
+import { DEV_ACCOUNT, deployEnv, PARENT_ZONE, regionOf, residueCommands, targetFor, targetName, validateStack, zoneName, type Mode, type Plan } from './plan.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const liveDir = resolve(here, '..');
@@ -29,7 +29,7 @@ const flag = (name: string): boolean => process.argv.includes(`--${name}`);
 const command = process.argv[2];
 
 function usage(): never {
-    console.error('usage: npm run fresh -- <plan|up|test|down|run> --stack <Name> [--mode single|cluster] [--tak-infra-ref <ref>] [--deploy-dir <dir>] [--tak-deploy <path>] [--files <substring>] [--keep]');
+    console.error('usage: npm run fresh -- <plan|up|test|down|run> --stack <Name> [--mode single|cluster] [--region <region>] [--tak-infra-ref <ref>] [--deploy-dir <dir>] [--tak-deploy <path>] [--files <substring>] [--keep]');
     process.exit(2);
 }
 if (!['plan', 'up', 'test', 'down', 'run'].includes(command ?? '')) usage();
@@ -38,7 +38,7 @@ if (!stack) usage();
 validateStack(stack);
 const mode = (arg('mode') ?? 'single') as Mode;
 if (mode !== 'single' && mode !== 'cluster') usage();
-const plan: Plan = { stack, mode, takInfraRef: arg('tak-infra-ref') ?? 'main', adminEmail: arg('admin-email') ?? 'admin@tak.nz' };
+const plan: Plan = { stack, mode, takInfraRef: arg('tak-infra-ref') ?? 'main', adminEmail: arg('admin-email') ?? 'admin@tak.nz', region: arg('region') };
 
 const deployDir = arg('deploy-dir') ?? process.env.TAK_FRESH_DIR;
 // next to this repository, or next to it when this is a worktree under .worktrees/
@@ -50,7 +50,7 @@ function sh(file: string, args: string[], opts: { cwd?: string; env?: Record<str
     return { status: r.status ?? 1, stdout: r.stdout ?? '' };
 }
 const aws = (args: string[]): string => {
-    const r = sh('aws', [...args, '--region', 'ap-southeast-6'], { capture: true });
+    const r = sh('aws', [...args, '--region', regionOf(plan)], { capture: true });
     if (r.status !== 0) throw new Error(`aws ${args.slice(0, 2).join(' ')} failed`);
     return r.stdout.trim();
 };

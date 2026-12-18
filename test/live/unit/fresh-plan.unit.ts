@@ -18,7 +18,8 @@ describe('fresh plan', () => {
         const t = parseTarget(JSON.parse(JSON.stringify(targetFor(single))));
         assert.equal(t.name, 'fresh-fresh1');
         assert.equal(t.host, 'tak.fresh1.dev.tak.nz');
-        assert.equal(t.configBucket, 'tak-fresh1-baseinfra-ap-southeast-6-814704514736-config');
+        assert.equal(t.configBucket, 'tak-fresh1-baseinfra-ap-southeast-2-814704514736-config');
+        assert.equal(t.awsRegion, 'ap-southeast-2');
         assert.deepEqual(t.ecs.services, ['TAK-Fresh1-TakInfra-TakServer']);
     });
     it('adds the control service of a cluster to the target', () => {
@@ -37,6 +38,11 @@ describe('fresh plan', () => {
         assert.equal(env.TAK_DEPLOY_TAK_INFRA_REF, 'pull/123/head');
         assert.equal(env.TAK_DEPLOY_R53_ZONE_NAME, 'fresh1.dev.tak.nz');
         assert.equal(deployEnv(single).TAK_DEPLOY_BASE_INFRA_REF, undefined);
+    });
+    it('refuses a target in the region of the Dev stack, and honours another region in the plan', () => {
+        assert.throws(() => parseTarget(JSON.parse(JSON.stringify(targetFor({ ...single, region: 'ap-southeast-6' })))), /region/);
+        assert.equal(deployEnv({ ...single, region: 'us-west-2' }).TAK_DEPLOY_REGION, 'us-west-2');
+        assert.equal(deployEnv(single).TAK_DEPLOY_REGION, 'ap-southeast-2');
     });
     it('lists clean-up commands that only name this stack', () => {
         const text = residueCommands(single).join('\n');

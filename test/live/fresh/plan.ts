@@ -6,7 +6,12 @@
 import type { Target } from '../lib/targets.ts';
 
 export const DEV_ACCOUNT = '814704514736';
-export const DEV_REGION = 'ap-southeast-6';
+/**
+ * The region of a one-off stack. Not ap-southeast-6: the log group names of tak-infra and auth-infra are built from the
+ * construct id (`TakServer-takserver`, `AuthentikServer-server`, ...), not from the stack name, so a second stack in the
+ * region of the Dev stack fails with "already exists in stack TAK-Demo-AuthInfra".
+ */
+export const DEFAULT_REGION = 'ap-southeast-2';
 /** The Dev zone. A one-off stack gets `<stack>.dev.tak.nz` inside it. */
 export const PARENT_ZONE = 'dev.tak.nz';
 /** Stack names that belong to existing environments. */
@@ -23,7 +28,11 @@ export interface Plan {
     /** Refs of the other layers, when a run needs something other than main. */
     refs?: { baseInfra?: string; authInfra?: string };
     adminEmail: string;
+    /** Defaults to DEFAULT_REGION. */
+    region?: string;
 }
+
+export const regionOf = (p: Plan): string => p.region ?? DEFAULT_REGION;
 
 export function validateStack(stack: string): void {
     if (!/^[A-Z][A-Za-z0-9]{1,9}$/.test(stack)) {
@@ -50,7 +59,7 @@ export function deployEnv(p: Plan): Record<string, string> {
     validateStack(p.stack);
     const env: Record<string, string> = {
         TAK_DEPLOY_STACK_NAME: p.stack,
-        TAK_DEPLOY_REGION: DEV_REGION,
+        TAK_DEPLOY_REGION: regionOf(p),
         TAK_DEPLOY_R53_ZONE_NAME: zoneName(p),
         TAK_DEPLOY_ADMIN_USER_EMAIL: p.adminEmail,
         TAK_DEPLOY_DEPLOY_CLOUDTAK: 'false',
@@ -73,7 +82,7 @@ export function targetFor(p: Plan): Target {
         name: targetName(p),
         description: `One-off ${p.mode} stack ${s} in the Dev account, built by test/live/fresh. Torn down after the run.`,
         awsProfile: process.env.AWS_PROFILE ?? 'syd',
-        awsRegion: DEV_REGION,
+        awsRegion: regionOf(p),
         awsAccountId: DEV_ACCOUNT,
         host: `tak.${zoneName(p)}`,
         ports: { cot: 8089, api: 8443, enroll: 8446 },
@@ -81,7 +90,7 @@ export function targetFor(p: Plan): Target {
         secrets: { adminCert: `TAK-${s}-TakInfra/TAK-Server/Admin-Cert`, keystorePass: `TAK-${s}-TakInfra/TAK-Server/Keystore-Pass` },
         authentik: { url: `https://account.${zoneName(p)}`, tokenSecret: `TAK-${s}-AuthInfra/Authentik/Admin-API-Token` },
         ecs: { cluster: `TAK-${s}-BaseInfra`, services, container: 'TakServer' },
-        configBucket: `tak-${s.toLowerCase()}-baseinfra-${DEV_REGION}-${DEV_ACCOUNT}-config`,
+        configBucket: `tak-${s.toLowerCase()}-baseinfra-${regionOf(p)}-${DEV_ACCOUNT}-config`,
         configEnvKey: 'takserver-config.env',
     };
 }
@@ -96,6 +105,7 @@ export function residueCommands(p: Plan): string[] {
     const prefix = stackPrefix(p);
     const zone = zoneName(p);
     return [
+        `export AWS_REGION=${regionOf(p)}   # and AWS_PROFILE for the Dev account`,
         `# 1. secrets: force-delete every secret of the stack (the names stay reserved during the recovery window)`,
         `for id in $(aws secretsmanager list-secrets --include-planned-deletion --query "SecretList[?starts_with(Name, '${prefix}')].Name" --output text); do aws secretsmanager delete-secret --secret-id "$id" --force-delete-without-recovery; done`,
         `# 2. CA keys that tak-infra retains: list the keys behind the stack's aliases, then schedule them for deletion`,
