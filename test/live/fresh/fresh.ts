@@ -4,7 +4,7 @@
  *   npm run fresh -- plan --stack Fresh1 --mode single
  *   npm run fresh -- up   --stack Fresh1 --mode cluster --tak-infra-ref pull/123/head
  *   npm run fresh -- test --stack Fresh1 [--files smoke]
- *   npm run fresh -- down --stack Fresh1
+ *   npm run fresh -- down --stack Fresh1 [--delete-zone] [--no-cleanup]   (destroy, then clean up what the destroy leaves behind)
  *   npm run fresh -- run  --stack Fresh1 --mode single      (up, test, then down even when the test fails; --keep skips the down)
  *
  * Needs the TAK-NZ/tak-deploy checkout (--tak-deploy, or TAK_DEPLOY, or ../tak-deploy next to this repository) and a
@@ -12,10 +12,10 @@
  * AWS_PROFILE must be the Dev account. The region defaults to ap-southeast-2 (not the Dev stack's ap-southeast-6, see plan.ts). The destroy runs `cdk destroy`, which some agent shells refuse; run `down` yourself.
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEV_ACCOUNT, deployEnv, PARENT_ZONE, regionOf, residueCommands, targetFor, targetName, validateStack, zoneName, type Mode, type Plan } from './plan.ts';
+import { DEV_ACCOUNT, deployEnv, PARENT_ZONE, regionOf, residueScript, targetFor, targetName, validateStack, zoneName, type Mode, type Plan } from './plan.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const liveDir = resolve(here, '..');
@@ -29,7 +29,7 @@ const flag = (name: string): boolean => process.argv.includes(`--${name}`);
 const command = process.argv[2];
 
 function usage(): never {
-    console.error('usage: npm run fresh -- <plan|up|test|down|run> --stack <Name> [--mode single|cluster] [--region <region>] [--tak-infra-ref <ref>] [--deploy-dir <dir>] [--tak-deploy <path>] [--files <substring>] [--keep]');
+    console.error('usage: npm run fresh -- <plan|up|test|down|run> --stack <Name> [--mode single|cluster] [--region <region>] [--tak-infra-ref <ref>] [--deploy-dir <dir>] [--tak-deploy <path>] [--files <substring>] [--keep] [--delete-zone] [--no-cleanup]');
     process.exit(2);
 }
 if (!['plan', 'up', 'test', 'down', 'run'].includes(command ?? '')) usage();
@@ -105,14 +105,25 @@ function test(): number {
 function down(): void {
     const dir = requireDeployFiles();
     const r = sh('bash', [takDeploy, '--destroy'], { cwd: dir, env: deployEnv(plan) });
-    if (r.status !== 0) console.error(`deployAllLayers --destroy failed with exit code ${r.status}; fix it and run \`down\` again`);
-    console.log('\nWhat a destroy leaves behind. Review and run these yourself:\n');
-    console.log(residueCommands(plan).join('\n'));
+    if (r.status !== 0) {
+        console.error(`deployAllLayers --destroy failed with exit code ${r.status}; fix it and run \`down\` again (the clean-up of what a destroy leaves behind runs only after a successful destroy)`);
+        process.exit(1);
+    }
+    // what the destroy leaves behind: retained secrets and CA keys, the CloudTrail bucket, log groups (and the zone with --delete-zone)
+    const file = join(liveDir, 'results', `fresh-${plan.stack.toLowerCase()}-cleanup.sh`);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, residueScript(plan, { deleteZone: flag('delete-zone') }), { mode: 0o755 });
+    if (flag('no-cleanup')) {
+        console.log(`\n--no-cleanup: the clean-up script is at ${file}; run it yourself`);
+        return;
+    }
+    const c = sh('bash', [file]);
+    if (c.status !== 0) { console.error(`the clean-up script failed (exit ${c.status}); it is at ${file}`); process.exit(1); }
 }
 
 if (command === 'plan') {
     console.log(JSON.stringify({ plan, zone: zoneName(plan), target: targetFor(plan), takDeployEnv: deployEnv(plan), takDeploy, deployDir }, null, 2));
-    console.log('\nclean-up after a destroy:\n' + residueCommands(plan).join('\n'));
+    console.log('\nclean-up script that `down` runs after the destroy:\n' + residueScript(plan, { deleteZone: flag('delete-zone') }));
 } else if (command === 'up') {
     up();
 } else if (command === 'test') {

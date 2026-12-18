@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
 import { parseTarget } from '../lib/targets.ts';
-import { deployEnv, residueCommands, targetFor, takInfraContext, validateStack, zoneName, type Plan } from '../fresh/plan.ts';
+import { deployEnv, residueScript, targetFor, takInfraContext, validateStack, zoneName, type Plan } from '../fresh/plan.ts';
 
 const single: Plan = { stack: 'Fresh1', mode: 'single', takInfraRef: 'main', adminEmail: 'admin@tak.nz' };
 const cluster: Plan = { ...single, mode: 'cluster', takInfraRef: 'pull/123/head' };
@@ -44,9 +45,26 @@ describe('fresh plan', () => {
         assert.equal(deployEnv({ ...single, region: 'us-west-2' }).TAK_DEPLOY_REGION, 'us-west-2');
         assert.equal(deployEnv(single).TAK_DEPLOY_REGION, 'ap-southeast-2');
     });
-    it('lists clean-up commands that only name this stack', () => {
-        const text = residueCommands(single).join('\n');
+    it('makes a clean-up script that names only this stack and is valid bash', () => {
+        const text = residueScript(single);
         assert.match(text, /TAK-Fresh1-/);
-        assert.doesNotMatch(text, /TAK-Demo/);
+        assert.match(text, /Fresh1 Enrollment CA keystore/);
+        assert.match(text, /\(TAK-Fresh1-TakInfra\)/);
+        assert.match(text, /tak-fresh1-baseinfra-cloudtraillogsbucket/);
+        assert.doesNotMatch(text, /TAK-Demo|Fresh2/);
+        assert.match(text, /AWS_REGION=ap-southeast-2/);
+        assert.match(text, /814704514736/);
+        const syntax = spawnSync('bash', ['-n'], { input: text, encoding: 'utf8' });
+        assert.equal(syntax.status, 0, syntax.stderr);
+    });
+    it('keeps the zone unless asked, and deletes it with the parent NS record when asked', () => {
+        assert.doesNotMatch(residueScript(single), /delete-hosted-zone/);
+        const withZone = residueScript(single, { deleteZone: true });
+        assert.match(withZone, /delete-hosted-zone/);
+        assert.match(withZone, /fresh1\.dev\.tak\.nz/);
+        assert.equal(spawnSync('bash', ['-n'], { input: withZone, encoding: 'utf8' }).status, 0);
+    });
+    it('refuses to make a clean-up script for the name of an existing environment', () => {
+        assert.throws(() => residueScript({ ...single, stack: 'Demo' }), /existing environment/);
     });
 });
