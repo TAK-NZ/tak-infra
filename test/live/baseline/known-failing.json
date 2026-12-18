@@ -1,0 +1,12 @@
+[
+  {
+    "name": "api-admin::file configuration: node-tak reads the upload size limit with Files.config()",
+    "reason": "TAK Server 5.9-RELEASE-39 moved the file configuration from /files/api/config (5.9-RELEASE-24) to /Marti/api/files/config (readable by a user without the admin role as well, checked on Dev). node-tak 12.43.0 Files.config() still asks the old path and gets 404. CloudTAK calls it when it checks a TAK Server connection, so adding or patching a server in CloudTAK fails against -39. Found by comparing security-context.xml and FileConfigurationApi of the -24 and -39 bundles.",
+    "link": "none yet: to be filed as a tak-infra issue and against node-tak"
+  },
+  {
+    "name": "api-files::files: the delete that CloudTAK calls removes the file (DELETE /Marti/sync/delete)",
+    "reason": "DELETE /Marti/sync/delete answers 403 and the file stays, for the admin certificate and for a user. TAK Server's security-context.xml (the -24 and the -39 bundle alike) denies DELETE and OPTIONS for every /Marti/** path that has no DELETE rule of its own, and /Marti/sync/delete has none, so it is not a regression of -39. node-tak Files.delete() sends that DELETE and CloudTAK's file delete route (stateless/routes/marti-files.ts) calls it. GET and POST on the same path, and DELETE /Marti/api/files/{hash}, delete the file.",
+    "link": "none yet: to be filed as a tak-infra issue"
+  }
+]

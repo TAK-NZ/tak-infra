@@ -1,0 +1,32 @@
+{
+  "name": "dev-akl",
+  "description": "Dev (AKL): the TAK stack used for PKI, cluster and release testing. No real users.",
+  "awsProfile": "syd",
+  "awsRegion": "ap-southeast-6",
+  "awsAccountId": "814704514736",
+  "host": "tak.dev.tak.nz",
+  "ports": {
+    "cot": 8089,
+    "api": 8443,
+    "enroll": 8446
+  },
+  "serverCertificate": "skip-verify",
+  "secrets": {
+    "adminCert": "TAK-Demo-TakInfra/TAK-Server/Admin-Cert",
+    "keystorePass": "TAK-Demo-TakInfra/TAK-Server/Keystore-Pass"
+  },
+  "authentik": {
+    "url": "https://account.dev.tak.nz",
+    "tokenSecret": "TAK-Demo-AuthInfra/Authentik/Admin-API-Token"
+  },
+  "ecs": {
+    "cluster": "TAK-Demo-BaseInfra",
+    "services": [
+      "TAK-Demo-TakInfra-TakServer",
+      "TAK-Demo-TakInfra-TakControl"
+    ],
+    "container": "TakServer"
+  },
+  "configBucket": "tak-demo-baseinfra-ap-southeast-6-814704514736-config",
+  "configEnvKey": "takserver-config.env"
+}

@@ -6,7 +6,8 @@
   "testPathIgnorePatterns": [
     "/node_modules/",
     "/reference/",
-    "/cdk.out/"
+    "/cdk.out/",
+    "/test/live/"
   ],
   "coverageReporters": ["text"],
   "collectCoverageFrom": [
