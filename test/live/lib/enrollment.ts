@@ -36,8 +36,15 @@ export function certificateChain(json: Record<string, unknown>): string {
  * and keep the certificate. The key never leaves memory.
  */
 export async function enrollUser(target: Target, username: string, password: string, clientUid = `${username} (Web)`): Promise<Identity> {
+    return enrollWith(target, basic(username, password), username, clientUid);
+}
+/** The same enrolment with an OIDC bearer token, the way CloudTAK tries it first after a web login. */
+export async function enrollBearer(target: Target, token: string, username: string, clientUid = `${username} (Web)`): Promise<Identity> {
+    return enrollWith(target, `Bearer ${token}`, username, clientUid);
+}
+async function enrollWith(target: Target, authorization: string, username: string, clientUid: string): Promise<Identity> {
     const base = `https://${target.host}:${target.ports.enroll}`;
-    const auth = { Authorization: basic(username, password) };
+    const auth = { Authorization: authorization };
     const config = await httpsRequest(new URL('/Marti/api/tls/config', base), { headers: auth });
     if (config.status !== 200) throw new EnrollmentRefused(config.status, `tls/config answered ${config.status} for ${username}`);
     const { organization, organizationUnit } = nameEntries(config.text);

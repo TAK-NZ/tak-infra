@@ -8,6 +8,7 @@ import { X509Certificate } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import { APIAuthPassword, TAKAPI } from '@tak-ps/node-tak';
 import { getContext, type Context } from '../lib/context.ts';
+import { enrollBearer } from '../lib/enrollment.ts';
 import { instrumentApi } from '../lib/instrument.ts';
 import { Rest } from '../lib/rest.ts';
 import { eventually } from '../lib/wait.ts';
@@ -81,6 +82,20 @@ describe('api-certificates', () => {
             const token = (api.auth as unknown as { jwt: string }).jwt;
             assert.ok(token.length > 100, 'the login gave no token');
             assert.equal(ctx.rest.api.OAuth.parse(token).sub, user.name);
+        } finally {
+            if (previous === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previous;
+        }
+    });
+    it('bearer-token enrolment: a token that the CloudTAK provider of Authentik issues gets a certificate from the enrolment port', async () => {
+        // the path CloudTAK tries first after a web login (stateless/lib/authentik-provider.ts, enrollUserCertificateViaM2M), before it falls back to a temporary password
+        const user = await ctx.createUser('cert-bearer', []);
+        const { token, claims } = await (await ctx.authentik()).accessToken('cloudtak', user.akUser);
+        assert.equal(claims.preferred_username, user.name, 'the token is not for the user');
+        const previous = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+        process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+        try {
+            const identity = await enrollBearer(ctx.target, token, user.name);
+            assert.match(new X509Certificate(firstCert(identity.cert)).subject, new RegExp(`CN=${user.name}`));
         } finally {
             if (previous === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previous;
         }
