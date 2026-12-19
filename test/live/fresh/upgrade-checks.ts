@@ -128,7 +128,8 @@ export async function verify(ctx: Context, m: Manifest, expectedVersion: string)
     const checks: Check[] = [];
     await check(checks, `the server runs ${expectedVersion}`, async () => {
         const v = await serverVersion(ctx);
-        assert.equal(v, expectedVersion, `the server reports ${v}`);
+        // the server reports e.g. 5.9-RELEASE-39-HEAD
+        assert.ok(v === expectedVersion || v.startsWith(`${expectedVersion}-`), `the server reports ${v}`);
         assert.notEqual(v, m.seededOn, 'the version did not change since the seed');
         return `${m.seededOn} -> ${v}`;
     });
