@@ -6,6 +6,9 @@
  *   npm run fresh -- test --stack Fresh1 [--files smoke]
  *   npm run fresh -- down --stack Fresh1 [--delete-zone] [--no-cleanup]   (destroy, then clean up what the destroy leaves behind)
  *   npm run fresh -- run  --stack Fresh1 --mode single      (up, test, then down even when the test fails; --keep skips the down)
+ *   npm run fresh -- upgrade --stack Upg1 --mode single --from-ref 55a3763 --to-ref main --to-version 5.9-RELEASE-39
+ *       (up on the old ref, seed data, redeploy on the new ref, check that the data survived, run the suite; the stack stays up: run `down`)
+ *   npm run fresh -- seed|verify --stack Upg1 [--to-version <v>]   (the data steps alone, against a stack that is up)
  *
  * Needs the TAK-NZ/tak-deploy checkout (--tak-deploy, or TAK_DEPLOY, or ../tak-deploy next to this repository) and a
  * directory with the TAK Server zip (--deploy-dir or TAK_FRESH_DIR) that tak-deploy also clones the layers into.
@@ -29,16 +32,20 @@ const flag = (name: string): boolean => process.argv.includes(`--${name}`);
 const command = process.argv[2];
 
 function usage(): never {
-    console.error('usage: npm run fresh -- <plan|up|test|down|run> --stack <Name> [--mode single|cluster] [--region <region>] [--tak-infra-ref <ref>] [--deploy-dir <dir>] [--tak-deploy <path>] [--files <substring>] [--keep] [--delete-zone] [--no-cleanup]');
+    console.error('usage: npm run fresh -- <plan|up|test|down|run|seed|verify|upgrade> --stack <Name> [--mode single|cluster] [--region <region>] [--tak-infra-ref <ref>] [--deploy-dir <dir>] [--tak-deploy <path>] [--files <substring>] [--keep] [--delete-zone] [--no-cleanup]');
     process.exit(2);
 }
-if (!['plan', 'up', 'test', 'down', 'run'].includes(command ?? '')) usage();
+if (!['plan', 'up', 'test', 'down', 'run', 'seed', 'verify', 'upgrade'].includes(command ?? '')) usage();
 const stack = arg('stack');
 if (!stack) usage();
 validateStack(stack);
 const mode = (arg('mode') ?? 'single') as Mode;
 if (mode !== 'single' && mode !== 'cluster') usage();
-const plan: Plan = { stack, mode, takInfraRef: arg('tak-infra-ref') ?? 'main', adminEmail: arg('admin-email') ?? 'admin@tak.nz', region: arg('region') };
+const fromRef = arg('from-ref');
+const toRef = arg('to-ref') ?? 'main';
+const toVersion = arg('to-version');
+if (command === 'upgrade' && (!fromRef || !toVersion)) { console.error('upgrade needs --from-ref <ref of the previous version> and --to-version <version it must report, e.g. 5.9-RELEASE-39>; --to-ref defaults to main'); process.exit(2); }
+const plan: Plan = { stack, mode, takInfraRef: (command === 'upgrade' ? fromRef : arg('tak-infra-ref')) ?? 'main', adminEmail: arg('admin-email') ?? 'admin@tak.nz', region: arg('region') };
 
 const deployDir = arg('deploy-dir') ?? process.env.TAK_FRESH_DIR;
 // next to this repository, or next to it when this is a worktree under .worktrees/
@@ -96,6 +103,31 @@ function up(): void {
     console.log(`stack ${plan.stack} is up after ${Math.round((Date.now() - started) / 60000)} minutes; target ${targetName(plan)} written`);
 }
 
+/** Deploy the layers again with another tak-infra ref: an in-place upgrade with the change that is used for real. */
+function redeploy(ref: string): void {
+    const dir = requireDeployFiles();
+    const started = Date.now();
+    writeFileSync(join(dir, 'takserver-config.env'), TAKSERVER_ENV);
+    const r = sh('bash', [takDeploy, '--r53ZoneName', zoneName(plan)], { cwd: dir, env: deployEnv({ ...plan, takInfraRef: ref }) });
+    if (r.status !== 0) throw new Error(`deployAllLayers (tak-infra ${ref}) failed with exit code ${r.status}`);
+    console.log(`redeployed with tak-infra ${ref} in ${Math.round((Date.now() - started) / 60000)} minutes`);
+}
+const manifestFile = join(liveDir, 'results', `upgrade-${plan.stack.toLowerCase()}-manifest.json`);
+/** The seed and verify steps run as their own process, with the harness context of the stack's target. */
+function dataStep(kind: 'seed' | 'verify'): number {
+    const args = kind === 'seed' ? ['seed', '--stack', plan.stack] : ['verify', '--expect', toVersion ?? ''];
+    if (kind === 'verify' && !toVersion) { console.error('verify needs --to-version <version the stack must report>'); return 2; }
+    return sh('npx', ['tsx', 'fresh/upgrade-run.ts', ...args, '--manifest', manifestFile], { cwd: liveDir, env: { LIVE_TARGET: targetName(plan) } }).status;
+}
+/** Up on the old ref, seed, redeploy on the new ref, verify, then the suite. The stack stays up. */
+function upgrade(): number {
+    up();
+    if (dataStep('seed') !== 0) { console.error('the seed failed; the stack is still up'); return 1; }
+    redeploy(toRef);
+    const verified = dataStep('verify');
+    const suite = test();
+    return verified !== 0 || suite !== 0 ? 1 : 0;
+}
 function test(): number {
     const filesArg = arg('files') ? ['--files', arg('files')!] : [];
     // compare with the Dev baseline: the differences in outcome and in configuration are the point of the run
@@ -126,6 +158,10 @@ if (command === 'plan') {
     console.log('\nclean-up script that `down` runs after the destroy:\n' + residueScript(plan, { deleteZone: flag('delete-zone') }));
 } else if (command === 'up') {
     up();
+} else if (command === 'seed' || command === 'verify') {
+    process.exit(dataStep(command));
+} else if (command === 'upgrade') {
+    process.exit(upgrade());
 } else if (command === 'test') {
     process.exit(test());
 } else if (command === 'down') {
