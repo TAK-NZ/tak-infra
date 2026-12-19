@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { describe, it } from 'node:test';
 import { parseTarget } from '../lib/targets.ts';
-import { deployEnv, residueScript, targetFor, takInfraContext, validateStack, zoneName, type Plan } from '../fresh/plan.ts';
+import { deployEnv, residueScript, TAKSERVER_ENV, targetFor, takInfraContext, validateStack, zoneName, type Plan } from '../fresh/plan.ts';
 
 const single: Plan = { stack: 'Fresh1', mode: 'single', takInfraRef: 'main', adminEmail: 'admin@tak.nz' };
 const cluster: Plan = { ...single, mode: 'cluster', takInfraRef: 'pull/123/head' };
@@ -63,6 +63,14 @@ describe('fresh plan', () => {
         assert.match(withZone, /delete-hosted-zone/);
         assert.match(withZone, /fresh1\.dev\.tak\.nz/);
         assert.equal(spawnSync('bash', ['-n'], { input: withZone, encoding: 'utf8' }).status, 0);
+    });
+    it('has the three TAK settings of Test and Dev as env file content', () => {
+        const lines = TAKSERVER_ENV.split('\n').filter((l) => l && !l.startsWith('#'));
+        assert.deepEqual(lines, [
+            'TAKSERVER_CoreConfig_Auth_X509useGroupCache=true',
+            'TAKSERVER_CoreConfig_Auth_X509useGroupCacheDefaultActive=true',
+            'TAKSERVER_CoreConfig_Auth_LDAP_AdminGroup=ServerAdmin',
+        ]);
     });
     it('refuses to make a clean-up script for the name of an existing environment', () => {
         assert.throws(() => residueScript({ ...single, stack: 'Demo' }), /existing environment/);
