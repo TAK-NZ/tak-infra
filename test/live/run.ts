@@ -70,11 +70,13 @@ if (files.length === 0) {
 
 const results: ScenarioResult[] = [];
 const stream = run({ files, concurrency: 1, timeout: 900_000, execArgv: ['--import', 'tsx'] });
-stream.on('test:pass', (e) => record(e, 'pass'));
+// a scenario that calls t.skip() at run time ends as a pass event that carries `skip`
+stream.on('test:pass', (e) => record(e, (e as { skip?: unknown }).skip ? 'skip' : 'pass'));
 stream.on('test:fail', (e) => record(e, 'fail'));
 stream.on('test:skip', (e) => record(e, 'skip'));
 
 interface TestEvent {
+    skip?: unknown;
     name: string;
     file?: string;
     details: { type?: string; duration_ms: number; error?: { message?: string; cause?: { message?: string } } };
