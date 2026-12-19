@@ -19,6 +19,20 @@ const RESERVED_STACKS = new Set(['Demo', 'Akl', 'Test', 'Prod']);
 
 export type Mode = 'single' | 'cluster';
 
+/**
+ * The TAK Server settings of a one-off stack, written as `takserver-config.env` into the deploy directory (tak-deploy uploads it
+ * to the config bucket): the same group cache and admin group settings as Test (PDX) and Dev (AKL), so that a fresh stack and
+ * the existing ones differ only where the repository's own code differs (tak-infra#270). It is code, not a file, because the
+ * repository ignores every file called takserver-config.env (those hold secrets).
+ */
+export const TAKSERVER_ENV = [
+    '# set by test/live/fresh: the same settings as Test (PDX) and Dev (AKL)',
+    'TAKSERVER_CoreConfig_Auth_X509useGroupCache=true',
+    'TAKSERVER_CoreConfig_Auth_X509useGroupCacheDefaultActive=true',
+    'TAKSERVER_CoreConfig_Auth_LDAP_AdminGroup=ServerAdmin',
+    '',
+].join('\n');
+
 export interface Plan {
     /** Used in every stack name (`TAK-<stack>-BaseInfra`): a capital letter, then up to 9 letters or digits. */
     stack: string;

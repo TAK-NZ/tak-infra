@@ -12,10 +12,10 @@
  * AWS_PROFILE must be the Dev account. The region defaults to ap-southeast-2 (not the Dev stack's ap-southeast-6, see plan.ts). The destroy runs `cdk destroy`, which some agent shells refuse; run `down` yourself.
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEV_ACCOUNT, deployEnv, PARENT_ZONE, regionOf, residueScript, targetFor, targetName, validateStack, zoneName, type Mode, type Plan } from './plan.ts';
+import { DEV_ACCOUNT, deployEnv, PARENT_ZONE, regionOf, residueScript, TAKSERVER_ENV, targetFor, targetName, validateStack, zoneName, type Mode, type Plan } from './plan.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const liveDir = resolve(here, '..');
@@ -89,7 +89,7 @@ function up(): void {
     const started = Date.now();
     ensureZone();
     // the same Test-aligned TAK settings as Dev (tak-infra#270, drift)
-    copyFileSync(join(here, 'takserver-config.env'), join(dir, 'takserver-config.env'));
+    writeFileSync(join(dir, 'takserver-config.env'), TAKSERVER_ENV);
     const r = sh('bash', [takDeploy, '--r53ZoneName', zoneName(plan)], { cwd: dir, env: deployEnv(plan) });
     if (r.status !== 0) throw new Error(`deployAllLayers failed with exit code ${r.status}`);
     writeFileSync(join(liveDir, 'targets', `${targetName(plan)}.json`), `${JSON.stringify(targetFor(plan), null, 2)}\n`);
