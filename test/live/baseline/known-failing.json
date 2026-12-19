@@ -2,16 +2,16 @@
   {
     "name": "api-admin::file configuration: node-tak reads the upload size limit with Files.config()",
     "reason": "TAK Server 5.9-RELEASE-39 moved the file configuration from /files/api/config (5.9-RELEASE-24) to /Marti/api/files/config (readable by a user without the admin role as well, checked on Dev). node-tak 12.43.0 Files.config() still asks the old path and gets 404. CloudTAK calls it when it checks a TAK Server connection, so adding or patching a server in CloudTAK fails against -39. Found by comparing security-context.xml and FileConfigurationApi of the -24 and -39 bundles.",
-    "link": "none yet: to be filed as a tak-infra issue and against node-tak"
+    "link": "https://github.com/dfpc-coe/node-tak/issues/48"
   },
   {
     "name": "api-files::files: the delete that CloudTAK calls removes the file (DELETE /Marti/sync/delete)",
     "reason": "DELETE /Marti/sync/delete answers 403 and the file stays, for the admin certificate and for a user. TAK Server's security-context.xml (the -24 and the -39 bundle alike) denies DELETE and OPTIONS for every /Marti/** path that has no DELETE rule of its own, and /Marti/sync/delete has none, so it is not a regression of -39. node-tak Files.delete() sends that DELETE and CloudTAK's file delete route (stateless/routes/marti-files.ts) calls it. GET and POST on the same path, and DELETE /Marti/api/files/{hash}, delete the file.",
-    "link": "none yet: to be filed as a tak-infra issue"
+    "link": "https://github.com/dfpc-coe/node-tak/issues/49"
   },
   {
     "name": "api-certificates::bearer-token enrolment: a token that the CloudTAK provider of Authentik issues gets a certificate from the enrolment port",
     "reason": "CloudTAK's first enrolment route after a web login (enrollUserCertificateViaM2M) sends an Authentik access token as a bearer token to /Marti/api/tls/config on port 8446. On Dev the token of the TAK-CloudTAK provider (issuer .../application/o/cloudtak/) is answered with a 302 to the login page, because TAK Server's <oauth><authServer> trusts only the signing key of the TAK-WebTAK provider (issuer is /opt/tak/certs/files/oauth-public-key.pem). The TAK-WebTAK provider itself answers invalid_grant to the client credentials grant for a service account (reason not found), and has no federated providers. CloudTAK logs the failure and falls back to a temporary password, which is covered by 'credentials: the password route of node-tak enrols a user'. Not a TAK Server defect; a deployment question for auth-infra and CloudTAK.",
-    "link": "none yet"
+    "link": "none: not a TAK Server defect; a deployment question for auth-infra and CloudTAK (see the reason)"
   }
 ]

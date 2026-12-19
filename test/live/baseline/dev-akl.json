@@ -1,9 +1,9 @@
 {
-  "runId": "20261218t024739-9a417f",
-  "startedAt": "2026-12-18T02:47:39.089Z",
-  "finishedAt": "2026-12-18T03:06:11.393Z",
+  "runId": "20261219t011735-8cc7b1",
+  "startedAt": "2026-12-19T01:17:35.367Z",
+  "finishedAt": "2026-12-19T01:36:50.095Z",
   "config": {
-    "capturedAt": "2026-12-18T02:47:53.588Z",
+    "capturedAt": "2026-12-19T01:17:49.857Z",
     "target": "dev-akl",
     "takServer": {
       "version": "5.9.39-RELEASE",
@@ -15,12 +15,12 @@
           "api": "3",
           "hostname": "tak.dev.tak.nz"
         },
-        "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e73a659174b-286e-4c22-9770-a7c845824395"
+        "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e737cf2115d-2d01-45c2-b51e-fd157b5d1a97"
       }
     },
     "nodeIdsSeen": [
-      "d94899e4-2328-46a6-8937-ae28c0ba0e738eff0ae8-1a88-4bd9-9efd-58c4539db0e4",
-      "d94899e4-2328-46a6-8937-ae28c0ba0e73a659174b-286e-4c22-9770-a7c845824395"
+      "d94899e4-2328-46a6-8937-ae28c0ba0e7315718679-eb2d-4c4b-b6d1-2814cea673e4",
+      "d94899e4-2328-46a6-8937-ae28c0ba0e737cf2115d-2d01-45c2-b51e-fd157b5d1a97"
     ],
     "clusterMode": true,
     "services": [
@@ -58,7 +58,7 @@
         "mscaTruststorePass": "(redacted)",
         "mscaTemplateName": "TAKClient"
       },
-      "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e73a659174b-286e-4c22-9770-a7c845824395"
+      "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e737cf2115d-2d01-45c2-b51e-fd157b5d1a97"
     },
     "authentication": {
       "version": "3",
@@ -104,7 +104,7 @@
         "postMissionEventsAsPublic": false,
         "softDeleteUsers": true
       },
-      "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e73a659174b-286e-4c22-9770-a7c845824395"
+      "nodeId": "d94899e4-2328-46a6-8937-ae28c0ba0e7315718679-eb2d-4c4b-b6d1-2814cea673e4"
     },
     "taskEnvironment": {
       "ECS_TASK_MEMORY_MB": "8192",
@@ -141,305 +141,320 @@
     {
       "name": "api-admin::connected clients: the subscription list shows a connected client with its uid, protocol and groups",
       "outcome": "pass",
-      "durationMs": 1293
+      "durationMs": 1307
     },
     {
       "name": "api-admin::export: the KML export of a time window is XML and the KMZ export is a zip",
       "outcome": "pass",
-      "durationMs": 1638
+      "durationMs": 1775
     },
     {
       "name": "api-admin::file configuration: node-tak reads the upload size limit with Files.config()",
       "outcome": "fail",
-      "durationMs": 529,
+      "durationMs": 527,
       "error": "404 TAK Server resource not found"
     },
     {
       "name": "api-admin::file configuration: the upload size limit is served at /Marti/api/files/config",
       "outcome": "pass",
-      "durationMs": 514
+      "durationMs": 521
     },
     {
       "name": "api-admin::groups: the list holds the anonymous group, and an update that changes nothing leaves the groups as they are",
       "outcome": "pass",
-      "durationMs": 1813
+      "durationMs": 1721
     },
     {
       "name": "api-admin::injectors: an injector is created, listed and read, and deleted (the server wraps the text in an element)",
       "outcome": "pass",
-      "durationMs": 2847
+      "durationMs": 3072
     },
     {
       "name": "api-admin::repeaters: the list answers and deleting an unknown repeater does not fail",
       "outcome": "pass",
-      "durationMs": 1045
+      "durationMs": 1029
     },
     {
       "name": "api-admin::video: a connection is created, listed, read, changed and deleted",
       "outcome": "pass",
-      "durationMs": 4798
+      "durationMs": 4782
     },
     {
       "name": "api-certificates::bearer-token enrolment: a token that the CloudTAK provider of Authentik issues gets a certificate from the enrolment port",
       "outcome": "fail",
-      "durationMs": 9813,
-      "error": "tls/config answered 302 for zz-scenario-20261218t024739-9a417f-cert-bearer"
+      "durationMs": 11956,
+      "error": "tls/config answered 302 for zz-scenario-20261219t011735-8cc7b1-cert-bearer"
     },
     {
       "name": "api-certificates::certificate list: the certificates of a user are listed with their user name, active and not revoked",
       "outcome": "pass",
-      "durationMs": 9530
+      "durationMs": 9149
     },
     {
       "name": "api-certificates::certificate status: the admin certificate is accepted, and a user certificate is known, not revoked and not expired",
       "outcome": "pass",
-      "durationMs": 9349
+      "durationMs": 9360
     },
     {
       "name": "api-certificates::credentials: the password route of node-tak enrols a user and returns a certificate, a chain and a key",
       "outcome": "pass",
-      "durationMs": 8276
+      "durationMs": 8129
     },
     {
       "name": "api-certificates::revocation: a revoked certificate is reported as revoked, is listed as revoked, and no longer opens the API",
       "outcome": "pass",
-      "durationMs": 30203
+      "durationMs": 29998
     },
     {
       "name": "api-cluster::contacts and clients: a client connected through one node is listed through both nodes",
       "outcome": "pass",
-      "durationMs": 4045
+      "durationMs": 4568
     },
     {
       "name": "api-cluster::files: a file uploaded through one node is listed and downloaded through both",
       "outcome": "pass",
-      "durationMs": 4144
+      "durationMs": 3677
     },
     {
       "name": "api-cluster::missions: a mission written through one node is read and changed through the other",
       "outcome": "pass",
-      "durationMs": 11665
+      "durationMs": 10218
     },
     {
       "name": "api-excheck::template files: a template stored as a file is listed by the file manager, attached to the templates mission and removed",
       "outcome": "pass",
-      "durationMs": 3924
+      "durationMs": 4004
     },
     {
       "name": "api-excheck::templates and checklists: create a template, start a checklist from it, change its tasks, stop and remove both",
       "outcome": "pass",
-      "durationMs": 9064
+      "durationMs": 9337
     },
     {
       "name": "api-files::data packages: a package uploaded for the public list is found by its hash, then removed",
       "outcome": "pass",
-      "durationMs": 1049
+      "durationMs": 1065
     },
     {
       "name": "api-files::files: a file downloads with the content that was uploaded, and the same direct path serves it by hash",
       "outcome": "pass",
-      "durationMs": 2059
+      "durationMs": 2075
     },
     {
       "name": "api-files::files: a file is removed by the admin delete and then cannot be downloaded",
       "outcome": "pass",
-      "durationMs": 1554
+      "durationMs": 1566
     },
     {
       "name": "api-files::files: an uploaded file is listed by the file manager with its keywords, which can be changed, and its expiry set",
       "outcome": "pass",
-      "durationMs": 3136
+      "durationMs": 3201
     },
     {
       "name": "api-files::files: the delete that CloudTAK calls removes the file (DELETE /Marti/sync/delete)",
       "outcome": "fail",
-      "durationMs": 1051,
+      "durationMs": 1101,
       "error": "Status Code: 403"
     },
     {
       "name": "api-files::files: the other methods on the delete path remove the file (GET and POST), recorded as they are",
       "outcome": "pass",
-      "durationMs": 3124
+      "durationMs": 3117
     },
     {
       "name": "api-files::mission package: a package sent as a stream adds its CoT to the mission, and the CoT can be put in a layer",
       "outcome": "pass",
-      "durationMs": 5041
+      "durationMs": 5128
+    },
+    {
+      "name": "auth-rejection::a certificate that no CA of the server issued: the CoT port and the API port refuse the connection",
+      "outcome": "pass",
+      "durationMs": 1017
+    },
+    {
+      "name": "auth-rejection::control: a client with the admin certificate stays connected on the CoT port and the API port",
+      "outcome": "pass",
+      "durationMs": 8683
+    },
+    {
+      "name": "auth-rejection::no client certificate: the CoT port and the API port refuse the connection",
+      "outcome": "pass",
+      "durationMs": 988
     },
     {
       "name": "cot-store::chat: a GeoChat message reaches a second connection with its text intact",
       "outcome": "pass",
-      "durationMs": 1507
+      "durationMs": 1506
     },
     {
       "name": "cot-store::delete task: the delete is delivered to other clients (the stored latest CoT stays; recorded as it is)",
       "outcome": "pass",
-      "durationMs": 8269
+      "durationMs": 8387
     },
     {
       "name": "cot-store::extensions: an unknown element inside <detail> with attributes, nesting and escaped text comes back unchanged",
       "outcome": "pass",
-      "durationMs": 2027
+      "durationMs": 2238
     },
     {
       "name": "cot-store::large CoT: a CoT with 150 KB of remarks is stored and delivered whole",
       "outcome": "pass",
-      "durationMs": 3523
+      "durationMs": 3827
     },
     {
       "name": "cot-store::position: a moving client is stored with its latest position, and the history keeps both positions",
       "outcome": "pass",
-      "durationMs": 3697
+      "durationMs": 3722
     },
     {
       "name": "cot-store::queries: the situational awareness query lists a recent client, and the client and contact lists show it",
       "outcome": "pass",
-      "durationMs": 3480
+      "durationMs": 3540
     },
     {
       "name": "datasync-content::CoT stream: a CoT with <marti><dest mission> on the TLS port is added to the mission",
       "outcome": "pass",
-      "durationMs": 4122
+      "durationMs": 4080
     },
     {
       "name": "datasync-content::CoT stream: the same CoT is not added when the client uid is not subscribed to the mission",
       "outcome": "pass",
-      "durationMs": 13978
+      "durationMs": 14049
     },
     {
       "name": "datasync-content::CoT stream: the same CoT is not added when the connection did not announce its client uid",
       "outcome": "pass",
-      "durationMs": 12504
+      "durationMs": 12511
     },
     {
       "name": "datasync-content::detach: a CoT removed from the mission leaves it, and the changes feed shows it squashed or in full",
       "outcome": "pass",
-      "durationMs": 7110
+      "durationMs": 7105
     },
     {
       "name": "datasync-content::files: a file is uploaded, attached to the mission by hash, downloaded and detached",
       "outcome": "pass",
-      "durationMs": 4049
+      "durationMs": 3967
     },
     {
       "name": "datasync-content::latest CoT and contacts: the mission returns the stored CoT of its uids",
       "outcome": "pass",
-      "durationMs": 4911
+      "durationMs": 4927
     },
     {
       "name": "datasync-content::live notification: a subscriber that is connected is told when a CoT is added to the mission",
       "outcome": "pass",
-      "durationMs": 7844
+      "durationMs": 7840
     },
     {
       "name": "datasync-content::Mission Package: a package with a changes.json adds a CoT to the mission",
       "outcome": "pass",
-      "durationMs": 1275
+      "durationMs": 1389
     },
     {
       "name": "datasync-content::REST add by uid: the node-tak SDK call (no creatorUid) answers 200 and adds nothing (known behaviour of the SDK call)",
       "outcome": "pass",
-      "durationMs": 10536
+      "durationMs": 10602
     },
     {
       "name": "datasync-content::REST add by uid: the uid is added when the call carries creatorUid",
       "outcome": "pass",
-      "durationMs": 2356
+      "durationMs": 2469
     },
     {
       "name": "datasync-groups::cluster: a mission created through one node is read, changed and deleted through the other",
       "outcome": "pass",
-      "durationMs": 6151
+      "durationMs": 4672
     },
     {
       "name": "datasync-groups::group rules: a user in the group reads the mission and sees it in the list",
       "outcome": "pass",
-      "durationMs": 1830
+      "durationMs": 1801
     },
     {
       "name": "datasync-groups::group rules: a user outside the group cannot add a CoT to the mission, and a user in the group can",
       "outcome": "pass",
-      "durationMs": 5572
+      "durationMs": 5550
     },
     {
       "name": "datasync-groups::group rules: a user outside the group cannot read, list, subscribe to or change the mission",
       "outcome": "pass",
-      "durationMs": 3653
+      "durationMs": 3652
     },
     {
       "name": "datasync-mission::archive: the mission can be downloaded as an archive",
       "outcome": "pass",
-      "durationMs": 527
+      "durationMs": 534
     },
     {
       "name": "datasync-mission::changes: the changes feed shows the creation of the mission",
       "outcome": "pass",
-      "durationMs": 524
+      "durationMs": 541
     },
     {
       "name": "datasync-mission::invitations: invite a client, list the invitation for it and for the mission, then withdraw it",
       "outcome": "pass",
-      "durationMs": 2616
+      "durationMs": 2632
     },
     {
       "name": "datasync-mission::layers: a group with a layer in it can be created, read, renamed, moved and deleted",
       "outcome": "pass",
-      "durationMs": 6339
+      "durationMs": 6320
     },
     {
       "name": "datasync-mission::logs: a log entry is created, changed and deleted, and shows in the mission",
       "outcome": "pass",
-      "durationMs": 3353
+      "durationMs": 3351
     },
     {
       "name": "datasync-mission::mission: a mission with the owner role is hidden from the plain list and shown with defaultRole=true",
       "outcome": "pass",
-      "durationMs": 1785
+      "durationMs": 1897
     },
     {
       "name": "datasync-mission::mission: a password protects the mission, it is needed to read it, and removing it opens the mission again",
       "outcome": "pass",
-      "durationMs": 5327
+      "durationMs": 5316
     },
     {
       "name": "datasync-mission::mission: create, read by name and by guid, list, update and delete",
       "outcome": "pass",
-      "durationMs": 5387
+      "durationMs": 5312
     },
     {
       "name": "datasync-mission::mission: keywords are set and read back",
       "outcome": "pass",
-      "durationMs": 1678
+      "durationMs": 1739
     },
     {
       "name": "datasync-mission::mission: the plain mission list can lag after a password is removed (recorded, not asserted)",
       "outcome": "pass",
-      "durationMs": 33448
+      "durationMs": 33523
     },
     {
       "name": "datasync-mission::properties: set, get, list with a prefix, delete one and delete all",
       "outcome": "pass",
-      "durationMs": 9582
+      "durationMs": 9714
     },
     {
       "name": "datasync-mission::subscription: a role below the default role of a mission without a password is refused",
       "outcome": "pass",
-      "durationMs": 1060
+      "durationMs": 1071
     },
     {
       "name": "datasync-mission::subscription: subscribe, list, read the role, unsubscribe",
       "outcome": "pass",
-      "durationMs": 4803
+      "durationMs": 4750
     },
     {
       "name": "datasync-mission::subscription: the role of a subscriber can be raised and lowered back to the default, and removeUser removes it",
       "outcome": "pass",
-      "durationMs": 6555
+      "durationMs": 6641
     },
     {
       "name": "smoke::cleanup: a mission made by the suite is removed by the cleanup step",
       "outcome": "pass",
-      "durationMs": 2466
+      "durationMs": 2878
     },
     {
       "name": "smoke::CoT: a client connects on the CoT port and the server answers the ping",
@@ -449,17 +464,17 @@
     {
       "name": "smoke::CoT: a position report is stored and readable through the API",
       "outcome": "pass",
-      "durationMs": 1123
+      "durationMs": 1122
     },
     {
       "name": "smoke::REST: the admin certificate sees the __ANON__ group",
       "outcome": "pass",
-      "durationMs": 508
+      "durationMs": 511
     },
     {
       "name": "smoke::REST: the version call answers with the server version",
       "outcome": "pass",
-      "durationMs": 519
+      "durationMs": 520
     },
     {
       "name": "smoke::REST: the version config names a node",
@@ -469,32 +484,32 @@
     {
       "name": "smoke::SDK: node-tak lists missions with the admin certificate",
       "outcome": "pass",
-      "durationMs": 541
+      "durationMs": 537
     },
     {
       "name": "users::authorisation: a user without the admin role is refused the admin calls",
       "outcome": "pass",
-      "durationMs": 1595
+      "durationMs": 1691
     },
     {
       "name": "users::cleanup: users and groups made by the suite are deleted from Authentik",
       "outcome": "pass",
-      "durationMs": 15117
+      "durationMs": 17077
     },
     {
       "name": "users::CoT routing: a position report reaches a user in the same group and not a user in another group",
       "outcome": "pass",
-      "durationMs": 10019
+      "durationMs": 10025
     },
     {
       "name": "users::enrolment: a user that does not exist is refused",
       "outcome": "pass",
-      "durationMs": 2721
+      "durationMs": 2806
     },
     {
       "name": "users::enrolment: a wrong password is refused and no certificate is issued",
       "outcome": "pass",
-      "durationMs": 2172
+      "durationMs": 2229
     },
     {
       "name": "users::enrolment: the certificate has the user name, a chain and a validity that has started",
@@ -509,12 +524,12 @@
     {
       "name": "users::groups: each user sees exactly the groups it is in",
       "outcome": "pass",
-      "durationMs": 1544
+      "durationMs": 1532
     },
     {
       "name": "users::groups: moving a user from one group to another changes what its certificate sees",
       "outcome": "pass",
-      "durationMs": 295194
+      "durationMs": 292959
     }
   ],
   "coverage": {
@@ -816,52 +831,52 @@
       "/Marti/api/certadmin/cert": [
         "users"
       ],
-      "/Marti/api/cot/xml/zz-scenario-20261218t024739-9a417f-attach-poi": [
+      "/Marti/api/cot/xml/zz-scenario-20261219t011735-8cc7b1-attach-poi": [
         "datasync-content"
       ],
-      "/Marti/api/cot/xml/zz-scenario-20261218t024739-9a417f-big": [
+      "/Marti/api/cot/xml/zz-scenario-20261219t011735-8cc7b1-big": [
         "cot-store"
       ],
-      "/Marti/api/cot/xml/zz-scenario-20261218t024739-9a417f-del": [
+      "/Marti/api/cot/xml/zz-scenario-20261219t011735-8cc7b1-del": [
         "cot-store"
       ],
-      "/Marti/api/cot/xml/zz-scenario-20261218t024739-9a417f-ext": [
+      "/Marti/api/cot/xml/zz-scenario-20261219t011735-8cc7b1-ext": [
         "cot-store"
       ],
-      "/Marti/api/cot/xml/zz-scenario-20261218t024739-9a417f-noannounce-poi": [
+      "/Marti/api/cot/xml/zz-scenario-20261219t011735-8cc7b1-noannounce-poi": [
         "datasync-content"
       ],
-      "/Marti/api/cot/xml/zz-scenario-20261218t024739-9a417f-nosub-poi": [
+      "/Marti/api/cot/xml/zz-scenario-20261219t011735-8cc7b1-nosub-poi": [
         "datasync-content"
       ],
-      "/Marti/api/cot/xml/zz-scenario-20261218t024739-9a417f-pos": [
+      "/Marti/api/cot/xml/zz-scenario-20261219t011735-8cc7b1-pos": [
         "cot-store"
       ],
-      "/Marti/api/cot/xml/zz-scenario-20261218t024739-9a417f-sdkattach-poi": [
+      "/Marti/api/cot/xml/zz-scenario-20261219t011735-8cc7b1-sdkattach-poi": [
         "datasync-content"
       ],
-      "/Marti/api/cot/xml/zz-scenario-20261218t024739-9a417f-smoke-pli": [
+      "/Marti/api/cot/xml/zz-scenario-20261219t011735-8cc7b1-smoke-pli": [
         "smoke"
       ],
-      "/Marti/api/excheck/6010865b-6e0a-458c-b19f-a50f85cee07d/stop": [
-        "api-excheck"
-      ],
-      "/Marti/api/excheck/checklist/6010865b-6e0a-458c-b19f-a50f85cee07d/task/6010865b-6e0a-458c-b19f-a50f85cee07d-t9": [
-        "api-excheck"
-      ],
       "/Marti/api/excheck/checklist/active": [
+        "api-excheck"
+      ],
+      "/Marti/api/excheck/checklist/f1b2a96c-e425-4621-8be2-bfa2e076a407/task/f1b2a96c-e425-4621-8be2-bfa2e076a407-t9": [
+        "api-excheck"
+      ],
+      "/Marti/api/excheck/f1b2a96c-e425-4621-8be2-bfa2e076a407/stop": [
         "api-excheck"
       ],
       "/Marti/api/excheck/template": [
         "api-excheck"
       ],
-      "/Marti/api/excheck/template/zz-scenario-20261218t024739-9a417f-excheck-template": [
+      "/Marti/api/excheck/template/zz-scenario-20261219t011735-8cc7b1-excheck-template": [
         "api-excheck"
       ],
-      "/Marti/api/excheck/zz-scenario-20261218t024739-9a417f-excheck-template/start": [
+      "/Marti/api/excheck/zz-scenario-20261219t011735-8cc7b1-excheck-template/start": [
         "api-excheck"
       ],
-      "/Marti/api/files/09688031c2bc259fec784eff107f8a30571e160e2ccc2cd40776519791c41160": [
+      "/Marti/api/files/53c9229032a69e840b9aa8d755429947dca35e0ca4af496d39edc183425fb5e7": [
         "api-excheck"
       ],
       "/Marti/api/files/config": [
@@ -875,28 +890,28 @@
         "datasync-groups",
         "users"
       ],
-      "/Marti/api/missions/6010865b-6e0a-458c-b19f-a50f85cee07d": [
-        "api-excheck"
-      ],
-      "/Marti/api/missions/6010865b-6e0a-458c-b19f-a50f85cee07d/subscription": [
-        "api-excheck"
-      ],
       "/Marti/api/missions/exchecktemplates": [
         "api-excheck"
       ],
       "/Marti/api/missions/exchecktemplates/contents": [
         "api-excheck"
       ],
-      "/Marti/api/missions/test-scenario-20261218t024739-9a417f-grp-cluster": [
+      "/Marti/api/missions/f1b2a96c-e425-4621-8be2-bfa2e076a407": [
+        "api-excheck"
+      ],
+      "/Marti/api/missions/f1b2a96c-e425-4621-8be2-bfa2e076a407/subscription": [
+        "api-excheck"
+      ],
+      "/Marti/api/missions/test-scenario-20261219t011735-8cc7b1-grp-cluster": [
         "datasync-groups"
       ],
-      "/Marti/api/missions/test-scenario-20261218t024739-9a417f-shared/contents": [
+      "/Marti/api/missions/test-scenario-20261219t011735-8cc7b1-shared/contents": [
         "datasync-content"
       ],
-      "/Marti/api/missions/test-scenario-20261218t024739-9a417f-shared/contents/missionpackage": [
+      "/Marti/api/missions/test-scenario-20261219t011735-8cc7b1-shared/contents/missionpackage": [
         "datasync-content"
       ],
-      "/Marti/api/missions/test-scenario-20261218t024739-9a417f-smoke-cleanup": [
+      "/Marti/api/missions/test-scenario-20261219t011735-8cc7b1-smoke-cleanup": [
         "smoke"
       ],
       "/Marti/api/security/config": [

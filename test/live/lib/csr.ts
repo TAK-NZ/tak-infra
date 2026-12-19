@@ -1,4 +1,4 @@
-import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
+import { createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 
 /**
  * A key pair and a PKCS#10 certificate signing request built with Node's crypto module and a small
@@ -70,4 +70,33 @@ export function createCsr(subject: Subject): KeyAndCsr {
         tlv(0x03, Buffer.concat([Buffer.from([0]), signature])), // BIT STRING with 0 unused bits
     );
     return { privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, csr: pemOf('CERTIFICATE REQUEST', request) };
+}
+
+const utcTime = (d: Date): Buffer => tlv(0x17, Buffer.from(`${d.toISOString().slice(2, 19).replace(/[-:T]/g, '')}Z`, 'ascii'));
+/**
+ * A self-signed X.509 v3 certificate (RSA 2048, SHA-256, valid from one hour ago) with its private key, for the scenarios that
+ * present a certificate that no CA of the server issued. It is its own issuer, so it belongs to no chain that TAK Server trusts.
+ */
+export function createSelfSignedCertificate(commonName: string, days = 1): { cert: string; key: string } {
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const key = createPrivateKey(privateKey.export({ type: 'pkcs8', format: 'pem' }));
+    const name = seq(rdn(OID.CN, commonName));
+    const algorithm = seq(oid(OID.sha256WithRSA), Buffer.from([0x05, 0x00]));
+    const serial = randomBytes(8);
+    serial[0] &= 0x7f; // positive INTEGER
+    if (serial[0] === 0) serial[0] = 1;
+    const notBefore = new Date(Date.now() - 3_600_000);
+    const notAfter = new Date(Date.now() + days * 86_400_000);
+    const tbs = seq(
+        tlv(0xa0, tlv(0x02, Buffer.from([2]))), // version 3
+        tlv(0x02, serial),
+        algorithm,
+        name, // issuer
+        seq(utcTime(notBefore), utcTime(notAfter)),
+        name, // subject
+        publicKey.export({ type: 'spki', format: 'der' }),
+    );
+    const signature = sign('sha256', tbs, key);
+    const cert = seq(tbs, algorithm, tlv(0x03, Buffer.concat([Buffer.from([0]), signature])));
+    return { cert: pemOf('CERTIFICATE', cert), key: privateKey.export({ type: 'pkcs8', format: 'pem' }) as string };
 }
