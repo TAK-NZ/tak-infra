@@ -154,11 +154,12 @@ Each entry holds a map of every cache descriptor, about 1.2 MB at 4,700 caches, 
 
 - Dev (AKL) is a cluster and Test (PDX) is not, and their settings differ (for example `x509useGroupCache`). The report records them so that results are compared only with a baseline from the same setup.
 - The suite runs from a machine with AWS access and reaches the TAK Server through its public name. Dev uses a Let's Encrypt staging certificate, so the server certificate is not verified (`serverCertificate: skip-verify`).
-- Not covered yet: the web login of CloudTAK itself, user management, iconsets, the SDK methods CloudTAK never calls, and runs against a stack built from nothing (#270). `npm run coverage` shows the current gap. `npm run coverage` shows the current gap.
+- Not covered yet: federation between two TAK Servers, the WebTAK/OIDC login round trip, the TAK-GPT bot (it is in TAK-NZ/ai-infra, so those scenarios wait for TAK-NZ/ai-infra#9), the web login of CloudTAK itself, user management, iconsets, the SDK methods that CloudTAK never calls, an upgrade-path run (deploy the previous version, seed data, upgrade, check the data survived; #270) and Test (PDX) as a target (it is not on the allow-list). `npm run coverage` shows the current gap in CloudTAK's calls.
+- The design document that preceded the suite (`docs/roadmap/SCENARIO_TEST_SUITE_PROPOSAL.md`, with its CI stage and static test identities) is gone: what it proposed is built, differently where this page says so (a manual suite with per-run Authentik users, not a CI stage with static identities).
 
 ## Fresh stacks (tak-infra#270)
 
-`test/live/fresh/` builds a one-off stack in the Dev account, runs the suite against it, and tears it down. It uses [tak-deploy](https://github.com/TAK-NZ/tak-deploy) (`deployAllLayers`) for the layer order and needs its environment overrides (`TAK_DEPLOY_*`, tak-deploy#33).
+`test/live/fresh/` builds a one-off stack in the Dev account, runs the suite against it, and tears it down. It uses [tak-deploy](https://github.com/TAK-NZ/tak-deploy) (`deployAllLayers`) for the layer order and needs its environment overrides (`TAK_DEPLOY_*`, tak-deploy#33, merged).
 
 ```bash
 cd test/live
