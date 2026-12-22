@@ -1,10 +1,13 @@
 <?xml version='1.0' standalone='yes'?>
 <preferences>
-    <!-- TAK.NZ Standard ATAK Device Profile Settings -->
+    <!-- TAK.NZ Standard ATAK Device Profile Settings: the file of the ENROLLMENT profile -->
+    <!-- Applied once, when a device enrols. It holds the defaults that a user may change afterwards, and the enforced settings -->
+    <!-- The enforced settings are repeated in connection_config.pref (the CONNECTION profile): ATAK writes every setting of an -->
+    <!-- imported file again each time the profile changes, so only what must stay as it is belongs there (docs/DEVICE_PROFILES.md) -->
     <!-- Enables centralized administration and security management -->
     <preference version="1" name="com.atakmap.app_preferences">
         <!-- Allow server to push device profile updates (certificates, settings) -->
-        <!-- Crucial for centralized administration and security -->
+        <!-- Crucial for centralized administration and security. Enforced: also in connection_config.pref -->
         <entry key="deviceProfileEnableOnConnect" class="class java.lang.Boolean">true</entry>
         
         <!-- Show server connection status widget on map -->

@@ -11,7 +11,7 @@
 # persistent, user-deletable "Data Package" with none of the delete
 # protection. See docs/DEVICE_PROFILES.md for the settings that the standard profile carries.
 #
-# This script uploads RAW content files directly (config.pref, an icon-set
+# This script uploads RAW content files directly (a .pref settings file, an icon-set
 # zip, individual map source .xml files, plugin .apk + plugin.xml, terrain
 # .json manifests, etc.) -- never pre-built Mission Package .zip files.
 #
@@ -24,7 +24,7 @@
 #
 # To push the standard settings to an environment (Demo, Test) without looking up the certificate, the passphrase and the
 # addresses, use push-device-profiles.sh --env <name>: it finds them from the stack and calls this script for the Enrollment
-# and the Connection profile. generate-config-pref.sh only writes config.pref.
+# and the Connection profile. generate-config-pref.sh only writes the settings files.
 #
 # Usage:
 #   upload-device-profile.sh --server <url>
@@ -44,7 +44,7 @@
 # certificate only names "takserver": --server https://takserver:8443 --connect-to takserver:8443:tak.demo.tak.nz:8443.
 # push-device-profiles.sh does this by itself.
 #
-# --update-server-url fills in @UPDATE_SERVER_URL@ in the files you upload. standard-settings/config.pref has it in the
+# --update-server-url fills in @UPDATE_SERVER_URL@ in the files you upload. standard-settings/enrollment_config.pref and connection_config.pref have it in the
 # ATAK update server settings (atakUpdateServerUrl), because the address differs per stack: use the address your devices
 # use for their TAK Server (the host of the connection, not necessarily the one of --server) with the port 8443 and the path
 # /update, e.g. https://ops.demo.tak.nz:8443/update (docs/UPDATE_CONTENT.md). A file with the placeholder is refused without
@@ -78,14 +78,14 @@
 #   ./upload-device-profile.sh --server https://tak.demo.tak.nz:8443 \
 #     --cert /opt/tak/certs/files/admin.pem --key /opt/tak/certs/files/admin.key \
 #     --profile TAK-NZ-Enrollment --type Enrollment --all-groups \
-#     standard-settings/config.pref
+#     standard-settings/enrollment_config.pref
 #
-#   # The same, with the ATAK update server of the stack (fills in @UPDATE_SERVER_URL@ of config.pref)
+#   # The same, with the ATAK update server of the stack (fills in @UPDATE_SERVER_URL@ of the settings file)
 #   ./upload-device-profile.sh --server https://tak.demo.tak.nz:8443 \
 #     --cert /opt/tak/certs/files/admin.pem --key /opt/tak/certs/files/admin.key \
 #     --update-server-url https://ops.demo.tak.nz:8443/update \
 #     --profile TAK-NZ-Enrollment --type Enrollment --all-groups \
-#     standard-settings/config.pref
+#     standard-settings/enrollment_config.pref
 #
 #   # Push every map source .xml in a maps-package template directory, plus
 #   # an icon set zip and a terrain manifest, to the connection profile
