@@ -14,6 +14,8 @@ A device gets the Enrollment profile once, when it enrols. A device that is enro
 
 A device that was enrolled before `deviceProfileEnableOnConnect` was on never asks for the Connection profile, so a Connection profile cannot switch that setting on for it: turn it on once by hand, or import a `config.pref` made with `generate-config-pref.sh`, or enrol the device again. `push-device-profiles.sh` therefore updates both.
 
+**An import overwrites what the user changed.** ATAK writes every setting of an imported pref file, without asking and without comparing it with the current value. TAK Server sends all files of a profile again whenever any file of that profile is added, replaced or removed (the profile's `updated` time changes). With the same `config.pref` in the Connection profile, a change to the map sources or any other file of that profile resets each enrolled user's own choices (units, coordinate format, North reference, starting map layer) to our values at the next ATAK start. The locked settings are not affected, because users cannot change those.
+
 ## What `config.pref` sets
 
 | Setting | Key | Value |
