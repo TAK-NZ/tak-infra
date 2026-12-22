@@ -11,6 +11,8 @@ import { execFileSync } from 'child_process';
 import * as path from 'path';
 import { Construct } from 'constructs';
 import {
+  aws_cloudwatch as cloudwatch,
+  aws_cloudwatch_actions as cwActions,
   aws_ec2 as ec2,
   aws_efs as efs,
   aws_events as events,
@@ -18,11 +20,13 @@ import {
   aws_lambda as lambda,
   aws_logs as logs,
   aws_secretsmanager as secretsmanager,
+  aws_sns as sns,
   AssetHashType,
   BundlingOutput,
   DockerImage,
   Duration,
   RemovalPolicy,
+  Stack,
 } from 'aws-cdk-lib';
 import { ContextEnvironmentConfig } from '../stack-config';
 
@@ -36,6 +40,8 @@ export interface UpdateContentSyncProps {
   accessPoint: efs.IAccessPoint;
   settings: NonNullable<ContextEnvironmentConfig['takserver']['updateServerContent']>;
   removalPolicy: RemovalPolicy;
+  /** Where the alarms notify (`alerting.topicArn`). Unset: the alarms exist and notify nobody. */
+  alertTopic?: sns.ITopic;
 }
 
 export type UpdateContentSettings = Required<NonNullable<ContextEnvironmentConfig['takserver']['updateServerContent']>>;
@@ -90,6 +96,8 @@ export function compileSyncFunction(outputDir: string): void {
 export class UpdateContentSync extends Construct {
   public readonly fn: lambda.Function;
   public readonly logGroup: logs.LogGroup;
+  public readonly errorsAlarm: cloudwatch.Alarm;
+  public readonly missingRunAlarm: cloudwatch.Alarm;
 
   constructor(scope: Construct, id: string, props: UpdateContentSyncProps) {
     super(scope, id);
@@ -163,5 +171,40 @@ export class UpdateContentSync extends Construct {
       schedule: events.Schedule.cron({ minute: '0', hour: String(settings.hourUtc) }),
       targets: [new eventsTargets.LambdaFunction(this.fn)],
     });
+
+    // Alarms. They exist with or without a topic; the notification is added only when one is given.
+    const alarmName = (suffix: string): string => `${Stack.of(this).stackName}-UpdateContentSync-${suffix}`;
+    // The function throws when a plugin cannot be synced and when the tak.gov link is dead (docs/UPDATE_CONTENT.md, "Linking again"),
+    // and an account with no link at all is a successful skip: so one error is something to look at. An hour is a period that
+    // holds a daily run; nothing is also fine, so missing data does not breach.
+    this.errorsAlarm = new cloudwatch.Alarm(this, 'ErrorsAlarm', {
+      alarmName: alarmName('Errors'),
+      alarmDescription: 'The ATAK update content sync failed: a plugin could not be synced, or the tak.gov link is no longer valid '
+        + '(docs/UPDATE_CONTENT.md, "Linking again"). The log group is the stack output UpdateContentSyncLogGroup.',
+      metric: this.fn.metricErrors({ period: Duration.hours(1), statistic: 'Sum' }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    // The run that never happens makes no Errors: a deleted or disabled schedule, or a function that is gone. No invocation in two
+    // days in a row (the function runs once a day) is a breach, so missing data breaches. A new stack has no data until the first run
+    // and shows this alarm until then (docs/UPDATE_CONTENT.md, step 3: run the Lambda once).
+    this.missingRunAlarm = new cloudwatch.Alarm(this, 'MissingRunAlarm', {
+      alarmName: alarmName('NoRun'),
+      alarmDescription: 'The ATAK update content sync has not run for two days: the daily schedule or the function is broken, or in a new '
+        + 'stack the Lambda has not been run once yet (docs/UPDATE_CONTENT.md, step 3).',
+      metric: this.fn.metricInvocations({ period: Duration.days(1), statistic: 'Sum' }),
+      threshold: 1,
+      evaluationPeriods: 2,
+      datapointsToAlarm: 2,
+      comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+    });
+    if (props.alertTopic) {
+      // No OK action: an hour after a failed run the Errors alarm is OK again with nothing fixed, which would read as a recovery.
+      this.errorsAlarm.addAlarmAction(new cwActions.SnsAction(props.alertTopic));
+      this.missingRunAlarm.addAlarmAction(new cwActions.SnsAction(props.alertTopic));
+    }
   }
 }

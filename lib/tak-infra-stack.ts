@@ -11,6 +11,7 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as servicediscovery from 'aws-cdk-lib/aws-servicediscovery';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
+import * as sns from 'aws-cdk-lib/aws-sns';
 
 // Construct imports
 import { TakSecretsManager } from './constructs/secrets-manager';
@@ -30,6 +31,7 @@ import { WebTakOidcSetup } from './constructs/webtak-oidc-setup';
 import { createBaseImportValue, BASE_EXPORT_NAMES, createAuthImportValue, AUTH_EXPORT_NAMES } from './cloudformation-imports';
 import { ContextEnvironmentConfig } from './stack-config';
 import { validateEnvType, validateStackName } from './utils';
+import { validateAlertTopicArn } from './utils/alerting';
 import type { InfrastructureConfig, NetworkConfig, StorageConfig, SecretsConfig } from './construct-configs';
 
 export interface TakInfraStackProps extends StackProps {
@@ -161,6 +163,19 @@ export class TakInfraStack extends cdk.Stack {
       efsSecurityGroup: securityGroups.efs
     });
 
+    // Where alarm notifications go: an SNS topic that something outside this stack owns (the landing zone, or base-infra), given as an
+    // ARN (alerting.topicArn, -c alertingTopicArn=...). Unset, the alarms exist and notify nobody.
+    const alertTopicArn = envConfig.alerting?.topicArn;
+    let alarmTopic: sns.ITopic | undefined;
+    if (alertTopicArn) {
+      validateAlertTopicArn(alertTopicArn, this.region);
+      alarmTopic = sns.Topic.fromTopicArn(this, 'AlarmTopic', alertTopicArn);
+    } else if (props.environment === 'prod') {
+      cdk.Annotations.of(this).addWarning(
+        'alerting.topicArn is not set: the alarms of this stack (for example the ATAK update content sync) exist but notify nobody. ' +
+        'Set alerting.topicArn in cdk.json, or -c alertingTopicArn=<ARN of the SNS topic of the landing zone> (docs/PARAMETERS.md).'
+      );
+    }
     // ATAK Update Server content (docs/UPDATE_CONTENT.md): a daily Lambda that writes into the EFS directory that TAK Server
     // serves at /update. Only with takserver.updateServerContent.enabled.
     if (envConfig.takserver.updateServerContent?.enabled && efs.updateContentAccessPoint) {
@@ -169,7 +184,8 @@ export class TakInfraStack extends cdk.Stack {
         efsSecurityGroup: securityGroups.efs,
         accessPoint: efs.updateContentAccessPoint,
         settings: envConfig.takserver.updateServerContent,
-        removalPolicy: envConfig.general.removalPolicy === 'RETAIN' ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY
+        removalPolicy: envConfig.general.removalPolicy === 'RETAIN' ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+        alertTopic: alarmTopic
       });
       new CfnOutput(this, 'UpdateContentSyncFunctionName', {
         value: updateContentSync.fn.functionName,

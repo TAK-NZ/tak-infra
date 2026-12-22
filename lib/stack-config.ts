@@ -168,6 +168,14 @@ export interface ContextEnvironmentConfig {
   /**
    * PKI settings for new stacks (#136, #171, #189).
    */
+  /**
+   * Where alarm notifications are delivered. The destination is owned outside this stack (the landing zone, or base-infra): this is
+   * only its ARN. Unset, the alarms still exist and notify nobody; a prod synth prints a warning. Override: `-c alertingTopicArn=...`.
+   * The topic needs a resource policy that lets `cloudwatch.amazonaws.com` publish from this account (docs/PARAMETERS.md).
+   */
+  alerting?: {
+    topicArn?: string;
+  };
   pki?: {
     /**
      * Root CA and Intermediate CA signing keys in AWS KMS, and the first-boot PKI. `enabled` is true in the

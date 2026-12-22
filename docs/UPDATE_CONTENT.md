@@ -9,6 +9,7 @@ TAK Server serves the plugin APKs that ATAK installs and updates from its App Ma
 | 3 | Run the Lambda once, instead of waiting for 15:00 UTC | [below](#first-sync-and-checks) |
 | 4 | Check that `/update` serves the plugins | [below](#first-sync-and-checks) |
 | 5 | Point the devices at it: push the settings to the device profiles with `scripts/deviceprofiles/push-device-profiles.sh --env <name>` ([below](#pushing-the-settings-to-devices)), or on one device in ATAK: Settings, TAK Package MGMT, Update Server, quick configure, pick the TAK Server | your computer, or ATAK |
+| 6 | Optional: set `alerting.topicArn`, so the two [alarms](#alarms) notify someone | `cdk.json` |
 To switch the feature off for one deployment: `--context updateServerContentEnabled=false`.
 ## Linking a tak.gov account
 ### What this is and why it is manual
@@ -189,6 +190,16 @@ EventBridge (daily) -> Lambda in the VPC --writes--> EFS access point /opt/tak/w
 
 The scripts in `scripts/update-content/` read the same block (`--cdk-profile` picks the profile, default `dev-test`), so `link.ts` and `sync.ts` need no `--secret-id` or `--versions` unless you want another value.
 The description of a plugin comes from tak.gov unless `description` is set.
+## Alarms
+The stack adds two CloudWatch alarms for the function. They exist whether or not a destination is configured; with one, they notify it.
+
+| Alarm | Fires when | What to do |
+|---|---|---|
+| `<stack>-UpdateContentSync-Errors` | The function reported at least one error within an hour: a plugin could not be synced, or the tak.gov link is no longer valid | Read the log group (`UpdateContentSyncLogGroup`). A dead link: [Linking again](#linking-again) |
+| `<stack>-UpdateContentSync-NoRun` | The function was not invoked in either of the last two days (it runs once a day): the schedule is disabled or deleted, or the function is gone | Check the EventBridge rule and the function. In a **new stack** this alarm shows until the Lambda has run once: that is step 3 of [Set up a stack](#set-up-a-stack) |
+
+Where the notifications go: `alerting.topicArn` in `cdk.json` (or `-c alertingTopicArn=<arn>`), the ARN of an SNS topic that the landing zone or base-infra owns. The stack does not create the topic. The topic must be in the region of the stack, and its resource policy must let CloudWatch publish from this account (the statement is in `docs/PARAMETERS.md`). Without it the alarms still change state and keep their history in the CloudWatch console, and nobody is told; a prod synth prints a warning. Notification is on ALARM only: an hour after a failed run the Errors alarm is back to OK with nothing fixed, which would read as a recovery. An account that was never linked is a successful skip and fires neither alarm.
+
 ## Trying the sync without deploying
 `scripts/update-content/sync.ts` runs the same code against a local folder, with the real link in Secrets Manager (and so rotates the token; see [A link has one user](#a-link-has-one-user)):
 ```bash
@@ -197,6 +208,6 @@ npx ts-node scripts/update-content/sync.ts --dir /tmp/update-content
 ## Limits
 - TAK Server remembers a file it has served. After that file is deleted (a pruned APK, or a folder removed by hand), a request for that exact path answers 500 instead of 404 until the TAK Server task restarts (seen on Test (PDX) after the old two-number folders were removed). A file that is replaced, as an index is, is served fresh. ATAK only asks for paths that the current index lists, so this has no effect on it.
 - The EFS directory is the only copy. If it is lost, the next run fetches everything again from tak.gov. A plugin that is not on tak.gov would need another source.
-- There is no alarm on the Lambda yet. A failing run shows in the `Errors` metric and in the log group of the function (stack output `UpdateContentSyncLogGroup`); an account that was never linked only shows a warning in the log.
+- A failing run shows in the `Errors` metric, in the alarms below and in the log group of the function (stack output `UpdateContentSyncLogGroup`). An account that was never linked only shows a warning in the log, and no alarm: that is a successful skip.
 - The code is TypeScript in `lambda/update-content-sync/`, compiled with `tsc` while the stack synthesizes (no bundler, no Docker). The Lambda runtime provides the AWS SDK. `npm run clean` removes compiled files beside the sources.
 - Tests: `test/unit/update-content/` (library, file store and lock, the stored login, against a fake tak.gov), `test/unit/update-server-content.test.ts` (the stack), and `test/DeviceProfiles/` (the profile scripts). Checked against live tak.gov with `sync.ts`, and on Test (PDX) with the deployed stack: the Lambda mounted the EFS, reached tak.gov and wrote the folders (three plugins updated, a second run changed nothing), TAK Server served them, and ATAK listed DataSync with its icon. Not checked: two runs at once on a real EFS, a run after the token has been rotated by a failed save, and the import of the settings in `config.pref` from the device profile on a device.
