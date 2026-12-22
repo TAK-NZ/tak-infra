@@ -1,6 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
-import { StackProps, Fn, CfnOutput, Token } from 'aws-cdk-lib';
+import { StackProps, Fn, CfnOutput, Token, RemovalPolicy } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as iam from 'aws-cdk-lib/aws-iam';
@@ -16,6 +16,7 @@ import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import { TakSecretsManager } from './constructs/secrets-manager';
 import { Database } from './constructs/database';
 import { Efs } from './constructs/efs';
+import { UpdateContentSync } from './constructs/update-content-sync';
 import { SecurityGroups } from './constructs/security-groups';
 import { Elb } from './constructs/elb';
 import { Route53 } from './constructs/route53';
@@ -160,6 +161,27 @@ export class TakInfraStack extends cdk.Stack {
       efsSecurityGroup: securityGroups.efs
     });
 
+    // ATAK Update Server content (docs/UPDATE_CONTENT.md): a daily Lambda that writes into the EFS directory that TAK Server
+    // serves at /update. Only with takserver.updateServerContent.enabled.
+    if (envConfig.takserver.updateServerContent?.enabled && efs.updateContentAccessPoint) {
+      const updateContentSync = new UpdateContentSync(this, 'UpdateContentSync', {
+        vpc: infrastructure.vpc,
+        efsSecurityGroup: securityGroups.efs,
+        accessPoint: efs.updateContentAccessPoint,
+        settings: envConfig.takserver.updateServerContent,
+        removalPolicy: envConfig.general.removalPolicy === 'RETAIN' ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY
+      });
+      new CfnOutput(this, 'UpdateContentSyncFunctionName', {
+        value: updateContentSync.fn.functionName,
+        description: 'ATAK update content sync Lambda (invoke it to sync now)',
+        exportName: `${resolvedStackName}-UpdateContentSyncFunctionName`
+      });
+      new CfnOutput(this, 'UpdateContentSyncLogGroup', {
+        value: updateContentSync.logGroup.logGroupName,
+        description: 'Log group of the ATAK update content sync Lambda (not /aws/lambda/<function name>)',
+        exportName: `${resolvedStackName}-UpdateContentSyncLogGroup`
+      });
+    }
     // Create load balancer
     const loadBalancer = new Elb(this, 'LoadBalancer', {
       environment: props.environment,
@@ -206,7 +228,8 @@ export class TakInfraStack extends cdk.Stack {
         fileSystemId: efs.fileSystem.fileSystemId,
         takCertsAccessPointId: efs.takCertsAccessPoint.accessPointId,
         letsEncryptAccessPointId: efs.letsEncryptAccessPoint.accessPointId,
-        takConfigAccessPointId: efs.takConfigAccessPoint.accessPointId
+        takConfigAccessPointId: efs.takConfigAccessPoint.accessPointId,
+        updateContentAccessPointId: efs.updateContentAccessPoint?.accessPointId
       }
     };
 

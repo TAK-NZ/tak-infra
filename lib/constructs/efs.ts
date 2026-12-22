@@ -61,6 +61,11 @@ export class Efs extends Construct {
    * The EFS access point for TAK configuration files
    */
   public readonly takConfigAccessPoint: efs.AccessPoint;
+  /**
+   * The EFS access point for the ATAK Update Server content, mounted at /opt/tak/webcontent/update (only with
+   * `takserver.updateServerContent.enabled`). Every node serves it, and one node at a time copies the S3 bucket into it.
+   */
+  public readonly updateContentAccessPoint?: efs.AccessPoint;
 
   constructor(scope: Construct, id: string, props: EfsProps) {
     super(scope, id);
@@ -153,5 +158,22 @@ export class Efs extends Construct {
         permissions: '0777'
       }
     });
+    // Create access point for the ATAK Update Server content. Only the update folder is on the EFS: the rest of
+    // /opt/tak/webcontent (the WebTAK plugin manifest) stays in the image.
+    if (props.contextConfig.takserver.updateServerContent?.enabled) {
+      this.updateContentAccessPoint = new efs.AccessPoint(this, 'EFSAccessPointUpdateContent', {
+        fileSystem: this.fileSystem,
+        posixUser: {
+          uid: '0',
+          gid: '0'
+        },
+        path: '/opt/tak/webcontent/update',
+        createAcl: {
+          ownerUid: '0',
+          ownerGid: '0',
+          permissions: '0755'
+        }
+      });
+    }
   }
 }

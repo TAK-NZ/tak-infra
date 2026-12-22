@@ -1,0 +1,14 @@
+{
+  "demo": {
+    "stack": "TAK-Demo-TakInfra",
+    "region": "ap-southeast-2",
+    "awsProfile": "tak-nz-demo",
+    "account": "648332710556"
+  },
+  "test": {
+    "stack": "TAK-Demo-TakInfra",
+    "region": "us-west-2",
+    "awsProfile": "default",
+    "account": "453572736517"
+  }
+}

@@ -22,10 +22,15 @@
 # is uploaded, so profiles can be updated in place without accumulating
 # duplicates.
 #
+# To push the standard settings to an environment (Demo, Test) without looking up the certificate, the passphrase and the
+# addresses, use push-device-profiles.sh --env <name>: it finds them from the stack and calls this script for the Enrollment
+# and the Connection profile. generate-config-pref.sh only writes config.pref.
+#
 # Usage:
 #   upload-device-profile.sh --server <url>
 #                             (--cert <pem> --key <key> [--key-pass-env <VAR>] | --p12 <file> [--p12-pass-env <VAR>])
-#                             [--cacert <file> | --insecure]
+#                             [--cacert <file> | --insecure] [--connect-to <host:port:host:port>]
+#                             [--update-server-url <url>]
 #                             --profile <name> [--type Enrollment|Connection|Tool]
 #                             [--group <name> [--group <name> ...] | --all-groups]
 #                             <file-or-dir> [<file-or-dir> ...]
@@ -33,6 +38,17 @@
 # TLS: the certificate of the server is verified against the system CA bundle, which is right for a server with a public
 # certificate (Let's Encrypt). A server with the certificate of the stack's own CA needs --cacert <file> (the PEM of the
 # Root CA, or of the chain). --insecure turns the check off (the old behaviour); say so when you use it.
+#
+# --connect-to HOST1:PORT1:HOST2:PORT2 is curl's option of that name: --server names HOST1 (the name the certificate of the server
+# has, checked by curl) and the connection goes to HOST2. For a stack with the PKI of TAK Server's own scripts, whose server
+# certificate only names "takserver": --server https://takserver:8443 --connect-to takserver:8443:tak.demo.tak.nz:8443.
+# push-device-profiles.sh does this by itself.
+#
+# --update-server-url fills in @UPDATE_SERVER_URL@ in the files you upload. standard-settings/config.pref has it in the
+# ATAK update server settings (atakUpdateServerUrl), because the address differs per stack: use the address your devices
+# use for their TAK Server (the host of the connection, not necessarily the one of --server) with the port 8443 and the path
+# /update, e.g. https://ops.demo.tak.nz:8443/update (docs/UPDATE_CONTENT.md). A file with the placeholder is refused without
+# the option, so a profile never gets the literal placeholder as a server address. https only (ATAK refuses http).
 #
 # The passphrase of the admin key or p12 is read from an environment variable that you name (--key-pass-env, --p12-pass-env),
 # for example:  export ADMIN_PASS=$(aws secretsmanager get-secret-value --secret-id <StackName>/TAK-Server/Keystore-Pass
@@ -64,6 +80,13 @@
 #     --profile TAK-NZ-Enrollment --type Enrollment --all-groups \
 #     standard-settings/config.pref
 #
+#   # The same, with the ATAK update server of the stack (fills in @UPDATE_SERVER_URL@ of config.pref)
+#   ./upload-device-profile.sh --server https://tak.demo.tak.nz:8443 \
+#     --cert /opt/tak/certs/files/admin.pem --key /opt/tak/certs/files/admin.key \
+#     --update-server-url https://ops.demo.tak.nz:8443/update \
+#     --profile TAK-NZ-Enrollment --type Enrollment --all-groups \
+#     standard-settings/config.pref
+#
 #   # Push every map source .xml in a maps-package template directory, plus
 #   # an icon set zip and a terrain manifest, to the connection profile
 #   ./upload-device-profile.sh --server https://tak.demo.tak.nz:8443 \
@@ -84,7 +107,9 @@ P12_PATH=""
 P12_PASS=""
 P12_PASS_ENV=""
 CACERT=""
+CONNECT_TO=""
 INSECURE=false
+UPDATE_SERVER_URL=""
 PROFILE=""
 PROFILE_TYPE=""
 ALL_GROUPS=false
@@ -108,7 +133,9 @@ while [ $# -gt 0 ]; do
         --p12-pass) P12_PASS="$2"; shift 2 ;;
         --p12-pass-env) P12_PASS_ENV="$2"; shift 2 ;;
         --cacert) CACERT="$2"; shift 2 ;;
+        --connect-to) CONNECT_TO="$2"; shift 2 ;;
         --insecure) INSECURE=true; shift ;;
+        --update-server-url) UPDATE_SERVER_URL="$2"; shift 2 ;;
         --profile) PROFILE="$2"; shift 2 ;;
         --type) PROFILE_TYPE="$2"; shift 2 ;;
         --group) PROFILE_GROUPS+=("$2"); shift 2 ;;
@@ -155,12 +182,20 @@ elif [ "$INSECURE" = true ]; then
     echo "Warning: --insecure: the certificate of the server is not verified" >&2
     TLS_ARGS=(-k)
 fi
+[ -z "$CONNECT_TO" ] || TLS_ARGS+=(--connect-to "$CONNECT_TO")
 # A passphrase from a named environment variable beats one on the command line
 if [ -n "$KEY_PASS_ENV" ]; then KEY_PASS="${!KEY_PASS_ENV:-}"; [ -n "$KEY_PASS" ] || { echo "Error: \$$KEY_PASS_ENV is empty" >&2; exit 1; }; fi
 if [ -n "$P12_PASS_ENV" ]; then P12_PASS="${!P12_PASS_ENV:-}"; [ -n "$P12_PASS" ] || { echo "Error: \$$P12_PASS_ENV is empty" >&2; exit 1; }; fi
 # The passphrase goes to curl in a private config file (mode 600, removed on exit), never on a command line
 CURL_CONFIG=""
-cleanup() { [ -z "$CURL_CONFIG" ] || unlink "$CURL_CONFIG" 2> /dev/null || true; }
+RENDERED_DIR=""
+cleanup() {
+    [ -z "$CURL_CONFIG" ] || unlink "$CURL_CONFIG" 2> /dev/null || true
+    if [ -n "$RENDERED_DIR" ] && [ -d "$RENDERED_DIR" ]; then
+        find "$RENDERED_DIR" -type f -delete 2> /dev/null || true
+        find "$RENDERED_DIR" -depth -type d -delete 2> /dev/null || true
+    fi
+}
 trap cleanup EXIT
 curl_quote() { local v="$1"; v="${v//\\/\\\\}"; v="${v//\"/\\\"}"; printf '"%s"' "$v"; }
 # Build the curl client-cert arguments once
@@ -218,10 +253,37 @@ urlencode() {
     jq -rn --arg v "$1" '$v|@uri'
 }
 
+# --- Fill in @UPDATE_SERVER_URL@ -----------------------------------------------------------------
+# The placeholder is replaced in a private copy, which is what gets uploaded under the same file name.
+PLACEHOLDER='@UPDATE_SERVER_URL@'
+if [ -n "$UPDATE_SERVER_URL" ] && [[ ! "$UPDATE_SERVER_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]]; then
+    echo "Error: --update-server-url must be an https:// address without spaces or special characters, e.g. https://ops.demo.tak.nz:8443/update" >&2
+    exit 1
+fi
+UPDATE_URL_USED=false
+for i in "${!FILES[@]}"; do
+    f="${FILES[$i]}"
+    if [ -s "$f" ] && grep -Iq -- "$PLACEHOLDER" "$f" 2> /dev/null; then
+        if [ -z "$UPDATE_SERVER_URL" ]; then
+            echo "Error: $(basename "$f") contains ${PLACEHOLDER}: give the address of the ATAK update server with --update-server-url," >&2
+            echo "       e.g. https://ops.demo.tak.nz:8443/update (the host your devices use for their TAK Server, port 8443, path /update)" >&2
+            exit 1
+        fi
+        [ -n "$RENDERED_DIR" ] || RENDERED_DIR="$(umask 077; mktemp -d)"
+        mkdir -p "$RENDERED_DIR/$i"
+        sed "s|${PLACEHOLDER}|${UPDATE_SERVER_URL}|g" "$f" > "$RENDERED_DIR/$i/$(basename "$f")"
+        FILES[$i]="$RENDERED_DIR/$i/$(basename "$f")"
+        UPDATE_URL_USED=true
+    fi
+done
+if [ -n "$UPDATE_SERVER_URL" ] && [ "$UPDATE_URL_USED" = false ]; then
+    echo "Warning: --update-server-url was given but no file to upload contains ${PLACEHOLDER}" >&2
+fi
 echo "Server:  $SERVER"
 echo "Profile: $PROFILE"
 [ -n "$PROFILE_TYPE" ] && echo "Type:    $PROFILE_TYPE"
 echo "Files:   ${#FILES[@]}"
+[ "$UPDATE_URL_USED" = true ] && echo "Update server: $UPDATE_SERVER_URL"
 echo
 
 PROFILE_ENC=$(urlencode "$PROFILE")

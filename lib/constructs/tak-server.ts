@@ -189,6 +189,11 @@ export class TakServer extends Construct {
 
     // Add cross-stack secret access (corrected naming)
     const stackNameComponent = props.contextConfig.stackName;
+    // ATAK Update Server content (docs/UPDATE_CONTENT.md): an EFS directory that every node serves at /update, written by the
+    // sync Lambda. It exists only with takserver.updateServerContent.enabled.
+    const updateContentAccessPointId = props.contextConfig.takserver.updateServerContent?.enabled
+      ? props.storage.efs.updateContentAccessPointId
+      : undefined;
     executionRole.addToPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
@@ -260,10 +265,12 @@ export class TakServer extends Construct {
         `arn:aws:elasticfilesystem:${Stack.of(this).region}:${Stack.of(this).account}:file-system/${props.storage.efs.fileSystemId}`,
         `arn:aws:elasticfilesystem:${Stack.of(this).region}:${Stack.of(this).account}:access-point/${props.storage.efs.takCertsAccessPointId}`,
         `arn:aws:elasticfilesystem:${Stack.of(this).region}:${Stack.of(this).account}:access-point/${props.storage.efs.letsEncryptAccessPointId}`,
-        `arn:aws:elasticfilesystem:${Stack.of(this).region}:${Stack.of(this).account}:access-point/${props.storage.efs.takConfigAccessPointId}`
+        `arn:aws:elasticfilesystem:${Stack.of(this).region}:${Stack.of(this).account}:access-point/${props.storage.efs.takConfigAccessPointId}`,
+        ...(updateContentAccessPointId
+          ? [`arn:aws:elasticfilesystem:${Stack.of(this).region}:${Stack.of(this).account}:access-point/${updateContentAccessPointId}`]
+          : [])
       ]
     }));
-
     // Add TAK-specific permissions for admin certificate management (from CloudFormation)
     if (props.secrets.takserver.adminCertificate) {
       taskRole.addToPolicy(new iam.PolicyStatement({
@@ -402,6 +409,17 @@ export class TakServer extends Construct {
     }));
     for (const volume of efsVolumes) {
       this.taskDefinition.addVolume(volume);
+    }
+    // The update content directory is for the tasks that serve a web port: not in the control task of a cluster
+    if (updateContentAccessPointId) {
+      this.taskDefinition.addVolume({
+        name: 'update-content',
+        efsVolumeConfiguration: {
+          fileSystemId: props.storage.efs.fileSystemId,
+          transitEncryption: 'ENABLED',
+          authorizationConfig: { accessPointId: updateContentAccessPointId, iam: 'ENABLED' }
+        }
+      });
     }
     // Use container image with fallback strategy
     let containerImage: ecs.ContainerImage;
@@ -660,6 +678,14 @@ export class TakServer extends Construct {
       sourceVolume: 'tak-config',
       readOnly: false
     });
+    if (updateContentAccessPointId) {
+      // Only /opt/tak/webcontent/update: the WebTAK plugin manifest under /opt/tak/webcontent stays in the image
+      container.addMountPoints({
+        containerPath: '/opt/tak/webcontent/update',
+        sourceVolume: 'update-content',
+        readOnly: false
+      });
+    }
 
     // Create ECS service with predictable name
     this.ecsService = new ecs.FargateService(this, 'Service', {

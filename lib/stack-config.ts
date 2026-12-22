@@ -49,6 +49,28 @@ export interface ContextEnvironmentConfig {
     enableCloudWatchMetrics?: boolean;
     ldapGroupPrefix?: string;
     /**
+     * ATAK Update Server content (docs/UPDATE_CONTENT.md). ATAK trusts only the TAK Server CA, so TAK Server serves the plugin
+     * APKs itself on 8443 at /update (the URL of ATAK's quick configure), from /opt/tak/webcontent/update, an EFS directory that
+     * every node mounts. A daily Lambda fills it from tak.gov. Off unless `enabled` is true; on in both profiles of cdk.json.
+     * With `enabled`, every setting below must be in cdk.json (the code has no defaults). An account that has no linked tak.gov
+     * account (scripts/update-content/link.ts) yet is not an error: the Lambda logs a warning and does nothing.
+     */
+    updateServerContent?: {
+      enabled?: boolean;
+      /** Secrets Manager secret that holds the tak.gov refresh token, in the account and region of the stack. */
+      secretId?: string;
+      /** Hour of day (UTC) the sync runs, every day (0 to 23). */
+      hourUtc?: number;
+      /** tak.gov product, e.g. `ATAK-CIV`. */
+      product?: string;
+      /** ATAK releases to serve, three numbers; each becomes a folder of the same name (`5.9.0` gives `/update/5.9.0/`). */
+      atakVersions?: string[];
+      /** Plugins to keep current: nothing else is downloaded from tak.gov. */
+      plugins?: Array<{ packageName: string; displayName?: string; description?: string }>;
+      /** Days an APK that no index lists any more stays on the EFS. */
+      keepDays?: number;
+    };
+    /**
      * Trust for CloudTAK's own Authentik OIDC application: CloudTAK enrols client certificates with a bearer token, and TAK Server
      * must accept it. TAK Server validates an external token by its signature only, and its web login uses ONE OAuth entry (the
      * first of a name-hashed map), so CoreConfig.xml must hold exactly one:

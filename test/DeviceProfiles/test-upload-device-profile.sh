@@ -1,0 +1,108 @@
+#!/bin/bash
+# Tests for scripts/deviceprofiles/upload-device-profile.sh: the update server address that is filled into the files of a
+# profile, and that a file with the placeholder never goes up without it. A stub `curl` stands in for TAK Server and records
+# what is uploaded. Needs bash, jq and coreutils.
+# Run from the repository root:  test/DeviceProfiles/test-upload-device-profile.sh
+set -uo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+UPLOAD="${REPO_ROOT}/scripts/deviceprofiles/upload-device-profile.sh"
+CONFIG_PREF="${REPO_ROOT}/scripts/deviceprofiles/standard-settings/config.pref"
+WORK="$(mktemp -d)"
+trap 'find "${WORK}" -delete 2> /dev/null' EXIT
+PASS=0
+FAIL=0
+pass() { PASS=$((PASS + 1)); echo "  ok   $1"; }
+fail() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; [[ -n "${2:-}" ]] && echo "       $2"; }
+assert_eq() { [[ "$2" == "$3" ]] && pass "$1" || fail "$1" "expected '$3', got '$2'"; }
+assert_contains() { [[ "$2" == *"$3"* ]] && pass "$1" || fail "$1" "expected to contain '$3', got '$2'"; }
+assert_not_contains() { [[ "$2" != *"$3"* ]] && pass "$1" || fail "$1" "must not contain '$3'"; }
+# --- stub curl ---------------------------------------------------------------------------------
+mkdir -p "${WORK}/bin" "${WORK}/log" "${WORK}/uploaded"
+cat > "${WORK}/bin/curl" <<'EOF'
+#!/bin/bash
+# Answers the Device Profile API the way TAK Server does, and keeps every uploaded body under $STUB_UPLOADS.
+method=GET; url=""; want_code=false; data=""; fname=""
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+  case "${args[$i]}" in
+    -X) method="${args[$((i + 1))]}" ;;
+    -w) want_code=true ;;
+    --data-binary) data="${args[$((i + 1))]}" ;;
+    http*) url="${args[$i]}" ;;
+  esac
+done
+echo "${method} ${url}" >> "${STUB_LOG}/curl.log"
+if [[ "${method}" == PUT && "${url}" == *"/file?filename="* ]]; then
+  fname="${url##*filename=}"
+  [[ "${data}" == @* ]] && cp "${data#@}" "${STUB_UPLOADS}/${fname}"
+fi
+code=200
+if ${want_code}; then printf '%s' "${code}"; exit 0; fi
+case "${method} ${url}" in
+  "GET "*"/files") echo '{"data":[]}' ;;
+  "GET "*) echo '{"data":{"name":"p","type":"Enrollment","groups":[]}}' ;;
+esac
+exit 0
+EOF
+chmod +x "${WORK}/bin/curl"
+export STUB_LOG="${WORK}/log" STUB_UPLOADS="${WORK}/uploaded"
+mkdir -p "${WORK}/tmp"
+upload() { TMPDIR="${WORK}/tmp" PATH="${WORK}/bin:${PATH}" "${UPLOAD}" --server https://tak.demo.tak.nz:8443 --cert "${WORK}/c.pem" --key "${WORK}/k.key" --profile P "$@"; }
+touch "${WORK}/c.pem" "${WORK}/k.key"
+URL=https://ops.demo.tak.nz:8443/update
+echo "== the shipped config.pref"
+xml_ok="$(command -v xmllint > /dev/null && xmllint --noout "${CONFIG_PREF}" 2>&1 && echo valid || echo "$(command -v xmllint > /dev/null && echo invalid || echo skipped)")"
+[[ "${xml_ok}" == valid || "${xml_ok}" == skipped ]] && pass "config.pref is well-formed XML (${xml_ok})" || fail "config.pref is well-formed XML" "${xml_ok}"
+content="$(cat "${CONFIG_PREF}")"
+assert_contains "it enables the update server" "${content}" '<entry key="appMgmtEnableUpdateServer" class="class java.lang.Boolean">true</entry>'
+assert_contains "it sets the address from the placeholder" "${content}" '<entry key="atakUpdateServerUrl" class="class java.lang.String">@UPDATE_SERVER_URL@</entry>'
+assert_contains "it turns on Auto Sync" "${content}" '<entry key="repoStartupSync" class="class java.lang.Boolean">true</entry>'
+assert_contains "it shows coordinates as Decimal Degrees" "${content}" '<entry key="coord_display_pref" class="class java.lang.String">DD</entry>'
+assert_contains "it disables EUD Link" "${content}" '<entry key="eud_api_disable_option" class="class java.lang.Boolean">true</entry>'
+# every preference entry is in the block ATAK reads as its default preferences or its civilian preferences
+assert_eq "eud_api_disable_option is in com.atakmap.app_preferences" "$(awk '/<preference /{blk=$0} /eud_api_disable_option/{print blk}' "${CONFIG_PREF}" | grep -c 'name="com.atakmap.app_preferences"')" "1"
+echo "== the address is filled in"
+out="$(upload --update-server-url "${URL}" "${CONFIG_PREF}" 2>&1)"; rc=$?
+assert_eq "exit 0" "${rc}" "0"
+sent="$(cat "${STUB_UPLOADS}/config.pref")"
+assert_contains "the uploaded file has the address" "${sent}" ">${URL}</entry>"
+assert_not_contains "no placeholder is left" "${sent}" "@UPDATE_SERVER_URL@"
+assert_contains "the other settings are untouched" "${sent}" '<entry key="maxTransferSize"'
+assert_eq "the file keeps its name" "$(ls "${STUB_UPLOADS}")" "config.pref"
+assert_contains "the output names the address" "${out}" "Update server: ${URL}"
+assert_contains "the file in the repository is not changed" "$(cat "${CONFIG_PREF}")" "@UPDATE_SERVER_URL@"
+assert_eq "no rendered copy is left in the temp directory" "$(find "${WORK}/tmp" -mindepth 1 | wc -l | tr -d ' ')" "0"
+echo "== a file with the placeholder is refused without an address"
+rm_uploads() { find "${STUB_UPLOADS}" -type f -delete; : > "${STUB_LOG}/curl.log"; }
+rm_uploads
+out="$(upload "${CONFIG_PREF}" 2>&1)"; rc=$?
+assert_eq "exit 1" "${rc}" "1"
+assert_contains "it says what to give" "${out}" "--update-server-url"
+assert_eq "nothing was uploaded" "$(find "${STUB_UPLOADS}" -type f | wc -l | tr -d ' ')" "0"
+assert_eq "TAK Server was not called" "$(wc -l < "${STUB_LOG}/curl.log" | tr -d ' ')" "0"
+echo "== bad addresses are refused"
+for bad in "http://ops.demo.tak.nz:8443/update" "https://ops.demo.tak.nz:8443/update?x=1&y=2" "https://ops demo/update" "ops.demo.tak.nz:8443/update" 'https://ops.demo.tak.nz/u|pdate' ""; do
+  rm_uploads
+  out="$(upload --update-server-url "${bad}" "${CONFIG_PREF}" 2>&1)"; rc=$?
+  assert_eq "refused: '${bad}'" "${rc}" "1"
+  assert_eq "nothing uploaded for '${bad}'" "$(find "${STUB_UPLOADS}" -type f | wc -l | tr -d ' ')" "0"
+done
+echo "== files without the placeholder"
+printf '<preferences/>\n' > "${WORK}/other.pref"
+rm_uploads
+out="$(upload "${WORK}/other.pref" 2>&1)"; rc=$?
+assert_eq "an ordinary file uploads as before, without the option" "${rc}" "0"
+assert_eq "its content is unchanged" "$(cat "${STUB_UPLOADS}/other.pref")" "<preferences/>"
+rm_uploads
+out="$(upload --update-server-url "${URL}" "${WORK}/other.pref" 2>&1)"; rc=$?
+assert_eq "an address nobody uses still uploads" "${rc}" "0"
+assert_contains "and is reported" "${out}" "no file to upload contains @UPDATE_SERVER_URL@"
+echo "== several files, only the one with the placeholder changes"
+rm_uploads
+upload --update-server-url "${URL}" "${CONFIG_PREF}" "${WORK}/other.pref" > /dev/null 2>&1
+assert_eq "both are uploaded" "$(ls "${STUB_UPLOADS}" | sort | tr '\n' ' ')" "config.pref other.pref "
+assert_contains "the placeholder one has the address" "$(cat "${STUB_UPLOADS}/config.pref")" ">${URL}</entry>"
+assert_eq "the other is unchanged" "$(cat "${STUB_UPLOADS}/other.pref")" "<preferences/>"
+echo
+echo "passed: ${PASS}, failed: ${FAIL}"
+[[ "${FAIL}" -eq 0 ]]
