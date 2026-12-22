@@ -62,7 +62,7 @@ export interface ContextEnvironmentConfig {
       hourUtc?: number;
       /** tak.gov product. Default `ATAK-CIV`. */
       product?: string;
-      /** ATAK releases to serve; each becomes a folder (`5.9.0` gives `/update/5.9/`). Default `5.7.0`, `5.8.0`, `5.9.0`. */
+      /** ATAK releases to serve; each becomes a folder of the same name (`5.9.0` gives `/update/5.9.0/`). Default `5.7.0`, `5.8.0`, `5.9.0`. */
       atakVersions?: string[];
       /** Plugins to keep current: nothing else is downloaded from tak.gov. Default DataSync. */
       plugins?: Array<{ packageName: string; displayName?: string; description?: string }>;

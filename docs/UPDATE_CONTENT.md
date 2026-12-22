@@ -83,12 +83,13 @@ aws lambda invoke --function-name <UpdateContentSyncFunctionName> --payload '{}'
 ```
 - `updated` lists what it downloaded. A second run shows `upToDate` and changes nothing.
 - `{"skipped":"no tak.gov account linked"}` means step 2 is not done in this account and region. The log group of the function (stack output `UpdateContentSyncLogGroup`; it is not `/aws/lambda/<function name>`) has the warning.
+- ATAK says *Sync* worked but offers no plugin: check that the folder is named like the ATAK version of the device (three numbers, `5.9.0`) and has a `product.infz` (the `curl` below). ATAK falls back to the empty root index when its own folder is missing. A plugin that is already installed in the same version shows as current, with nothing to install.
 - An error lists each plugin that failed and why (a catalog without the plugin, a download whose SHA-256 does not match, and so on). The function still syncs the plugins that work.
 Then, from a TAK Server task (ECS Exec), with the admin certificate of the stack:
 ```bash
 cd /opt/tak/certs/files
-curl -sI --cacert root-ca.pem --cert admin.pem --key admin.key --resolve <host>:8443:127.0.0.1 https://<host>:8443/update/5.9/product.infz   # 200
-curl -sI --cacert root-ca.pem --cert admin.pem --key admin.key --resolve <host>:8443:127.0.0.1 https://<host>:8443/update/6.0/product.infz   # 404, not 403
+curl -sI --cacert root-ca.pem --cert admin.pem --key admin.key --resolve <host>:8443:127.0.0.1 https://<host>:8443/update/5.9.0/product.infz   # 200
+curl -sI --cacert root-ca.pem --cert admin.pem --key admin.key --resolve <host>:8443:127.0.0.1 https://<host>:8443/update/6.0.0/product.infz   # 404, not 403
 ```
 On a device: ATAK, Settings, TAK Package MGMT, Update Server, quick configure. Pushing the same URL through a device profile is a separate step.
 ## Why TAK Server serves it
@@ -109,9 +110,9 @@ EventBridge (daily) -> Lambda in the VPC --writes--> EFS access point /opt/tak/w
   4. Refuses the APK unless its package, version code, size, SHA-256 and target ATAK version all match the catalog and the folder.
   5. Writes the APK, then `product.inf` and `product.infz`, so an index never names a file that is not there yet.
   6. Removes an APK that no index lists any more once it is older than `keepDays` (7): a client that read the old index a moment before can still download it.
-  7. Writes an empty root index when there is none. ATAK reads it when no folder matches its version, so that client sees no updates, not a build made for another ATAK release.
+  7. Writes `repositories.inf` (the folders that have an index) and an empty root index when there is none. ATAK reads it when no folder matches its version, so that client sees no updates, not a build made for another ATAK release.
   With nothing newer, a run writes nothing. If a plugin fails, the function still syncs the others, then fails, so the CloudWatch `Errors` metric counts it.
-- **Folders.** `5.9.0` in the list of versions gives `/update/5.9/`, the folder ATAK asks for (the plugin API without its last component). Each folder holds `product.infz` (a ZIP holding `product.inf`, what ATAK requests), `product.inf` and the APKs.
+- **Folders.** `5.9.0` in the list of versions gives `/update/5.9.0/`. That is the name ATAK asks for: its own plugin API (`com.atakmap.app@5.9.0.CIV`) without the package prefix and the flavor, three numbers. A name like `5.9` is never requested, so such a folder would be ignored and ATAK would fall back to the (empty) root index. Each folder holds `product.infz` (a ZIP holding `product.inf`, what ATAK requests), `product.inf` and the APKs. `/update/repositories.inf` lists the folders, one per line: ATAK's *Check Versions* button reads it, and says "Version 2.0 update server format not found" without it.
 ## Settings
 `takserver.updateServerContent` in `cdk.json`. It is `{ "enabled": true }` in both profiles; the rest has defaults.
 | Setting | Meaning | Default |
@@ -120,7 +121,7 @@ EventBridge (daily) -> Lambda in the VPC --writes--> EFS access point /opt/tak/w
 | `secretId` | Secrets Manager secret with the tak.gov refresh token, in the same account and region | `atak-update-server/tak-gov-link` |
 | `hourUtc` | Hour of day (UTC) of the daily run | `15` |
 | `product` | tak.gov product | `ATAK-CIV` |
-| `atakVersions` | ATAK releases to serve. Add one when a new ATAK comes out | `5.7.0`, `5.8.0`, `5.9.0` |
+| `atakVersions` | ATAK releases to serve, written as three numbers (`5.9.0`). Add one when a new ATAK comes out | `5.7.0`, `5.8.0`, `5.9.0` |
 | `plugins` | Plugins to keep current (`packageName`, optional `displayName`, `description`). Nothing else is downloaded | DataSync, `com.atakmap.android.datasync.plugin` |
 | `keepDays` | Days an unlisted APK stays | `7` |
 The description of a plugin comes from tak.gov unless `description` is set.

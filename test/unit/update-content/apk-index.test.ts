@@ -57,17 +57,23 @@ describe('readApk', () => {
 });
 
 describe('abiFolderFor', () => {
+  // ATAK asks for the folder named by its plugin API without the package prefix and the flavor: com.atakmap.app@5.9.0.CIV -> 5.9.0
   it.each([
-    ['com.atakmap.app@5.7.0.CIV', '5.7'],
-    ['com.atakmap.app@5.4.0.CIV', '5.4'],
-    ['com.atakmap.app@6.0.1.CIV', '6.0'],
-    ['5.7.0', '5.7'],
+    ['com.atakmap.app@5.7.0.CIV', '5.7.0'],
+    ['com.atakmap.app@5.4.0.CIV', '5.4.0'],
+    ['com.atakmap.app@6.0.1.CIV', '6.0.1'],
+    ['5.9.0', '5.9.0'],
   ])('%s -> %s', (pluginApi, folder) => {
     expect(abiFolderFor(pluginApi)).toBe(folder);
   });
 
-  it('rejects a value it cannot read', () => {
-    expect(() => abiFolderFor('latest')).toThrow(/Cannot derive/);
+  it('is the folder of the fixture APKs', () => {
+    expect(abiFolderFor(readApk(apk57).pluginApi as string)).toBe('5.7.0');
+    expect(abiFolderFor(readApk(apk54).pluginApi as string)).toBe('5.4.0');
+  });
+
+  it.each(['latest', '5.9', 'com.atakmap.app@5.9.CIV', '5.9.0.1.2'])('rejects %s', (value) => {
+    expect(() => abiFolderFor(value)).toThrow(/Cannot derive/);
   });
 });
 
@@ -128,10 +134,10 @@ describe('product.inf', () => {
 describe('indexFiles', () => {
   it('gives product.inf and product.infz for one folder, and an empty pair for the root', () => {
     const entry = entryFromApk(readApk(apk57), { displayName: 'DataSync', description: 'Sync plugin', apkFile: 'ds.apk' });
-    const folder = indexFiles('5.7/', [entry]);
-    expect([...folder.keys()].sort()).toEqual(['5.7/product.inf', '5.7/product.infz']);
-    expect(readZipEntry(folder.get('5.7/product.infz')!, 'product.inf')?.toString()).toBe(folder.get('5.7/product.inf')!.toString());
-    expect(parseProductInf(folder.get('5.7/product.inf')!.toString())).toEqual([entry]);
+    const folder = indexFiles('5.7.0/', [entry]);
+    expect([...folder.keys()].sort()).toEqual(['5.7.0/product.inf', '5.7.0/product.infz']);
+    expect(readZipEntry(folder.get('5.7.0/product.infz')!, 'product.inf')?.toString()).toBe(folder.get('5.7.0/product.inf')!.toString());
+    expect(parseProductInf(folder.get('5.7.0/product.inf')!.toString())).toEqual([entry]);
     expect(parseProductInf(indexFiles('', []).get('product.inf')!.toString())).toEqual([]);
   });
 });

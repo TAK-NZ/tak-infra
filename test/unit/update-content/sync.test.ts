@@ -88,16 +88,17 @@ function world(options: { item?: Record<string, unknown> | null; apkBody?: Buffe
   return { deps, files, puts, deletes, link };
 }
 
-/** Puts a 5.7 folder with an older DataSync build into the directory, and the root index (so only the folder is under test). */
+/** Puts a 5.7.0 folder with an older DataSync build into the directory, with the root index and repositories.inf (so only the folder is under test). */
 function seedOldFolder(w: World, revision = info57.versionCode - 100, apkFile = 'old-datasync.apk'): void {
   const entry: ProductEntry = { ...entryFromApk(info57, { displayName: 'DataSync', description: 'old', apkFile }), revisionCode: revision, version: 'old' };
-  for (const [key, data] of indexFiles('5.7/', [entry])) {
+  for (const [key, data] of indexFiles('5.7.0/', [entry])) {
     w.files.set(key, { data, ageMs: 0 });
   }
-  w.files.set(`5.7/${apkFile}`, { data: Buffer.from('old apk'), ageMs: 0 });
+  w.files.set(`5.7.0/${apkFile}`, { data: Buffer.from('old apk'), ageMs: 0 });
   for (const [key, data] of indexFiles('', [])) {
     w.files.set(key, { data, ageMs: 0 });
   }
+  w.files.set('repositories.inf', { data: Buffer.from('5.7.0\n'), ageMs: 0 });
 }
 
 const config: SyncConfig = { product: 'ATAK-CIV', atakVersions: ['5.7.0'], plugins: [{ packageName: PACKAGE }] };
@@ -110,13 +111,13 @@ describe('runSync', () => {
 
     expect(result.errors).toEqual([]);
     expect(result.updated).toHaveLength(1);
-    expect(w.puts[0]).toBe('5.7/datasync-new.apk');
-    expect(w.puts.slice(1).sort()).toEqual(['5.7/product.inf', '5.7/product.infz']);
+    expect(w.puts[0]).toBe('5.7.0/datasync-new.apk');
+    expect(w.puts.slice(1).sort()).toEqual(['5.7.0/product.inf', '5.7.0/product.infz']);
     expect(w.deletes).toEqual([]);
-    expect(w.files.has('5.7/old-datasync.apk')).toBe(true);
-    expect(w.files.get('5.7/datasync-new.apk')?.data.equals(apk57)).toBe(true);
+    expect(w.files.has('5.7.0/old-datasync.apk')).toBe(true);
+    expect(w.files.get('5.7.0/datasync-new.apk')?.data.equals(apk57)).toBe(true);
 
-    const [entry] = parseProductInf(w.files.get('5.7/product.inf')!.data.toString());
+    const [entry] = parseProductInf(w.files.get('5.7.0/product.inf')!.data.toString());
     expect(entry).toMatchObject({ packageName: PACKAGE, displayName: 'Data Sync', apkFile: 'datasync-new.apk', revisionCode: info57.versionCode, sha256: info57.sha256 });
   });
 
@@ -142,7 +143,7 @@ describe('runSync', () => {
     const w = world({ disposition: 'attachment; filename="x.apk"' });
     const result = await runSync(config, w.deps);
     expect(result.updated).toHaveLength(1);
-    expect(w.files.has('5.7/product.infz')).toBe(true);
+    expect(w.files.has('5.7.0/product.infz')).toBe(true);
     expect(parseProductInf(w.files.get('product.inf')!.data.toString())).toEqual([]);
     expect(w.files.has('product.infz')).toBe(true);
   });
@@ -160,18 +161,18 @@ describe('runSync', () => {
     const w = world({ disposition: 'attachment; filename="datasync-new.apk"' });
     seedOldFolder(w);
     const other: ProductEntry = { ...entryFromApk(info57, { displayName: 'Other', description: 'other', apkFile: 'other.apk' }), packageName: 'com.example.other', revisionCode: 7 };
-    const current = parseProductInf(w.files.get('5.7/product.inf')!.data.toString());
-    for (const [key, data] of indexFiles('5.7/', [...current, other])) w.files.set(key, { data, ageMs: 0 });
+    const current = parseProductInf(w.files.get('5.7.0/product.inf')!.data.toString());
+    for (const [key, data] of indexFiles('5.7.0/', [...current, other])) w.files.set(key, { data, ageMs: 0 });
 
     await runSync(config, w.deps);
-    const packages = parseProductInf(w.files.get('5.7/product.inf')!.data.toString()).map((e) => e.packageName).sort();
+    const packages = parseProductInf(w.files.get('5.7.0/product.inf')!.data.toString()).map((e) => e.packageName).sort();
     expect(packages).toEqual(['com.atakmap.android.datasync.plugin', 'com.example.other']);
   });
 
   it('names the file from the redirect chain when there is no Content-Disposition', async () => {
     const w = world();
     await runSync(config, w.deps);
-    expect(w.puts[0]).toBe('5.7/ATAK-Plugin-datasync-4.0.8-55fd2ab4-5.7.0-civ-release.apk');
+    expect(w.puts[0]).toBe('5.7.0/ATAK-Plugin-datasync-4.0.8-55fd2ab4-5.7.0-civ-release.apk');
   });
 
   it('reports a plugin missing from the catalog and leaves the folder alone', async () => {
@@ -186,7 +187,7 @@ describe('runSync', () => {
     ['a hash that does not match', { apkBody: apk57, item: catalogItem({ apk_hash: 'a'.repeat(64) }) }, /SHA-256/],
     ['a size that does not match', { item: catalogItem({ apk_size_bytes: 1 }) }, /bytes/],
     ['a version code that does not match', { item: catalogItem({ revision_code: info57.versionCode + 1, apk_hash: undefined }) }, /versionCode/],
-    ['an APK built for another ATAK version', { apkBody: apk54, item: catalogItem({ apk_hash: undefined, apk_size_bytes: undefined, revision_code: readApk(apk54).versionCode }) }, /targets com.atakmap.app@5.4.0.CIV, not ATAK 5.7/],
+    ['an APK built for another ATAK version', { apkBody: apk54, item: catalogItem({ apk_hash: undefined, apk_size_bytes: undefined, revision_code: readApk(apk54).versionCode }) }, /targets com.atakmap.app@5.4.0.CIV, not ATAK 5.7.0/],
     ['a download that is not an APK', { apkBody: Buffer.from('not an apk') }, /ZIP/],
   ])('refuses %s and writes nothing', async (_name, options, message) => {
     const w = world(options as any);
@@ -207,6 +208,42 @@ describe('runSync', () => {
   });
 });
 
+describe('runSync lists the version folders in repositories.inf', () => {
+  it('writes it once there is a folder with an index, and not again when nothing changed', async () => {
+    const w = world({ disposition: 'attachment; filename="x.apk"' });
+    await runSync(config, w.deps);
+    expect(w.files.get('repositories.inf')?.data.toString()).toBe('5.7.0\n');
+    w.puts.length = 0;
+    await runSync(config, w.deps);
+    expect(w.puts).not.toContain('repositories.inf');
+  });
+
+  it('lists every configured folder that has an index, sorted, and no folder without one', async () => {
+    const w = world({ item: null });
+    seedOldFolder(w);
+    for (const [key, data] of indexFiles('5.8.0/', [])) w.files.set(key, { data, ageMs: 0 });
+    const result = await runSync({ ...config, atakVersions: ['5.9.0', '5.8.0', '5.7.0'] }, w.deps);
+    expect(result.errors).toEqual([]);
+    expect(w.files.get('repositories.inf')?.data.toString()).toBe('5.7.0\n5.8.0\n');
+  });
+
+  it('is not written when no folder has an index', async () => {
+    const w = world({ item: null });
+    await runSync(config, w.deps);
+    expect(w.files.has('repositories.inf')).toBe(false);
+  });
+
+  it('is rewritten when a folder is added', async () => {
+    const w = world({ item: null });
+    seedOldFolder(w);
+    await runSync(config, w.deps);
+    expect(w.files.get('repositories.inf')?.data.toString()).toBe('5.7.0\n');
+    for (const [key, data] of indexFiles('5.8.0/', [])) w.files.set(key, { data, ageMs: 0 });
+    await runSync({ ...config, atakVersions: ['5.7.0', '5.8.0'] }, w.deps);
+    expect(w.files.get('repositories.inf')?.data.toString()).toBe('5.7.0\n5.8.0\n');
+  });
+});
+
 describe('runSync removes old APKs', () => {
   const upToDate = (w: World) => {
     seedOldFolder(w, info57.versionCode, 'current.apk');
@@ -215,54 +252,54 @@ describe('runSync removes old APKs', () => {
   it('removes an APK that no index lists once it is older than the grace period', async () => {
     const w = world();
     upToDate(w);
-    w.files.set('5.7/leftover.apk', { data: Buffer.from('x'), ageMs: 8 * DAY_MS });
+    w.files.set('5.7.0/leftover.apk', { data: Buffer.from('x'), ageMs: 8 * DAY_MS });
     const result = await runSync(config, w.deps);
-    expect(result.pruned).toEqual(['5.7/leftover.apk']);
-    expect(w.files.has('5.7/leftover.apk')).toBe(false);
+    expect(result.pruned).toEqual(['5.7.0/leftover.apk']);
+    expect(w.files.has('5.7.0/leftover.apk')).toBe(false);
   });
 
   it('keeps a recent unlisted APK, because a client may have read the old index a moment ago', async () => {
     const w = world();
     upToDate(w);
-    w.files.set('5.7/recent.apk', { data: Buffer.from('x'), ageMs: 2 * DAY_MS });
+    w.files.set('5.7.0/recent.apk', { data: Buffer.from('x'), ageMs: 2 * DAY_MS });
     await runSync(config, w.deps);
-    expect(w.files.has('5.7/recent.apk')).toBe(true);
+    expect(w.files.has('5.7.0/recent.apk')).toBe(true);
   });
 
   it('keeps an old APK that the index lists, and files that are not APKs', async () => {
     const w = world();
     upToDate(w);
-    w.files.get('5.7/current.apk')!.ageMs = 400 * DAY_MS;
-    w.files.set('5.7/notes.txt', { data: Buffer.from('x'), ageMs: 400 * DAY_MS });
+    w.files.get('5.7.0/current.apk')!.ageMs = 400 * DAY_MS;
+    w.files.set('5.7.0/notes.txt', { data: Buffer.from('x'), ageMs: 400 * DAY_MS });
     const result = await runSync(config, w.deps);
     expect(result.pruned).toEqual([]);
-    expect(w.files.has('5.7/current.apk')).toBe(true);
-    expect(w.files.has('5.7/notes.txt')).toBe(true);
+    expect(w.files.has('5.7.0/current.apk')).toBe(true);
+    expect(w.files.has('5.7.0/notes.txt')).toBe(true);
   });
 
   it('honours keepDays', async () => {
     const w = world();
     upToDate(w);
-    w.files.set('5.7/leftover.apk', { data: Buffer.from('x'), ageMs: 2 * DAY_MS });
+    w.files.set('5.7.0/leftover.apk', { data: Buffer.from('x'), ageMs: 2 * DAY_MS });
     await runSync({ ...config, keepDays: 1 }, w.deps);
-    expect(w.files.has('5.7/leftover.apk')).toBe(false);
+    expect(w.files.has('5.7.0/leftover.apk')).toBe(false);
   });
 
   it('removes nothing from a folder without an index', async () => {
     const w = world({ item: null });
-    w.files.set('5.7/orphan.apk', { data: Buffer.from('x'), ageMs: 400 * DAY_MS });
+    w.files.set('5.7.0/orphan.apk', { data: Buffer.from('x'), ageMs: 400 * DAY_MS });
     await runSync(config, w.deps);
-    expect(w.files.has('5.7/orphan.apk')).toBe(true);
+    expect(w.files.has('5.7.0/orphan.apk')).toBe(true);
   });
 
   it('retires the APK it just replaced only after the grace period', async () => {
     const w = world({ disposition: 'attachment; filename="datasync-new.apk"' });
     seedOldFolder(w);
     await runSync(config, w.deps);
-    expect(w.files.has('5.7/old-datasync.apk')).toBe(true);
-    w.files.get('5.7/old-datasync.apk')!.ageMs = 8 * DAY_MS;
+    expect(w.files.has('5.7.0/old-datasync.apk')).toBe(true);
+    w.files.get('5.7.0/old-datasync.apk')!.ageMs = 8 * DAY_MS;
     await runSync(config, w.deps);
-    expect(w.files.has('5.7/old-datasync.apk')).toBe(false);
+    expect(w.files.has('5.7.0/old-datasync.apk')).toBe(false);
   });
 });
 

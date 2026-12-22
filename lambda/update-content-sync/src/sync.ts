@@ -31,7 +31,7 @@ export interface SyncPlugin {
 export interface SyncConfig {
   /** tak.gov product, e.g. ATAK-CIV. */
   product: string;
-  /** ATAK releases to serve, e.g. ["5.7.0", "5.8.0", "5.9.0"]. Each becomes a version folder (5.7, 5.8, 5.9). */
+  /** ATAK releases to serve, e.g. ["5.7.0", "5.8.0", "5.9.0"]. Each becomes a version folder of the same name. */
   atakVersions: string[];
   plugins: SyncPlugin[];
   /** Days an APK that no index lists any more stays, so a client that read the old index a moment ago can still get it. Default 7. */
@@ -53,7 +53,7 @@ export interface StoredLink {
   refreshed_at?: string;
 }
 
-/** The served directory: keys are paths below it, like "5.9/product.infz". */
+/** The served directory: keys are paths below it, like "5.9.0/product.infz". */
 export interface ContentStore {
   get(key: string): Promise<Buffer | undefined>;
   /** Writes a whole file or nothing: a reader never sees half of it. */
@@ -238,6 +238,23 @@ export async function runSync(config: SyncConfig, deps: SyncDeps): Promise<SyncR
           log(`${file.key}: no longer listed and older than ${config.keepDays ?? 7} days, removed`);
         }
       }
+    }
+  }
+
+  // repositories.inf: the list of version folders that ATAK's "Check Versions" button reads (one version per line). Without it
+  // that button says "Version 2.0 update server format not found".
+  const served: string[] = [];
+  for (const atakVersion of config.atakVersions) {
+    const abi = abiFolderFor(atakVersion);
+    if (await deps.store.get(`${abi}/product.infz`)) {
+      served.push(abi);
+    }
+  }
+  if (served.length) {
+    const listing = Buffer.from(`${[...new Set(served)].sort().join('\n')}\n`, 'utf8');
+    const existing = await deps.store.get('repositories.inf');
+    if (!existing || !existing.equals(listing)) {
+      await deps.store.put('repositories.inf', listing);
     }
   }
 

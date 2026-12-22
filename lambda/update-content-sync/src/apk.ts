@@ -167,15 +167,16 @@ export function readApk(apk: Buffer): ApkInfo {
 }
 
 /**
- * The ATAK ABI version folder an APK belongs in: the plugin API with the package prefix and flavor suffix removed,
- * and the last component dropped. "com.atakmap.app@5.7.0.CIV" gives "5.7". This mirrors how ATAK derives the folder
- * it asks for (ATAKConstants.getAbiVersion).
+ * The version folder ATAK asks for: the major.minor.submajor version of its own plugin API, which is
+ * ATAKConstants.getAbiVersion(). ATAK takes the plugin API ("com.atakmap.app@5.9.0.CIV"), strips the package prefix and
+ * drops the last component, the flavor ("CIV"), which gives "5.9.0". It then requests <base>/5.9.0/product.infz. A
+ * plain "5.9.0" (a version from the tak.gov catalog) is already the folder name.
  */
 export function abiFolderFor(pluginApi: string): string {
   const stripped = pluginApi.replace(/^.*@/, '').replace(/\.[A-Za-z]+$/, '');
   const parts = stripped.split('.');
-  if (parts.length < 2 || !parts.every((p) => /^\d+$/.test(p))) {
+  if (parts.length !== 3 || !parts.every((p) => /^\d+$/.test(p))) {
     throw new Error(`Cannot derive an ATAK version folder from plugin API "${pluginApi}"`);
   }
-  return parts.length === 2 ? stripped : parts.slice(0, -1).join('.');
+  return stripped;
 }
