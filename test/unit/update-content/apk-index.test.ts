@@ -114,6 +114,31 @@ describe('product.inf', () => {
     expect(() => buildProductInf([entry({ sha256: 'abc' })])).toThrow(/sha256/);
   });
 
+  it('writes the icon file in the icon column, and reads it back', () => {
+    const [line] = lines(buildProductInf([entry({ iconFile: 'com.example.png' })]));
+    expect(line.split(',')[7]).toBe('com.example.png');
+    expect(parseProductInf(buildProductInf([entry({ iconFile: 'com.example.png' })]))[0].iconFile).toBe('com.example.png');
+    expect(parseProductInf(buildProductInf([entry()]))[0].iconFile).toBeUndefined();
+  });
+
+  it('product.infz holds the icon next to product.inf', () => {
+    const icon = Buffer.from('png bytes');
+    const infz = buildProductInfz([entry({ iconFile: 'com.example.png' })], new Map([['com.example.png', icon]]));
+    expect(readZipEntry(infz, 'com.example.png')?.equals(icon)).toBe(true);
+    expect(readZipEntry(infz, 'product.inf')?.toString()).toContain(',com.example.png,');
+  });
+
+  it('names no icon whose bytes are not at hand, in the text index and in the ZIP', () => {
+    const e = entry({ iconFile: 'missing.png' });
+    expect(readZipEntry(buildProductInfz([e]), 'product.inf')?.toString()).not.toContain('missing.png');
+    expect(indexFiles('', [e]).get('product.inf')!.toString()).not.toContain('missing.png');
+    expect(readZipEntry(buildProductInfz([e]), 'missing.png')).toBeUndefined();
+  });
+
+  it('refuses a comma in an icon file name', () => {
+    expect(() => buildProductInf([entry({ iconFile: 'a,b.png' })])).toThrow(/iconFile/);
+  });
+
   it('is not an empty file when it lists no plugin', () => {
     const text = buildProductInf([]);
     expect(text.startsWith('#')).toBe(true);

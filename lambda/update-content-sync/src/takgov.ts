@@ -270,6 +270,8 @@ export interface CatalogPlugin {
   apkSizeBytes?: number;
   /** SHA-256 of the APK, as tak.gov lists it. */
   apkHash?: string;
+  /** The icon ATAK shows in its App Management list (a PNG, 192 x 192 for DataSync). */
+  iconUrl?: string;
   raw: Record<string, unknown>;
 }
 
@@ -298,6 +300,7 @@ export async function listPlugins(
     apkUrl: item.apk_url,
     apkSizeBytes: item.apk_size_bytes,
     apkHash: typeof item.apk_hash === 'string' ? item.apk_hash.toLowerCase() : undefined,
+    iconUrl: typeof item.icon_url === 'string' ? item.icon_url : undefined,
     raw: item,
   }));
 }
@@ -340,4 +343,17 @@ export function emailFromIdToken(idToken?: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The icon of a plugin: the bytes and the file type tak.gov sent. */
+export async function downloadIcon(
+  iconUrl: string,
+  accessToken: string,
+  transport: Transport = http2Transport,
+): Promise<Buffer> {
+  const result = await transport.get(iconUrl, accessToken);
+  if (result.status !== 200) {
+    throw new TakGovError(`tak.gov icon download failed: HTTP ${result.status}`, result.status);
+  }
+  return result.body;
 }

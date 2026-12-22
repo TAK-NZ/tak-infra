@@ -10,7 +10,7 @@
  * the folder holding product.inf.
  */
 import { ApkInfo } from './apk';
-import { writeZip } from './zip';
+import { ZipFileEntry, writeZip } from './zip';
 
 export interface ProductEntry {
   /** Android package id, from the APK. */
@@ -23,6 +23,11 @@ export interface ProductEntry {
   revisionCode: number;
   /** APK file name, relative to the folder holding the index. */
   apkFile: string;
+  /**
+   * Icon file name. ATAK shows it in the App Management list. It is read from the extracted product.infz, so the file must
+   * be inside the ZIP, next to product.inf (a URL does not work). Empty: ATAK shows its default icon.
+   */
+  iconFile?: string;
   description: string;
   sha256: string;
   minSdkVersion: number;
@@ -33,7 +38,7 @@ export interface ProductEntry {
 
 export function entryFromApk(
   apk: ApkInfo,
-  fields: { displayName: string; description: string; apkFile: string },
+  fields: { displayName: string; description: string; apkFile: string; iconFile?: string },
 ): ProductEntry {
   if (!apk.pluginApi) {
     throw new Error(`${fields.apkFile} has no plugin-api meta-data, so it is not an ATAK plugin`);
@@ -44,6 +49,7 @@ export function entryFromApk(
     version: apk.versionName,
     revisionCode: apk.versionCode,
     apkFile: fields.apkFile,
+    iconFile: fields.iconFile,
     description: fields.description,
     sha256: apk.sha256,
     minSdkVersion: apk.minSdkVersion,
@@ -87,7 +93,7 @@ export function buildProductInf(entries: ProductEntry[]): string {
       plain('version', e.version),
       String(e.revisionCode),
       plain('apkFile', e.apkFile),
-      '', // icon: none, ATAK shows its default
+      plain('iconFile', e.iconFile ?? ''),
       escapedText(e.description),
       e.sha256,
       String(e.minSdkVersion),
@@ -98,9 +104,22 @@ export function buildProductInf(entries: ProductEntry[]): string {
   return HEADER + lines.map((line) => `${line}\n`).join('');
 }
 
-/** product.infz: a ZIP holding product.inf. An empty entry list gives an index that offers nothing. */
-export function buildProductInfz(entries: ProductEntry[]): Buffer {
-  return writeZip([{ name: 'product.inf', data: Buffer.from(buildProductInf(entries), 'utf8') }]);
+/** An entry names an icon only if its bytes are at hand, so the index never points at a file that is not in the ZIP. */
+export function keepAvailableIcons(entries: ProductEntry[], icons: Map<string, Buffer>): ProductEntry[] {
+  return entries.map((e) => (e.iconFile && icons.has(e.iconFile) ? e : { ...e, iconFile: undefined }));
+}
+
+/**
+ * product.infz: a ZIP holding product.inf and the icon files it names. An empty entry list gives an index that offers
+ * nothing. `icons` maps an icon file name to its bytes; an entry whose icon is not there gets no icon.
+ */
+export function buildProductInfz(entries: ProductEntry[], icons: Map<string, Buffer> = new Map()): Buffer {
+  const usable = keepAvailableIcons(entries, icons);
+  const files: ZipFileEntry[] = [{ name: 'product.inf', data: Buffer.from(buildProductInf(usable), 'utf8') }];
+  for (const name of new Set(usable.map((e) => e.iconFile).filter((n): n is string => !!n))) {
+    files.push({ name, data: icons.get(name) as Buffer });
+  }
+  return writeZip(files);
 }
 
 /**
@@ -123,6 +142,7 @@ export function parseProductInf(text: string): ProductEntry[] {
       version: c[4],
       revisionCode: Number(c[5]),
       apkFile: c[6],
+      iconFile: c[7] || undefined,
       description: c[8].replace(/\\u002c/g, ',').replace(/\\n/g, '\n'),
       sha256: c[9],
       minSdkVersion: Number(c[10]),

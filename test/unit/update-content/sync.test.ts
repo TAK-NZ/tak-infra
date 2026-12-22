@@ -6,9 +6,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readApk } from '../../../lambda/update-content-sync/src/apk';
+import { readZipEntry } from '../../../lambda/update-content-sync/src/zip';
 import { indexFiles } from '../../../lambda/update-content-sync/src/index-files';
 import { ProductEntry, buildProductInf, entryFromApk, parseProductInf } from '../../../lambda/update-content-sync/src/product-inf';
-import { StoredLink, SyncConfig, SyncDeps, chooseApkFileName, runSync, safeFileName } from '../../../lambda/update-content-sync/src/sync';
+import { StoredLink, SyncConfig, SyncDeps, chooseApkFileName, iconFileFor, runSync, safeFileName } from '../../../lambda/update-content-sync/src/sync';
 import { HttpResult, Transport, downloadApk, filenameFromContentDisposition } from '../../../lambda/update-content-sync/src/takgov';
 
 const FIXTURES = path.join(__dirname, '..', '..', '__fixtures__', 'update-content');
@@ -17,6 +18,9 @@ const apk54 = fs.readFileSync(path.join(FIXTURES, 'datasync-5.4.apk'));
 const info57 = readApk(apk57);
 const PACKAGE = info57.packageName;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The first bytes of a PNG are all the sync looks at; the rest is padding. */
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('icon pixels')]);
+const ICON_FILE = 'com.atakmap.android.datasync.plugin.png';
 
 const json = (status: number, body: unknown): HttpResult => ({ status, body: Buffer.from(JSON.stringify(body)) });
 
@@ -30,6 +34,7 @@ function catalogItem(overrides: Record<string, unknown> = {}) {
     apk_url: 'https://tak.gov/eud_api/software/v1/plugins/datasync-5-7-0-civ/apk',
     apk_hash: info57.sha256,
     apk_size_bytes: info57.size,
+    icon_url: 'https://tak.gov/eud_api/software/v1/plugins/datasync-5-7-0-civ/icon',
     ...overrides,
   };
 }
@@ -43,7 +48,7 @@ interface World {
 }
 
 /** Builds a fake tak.gov and an in-memory directory. `apkBody` is what the download returns. */
-function world(options: { item?: Record<string, unknown> | null; apkBody?: Buffer; disposition?: string; refreshResponse?: HttpResult } = {}): World {
+function world(options: { item?: Record<string, unknown> | null; apkBody?: Buffer; disposition?: string; refreshResponse?: HttpResult; iconResponse?: HttpResult } = {}): World {
   const files = new Map<string, { data: Buffer; ageMs: number }>();
   const puts: string[] = [];
   const deletes: string[] = [];
@@ -54,6 +59,9 @@ function world(options: { item?: Record<string, unknown> | null; apkBody?: Buffe
     get: async (url) => {
       if (url.includes('product_version')) {
         return json(200, options.item === null ? [] : [options.item ?? catalogItem()]);
+      }
+      if (url.endsWith('/icon')) {
+        return options.iconResponse ?? { status: 200, body: PNG, headers: { 'content-type': 'image/png' } };
       }
       return {
         status: 200,
@@ -88,13 +96,20 @@ function world(options: { item?: Record<string, unknown> | null; apkBody?: Buffe
   return { deps, files, puts, deletes, link };
 }
 
-/** Puts a 5.7.0 folder with an older DataSync build into the directory, with the root index and repositories.inf (so only the folder is under test). */
-function seedOldFolder(w: World, revision = info57.versionCode - 100, apkFile = 'old-datasync.apk'): void {
-  const entry: ProductEntry = { ...entryFromApk(info57, { displayName: 'DataSync', description: 'old', apkFile }), revisionCode: revision, version: 'old' };
-  for (const [key, data] of indexFiles('5.7.0/', [entry])) {
+/** Puts a 5.7.0 folder with an older DataSync build (and its icon) into the directory, with the root index and repositories.inf (so only the folder is under test). */
+function seedOldFolder(w: World, revision = info57.versionCode - 100, apkFile = 'old-datasync.apk', withIcon = true): void {
+  const entry: ProductEntry = {
+    ...entryFromApk(info57, { displayName: 'DataSync', description: 'old', apkFile, iconFile: withIcon ? ICON_FILE : undefined }),
+    revisionCode: revision,
+    version: 'old',
+  };
+  for (const [key, data] of indexFiles('5.7.0/', [entry], new Map([[ICON_FILE, PNG]]))) {
     w.files.set(key, { data, ageMs: 0 });
   }
   w.files.set(`5.7.0/${apkFile}`, { data: Buffer.from('old apk'), ageMs: 0 });
+  if (withIcon) {
+    w.files.set(`5.7.0/${ICON_FILE}`, { data: PNG, ageMs: 0 });
+  }
   for (const [key, data] of indexFiles('', [])) {
     w.files.set(key, { data, ageMs: 0 });
   }
@@ -112,7 +127,7 @@ describe('runSync', () => {
     expect(result.errors).toEqual([]);
     expect(result.updated).toHaveLength(1);
     expect(w.puts[0]).toBe('5.7.0/datasync-new.apk');
-    expect(w.puts.slice(1).sort()).toEqual(['5.7.0/product.inf', '5.7.0/product.infz']);
+    expect(w.puts.slice(1).sort()).toEqual([`5.7.0/${ICON_FILE}`, '5.7.0/product.inf', '5.7.0/product.infz']);
     expect(w.deletes).toEqual([]);
     expect(w.files.has('5.7.0/old-datasync.apk')).toBe(true);
     expect(w.files.get('5.7.0/datasync-new.apk')?.data.equals(apk57)).toBe(true);
@@ -205,6 +220,107 @@ describe('runSync', () => {
     const result = await runSync(two, w.deps);
     expect(result.missing).toHaveLength(1);
     expect(result.updated).toHaveLength(1);
+  });
+});
+
+describe('runSync and the icon in the App Management list', () => {
+  const infz = (w: World) => w.files.get('5.7.0/product.infz')!.data;
+  const rows = (w: World) => parseProductInf(w.files.get('5.7.0/product.inf')!.data.toString());
+
+  it('fetches the icon with a new build, writes it before the index, and puts it in product.infz', async () => {
+    const w = world({ disposition: 'attachment; filename="datasync-new.apk"' });
+    seedOldFolder(w, info57.versionCode - 100, 'old-datasync.apk', false);
+    const result = await runSync(config, w.deps);
+    expect(result.iconsFetched).toHaveLength(1);
+    expect(w.puts.indexOf(`5.7.0/${ICON_FILE}`)).toBeGreaterThan(w.puts.indexOf('5.7.0/datasync-new.apk'));
+    expect(w.puts.indexOf(`5.7.0/${ICON_FILE}`)).toBeLessThan(w.puts.indexOf('5.7.0/product.infz'));
+    expect(rows(w)[0].iconFile).toBe(ICON_FILE);
+    // ATAK reads the icon from the extracted ZIP, next to product.inf
+    expect(readZipEntry(infz(w), ICON_FILE)?.equals(PNG)).toBe(true);
+    expect(readZipEntry(infz(w), 'product.inf')?.toString()).toContain(`,${ICON_FILE},`);
+  });
+
+  it('adds the icon to an index that has none, without a new build', async () => {
+    const w = world();
+    seedOldFolder(w, info57.versionCode, 'current.apk', false);
+    const result = await runSync(config, w.deps);
+    expect(result.updated).toEqual([]);
+    expect(result.iconsFetched).toHaveLength(1);
+    expect(w.puts).not.toContain('5.7.0/current.apk');
+    expect(rows(w)[0].iconFile).toBe(ICON_FILE);
+    expect(readZipEntry(infz(w), ICON_FILE)?.equals(PNG)).toBe(true);
+    expect(rows(w)[0].apkFile).toBe('current.apk');
+  });
+
+  it('fetches it again when the index names an icon whose file is gone', async () => {
+    const w = world();
+    seedOldFolder(w, info57.versionCode, 'current.apk');
+    w.files.delete(`5.7.0/${ICON_FILE}`);
+    const result = await runSync(config, w.deps);
+    expect(result.iconsFetched).toHaveLength(1);
+    expect(w.files.has(`5.7.0/${ICON_FILE}`)).toBe(true);
+  });
+
+  it('does nothing when the icon is already there', async () => {
+    const w = world();
+    seedOldFolder(w, info57.versionCode, 'current.apk');
+    const result = await runSync(config, w.deps);
+    expect(result.iconsFetched).toEqual([]);
+    expect(w.puts).toEqual([]);
+  });
+
+  it('leaves the icon out, and still syncs, when tak.gov has none or sends something that is not an image', async () => {
+    const noUrl = world({ item: catalogItem({ icon_url: undefined }) });
+    seedOldFolder(noUrl, 1, 'old.apk', false);
+    expect((await runSync(config, noUrl.deps)).errors).toEqual([]);
+    expect(rows(noUrl)[0].iconFile).toBeUndefined();
+    expect(readZipEntry(infz(noUrl), 'product.inf')).toBeDefined();
+
+    const html = world({ iconResponse: { status: 200, body: Buffer.from('<html>login</html>') } });
+    seedOldFolder(html, 1, 'old.apk', false);
+    const result = await runSync(config, html.deps);
+    expect(result.errors).toEqual([]);
+    expect(result.updated).toHaveLength(1);
+    expect(rows(html)[0].iconFile).toBeUndefined();
+  });
+
+  it('leaves the icon out, and still syncs, when the icon download fails', async () => {
+    const w = world({ iconResponse: { status: 500, body: Buffer.alloc(0) } });
+    seedOldFolder(w, 1, 'old.apk', false);
+    const result = await runSync(config, w.deps);
+    expect(result.errors).toEqual([]);
+    expect(result.updated).toHaveLength(1);
+    expect(rows(w)[0].iconFile).toBeUndefined();
+  });
+
+  it('keeps the old icon when a new build comes and the icon cannot be fetched', async () => {
+    const w = world({ iconResponse: { status: 500, body: Buffer.alloc(0) }, disposition: 'attachment; filename="datasync-new.apk"' });
+    seedOldFolder(w);
+    await runSync(config, w.deps);
+    expect(rows(w)[0].iconFile).toBe(ICON_FILE);
+    expect(readZipEntry(infz(w), ICON_FILE)?.equals(PNG)).toBe(true);
+  });
+
+  it('keeps the icons of the other plugins in the folder', async () => {
+    const w = world({ disposition: 'attachment; filename="datasync-new.apk"' });
+    seedOldFolder(w);
+    const otherIcon = Buffer.concat([PNG, Buffer.from('other')]);
+    const other: ProductEntry = { ...entryFromApk(info57, { displayName: 'Other', description: 'other', apkFile: 'other.apk', iconFile: 'com.example.other.png' }), packageName: 'com.example.other', revisionCode: 7 };
+    w.files.set('5.7.0/com.example.other.png', { data: otherIcon, ageMs: 0 });
+    const current = parseProductInf(w.files.get('5.7.0/product.inf')!.data.toString());
+    for (const [key, data] of indexFiles('5.7.0/', [...current, other], new Map([[ICON_FILE, PNG], ['com.example.other.png', otherIcon]]))) w.files.set(key, { data, ageMs: 0 });
+    await runSync(config, w.deps);
+    expect(readZipEntry(infz(w), 'com.example.other.png')?.equals(otherIcon)).toBe(true);
+    expect(rows(w).find((r) => r.packageName === 'com.example.other')?.iconFile).toBe('com.example.other.png');
+  });
+
+  it('iconFileFor accepts PNG and JPEG only, of a sane size', () => {
+    expect(iconFileFor('p.q', PNG)).toBe('p.q.png');
+    expect(iconFileFor('p.q', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5]))).toBe('p.q.jpg');
+    expect(iconFileFor('p.q', Buffer.from('GIF89a......'))).toBeUndefined();
+    expect(iconFileFor('p.q', Buffer.alloc(3))).toBeUndefined();
+    expect(iconFileFor('p.q', Buffer.concat([PNG, Buffer.alloc(3 * 1024 * 1024)]))).toBeUndefined();
+    expect(iconFileFor('a b/c', PNG)).toBe('a_b_c.png');
   });
 });
 

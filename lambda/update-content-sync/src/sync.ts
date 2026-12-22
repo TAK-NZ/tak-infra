@@ -13,6 +13,7 @@ import {
   CatalogPlugin,
   Transport,
   downloadApk,
+  downloadIcon,
   http2Transport,
   listPlugins,
   needsRelink,
@@ -78,6 +79,8 @@ export interface SyncDeps {
 
 export interface SyncResult {
   updated: string[];
+  /** Plugins whose icon was fetched from tak.gov (new build, or an index that had none). */
+  iconsFetched: string[];
   upToDate: string[];
   missing: string[];
   pruned: string[];
@@ -121,12 +124,56 @@ async function saveRotatedToken(link: LinkStore, stored: StoredLink, refreshToke
   throw new Error(`Could not save the rotated tak.gov refresh token, so the link is probably lost and needs linking again: ${(lastError as Error).message}`);
 }
 
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MAX_ICON_BYTES = 2 * 1024 * 1024;
+
+/**
+ * The file name of a plugin's icon in the folder: <package>.png (or .jpg), or undefined when the bytes are not a PNG or
+ * JPEG of a sane size. ATAK shows the icon in its App Management list, read from the ZIP next to product.inf.
+ */
+export function iconFileFor(packageName: string, data: Buffer): string | undefined {
+  if (data.length < 8 || data.length > MAX_ICON_BYTES) {
+    return undefined;
+  }
+  const isPng = data.subarray(0, 8).equals(PNG_SIGNATURE);
+  const isJpeg = data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+  if (!isPng && !isJpeg) {
+    return undefined;
+  }
+  return `${packageName.replace(/[^a-zA-Z0-9._-]/g, '_')}.${isPng ? 'png' : 'jpg'}`;
+}
+
+/** The icon of a catalog entry, or undefined. A missing icon is not an error: ATAK shows its default one. */
+async function fetchIcon(
+  item: CatalogPlugin,
+  packageName: string,
+  accessToken: string,
+  transport: Transport,
+  log: (message: string) => void,
+): Promise<{ file: string; data: Buffer } | undefined> {
+  if (!item.iconUrl) {
+    return undefined;
+  }
+  try {
+    const data = await downloadIcon(item.iconUrl, accessToken, transport);
+    const file = iconFileFor(packageName, data);
+    if (!file) {
+      log(`${packageName}: the icon from tak.gov is not a PNG or JPEG, leaving it out`);
+      return undefined;
+    }
+    return { file, data };
+  } catch (error) {
+    log(`${packageName}: no icon (${(error as Error).message}), leaving it out`);
+    return undefined;
+  }
+}
+
 export async function runSync(config: SyncConfig, deps: SyncDeps): Promise<SyncResult> {
   const log = deps.log ?? (() => undefined);
   const now = deps.now ?? (() => new Date());
   const transport = deps.transport ?? http2Transport;
   const keepMs = (config.keepDays ?? 7) * DAY_MS;
-  const result: SyncResult = { updated: [], upToDate: [], missing: [], pruned: [], errors: [] };
+  const result: SyncResult = { updated: [], iconsFetched: [], upToDate: [], missing: [], pruned: [], errors: [] };
 
   const stored = await deps.link.read();
   let accessToken: string;
@@ -172,6 +219,16 @@ export async function runSync(config: SyncConfig, deps: SyncDeps): Promise<SyncR
         }
         const current = entries.find((e) => e.packageName === plugin.packageName);
         if (current && item.revisionCode <= current.revisionCode) {
+          // An index written before icons existed (or whose icon file is gone) gets its icon without a new build
+          if (item.iconUrl && !(current.iconFile && (await deps.store.get(`${abi}/${current.iconFile}`)))) {
+            const icon = await fetchIcon(item, plugin.packageName, accessToken, transport, log);
+            if (icon) {
+              await deps.store.put(`${abi}/${icon.file}`, icon.data);
+              current.iconFile = icon.file;
+              changed = true;
+              result.iconsFetched.push(label);
+            }
+          }
           log(`${label}: up to date (revision ${current.revisionCode})`);
           result.upToDate.push(label);
           continue;
@@ -202,14 +259,20 @@ export async function runSync(config: SyncConfig, deps: SyncDeps): Promise<SyncR
           current?.apkFile,
         );
         const displayName = item.displayName || plugin.displayName || plugin.packageName;
+        const icon = await fetchIcon(item, plugin.packageName, accessToken, transport, log);
         const entry = entryFromApk(info, {
           displayName: displayName.replace(/,/g, ' '),
           description: (plugin.description || item.description || displayName).trim(),
           apkFile,
+          iconFile: icon?.file ?? current?.iconFile,
         });
 
-        // The APK goes first, so an index never names a file that is not there yet.
+        // The APK and the icon go first, so an index never names a file that is not there yet.
         await deps.store.put(`${abi}/${apkFile}`, download.data);
+        if (icon) {
+          await deps.store.put(`${abi}/${icon.file}`, icon.data);
+          result.iconsFetched.push(label);
+        }
         if (current) {
           entries.splice(entries.indexOf(current), 1);
         }
@@ -222,7 +285,15 @@ export async function runSync(config: SyncConfig, deps: SyncDeps): Promise<SyncR
     }
 
     if (changed) {
-      for (const [key, data] of indexFiles(`${abi}/`, entries)) {
+      // The icons go into product.infz, next to product.inf: ATAK reads them from the extracted ZIP
+      const icons = new Map<string, Buffer>();
+      for (const entry of entries) {
+        const data = entry.iconFile ? await deps.store.get(`${abi}/${entry.iconFile}`) : undefined;
+        if (entry.iconFile && data) {
+          icons.set(entry.iconFile, data);
+        }
+      }
+      for (const [key, data] of indexFiles(`${abi}/`, entries, icons)) {
         await deps.store.put(key, data);
       }
     }

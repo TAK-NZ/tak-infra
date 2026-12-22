@@ -52,5 +52,5 @@ export async function handler(): Promise<Partial<SyncResult> & { skipped?: strin
   if (result.errors.length) {
     throw new Error(`${result.errors.length} plugin(s) failed to sync:\n${result.errors.join('\n')}`);
   }
-  return { updated: result.updated, upToDate: result.upToDate, missing: result.missing, pruned: result.pruned };
+  return { updated: result.updated, iconsFetched: result.iconsFetched, upToDate: result.upToDate, missing: result.missing, pruned: result.pruned };
 }
