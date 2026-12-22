@@ -99,7 +99,9 @@ Instead of every user turning the update server on and picking the TAK Server, t
 | Update Server (Remote Repository Configuration) | `appMgmtEnableUpdateServer` | `true` |
 | Update Server URL | `atakUpdateServerUrl` | `https://<TAK Server host>:8443/update` |
 | Auto Sync (check for updates when ATAK starts) | `repoStartupSync` | `true` |
-Plugin Loading (`atakPluginScanningOnStartup`) is on by default and is not set. Auto Sync only *checks*: the user still chooses what to install. The truststore settings are not needed, because the server certificate is already trusted through enrolment.
+| Disable EUD Link Capability (*Settings, Control Preferences, Other General Control Preferences*) | `eud_api_disable_option` | `true` |
+Plugin Loading (`atakPluginScanningOnStartup`) is on by default and is not set. Auto Sync only *checks*: the user still chooses what to install.
+**EUD Link** is ATAK's own cloud link to a tak.gov account, which syncs plugins and map sources into the app. It is a separate route from this update server, and from the device profile. With `eud_api_disable_option` set, ATAK hides its button and settings, and acts on the change at once (it listens to the preference): a device that is already linked is unlinked, which removes the tak.gov plugin list that the link added to App Management and the map sources it synced. Plugins that are already installed stay installed. Users then get plugins from the update server only. Set it in the same profile as the update server settings so the two change together. A user who needs a plugin that tak.gov offers but the update server does not has no way to get it through ATAK; add that plugin to `takserver.updateServerContent.plugins`. The truststore settings are not needed, because the server certificate is already trusted through enrolment.
 The address differs per stack, so `config.pref` carries the placeholder `@UPDATE_SERVER_URL@` and `upload-device-profile.sh` fills it in from `--update-server-url`. Use the address your devices use for their TAK Server (usually the `ops` host), port 8443 and the path `/update`:
 ```bash
 cd scripts/deviceprofiles

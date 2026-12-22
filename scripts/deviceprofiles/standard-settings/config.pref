@@ -25,6 +25,10 @@
         <entry key="atakUpdateServerUrl" class="class java.lang.String">@UPDATE_SERVER_URL@</entry>
         <!-- Auto Sync: check the update server for new plugin versions when ATAK starts (the user still decides what to install) -->
         <entry key="repoStartupSync" class="class java.lang.Boolean">true</entry>
+        <!-- Disable ATAK's EUD Link (the cloud link to a tak.gov account that syncs plugins and map sources into ATAK) -->
+        <!-- Plugins come from the TAK Server update server above instead. ATAK applies this at once: it hides the EUD Link button and -->
+        <!-- settings, and unlinks a device that is already linked (the tak.gov plugin list and the synced map sources go) -->
+        <entry key="eud_api_disable_option" class="class java.lang.Boolean">true</entry>
     </preference>
     
     <!-- Civilian/Public Safety specific preferences -->
