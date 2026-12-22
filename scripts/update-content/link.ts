@@ -5,15 +5,19 @@
  * and waits while a person opens the URL in a browser, signs in (including the 2FA prompt) and enters the code. It then
  * stores the resulting refresh token in AWS Secrets Manager. The script never sees a password or a 2FA code.
  *
- *   npx ts-node scripts/update-content/link.ts --secret-id <name>                      link an account
- *   npx ts-node scripts/update-content/link.ts --secret-id <name> --check              show what the linked account can see
+ *   npx ts-node scripts/update-content/link.ts                      link an account
+ *   npx ts-node scripts/update-content/link.ts --check              show what the linked account can see
+ *
+ * The secret, the product and the ATAK versions come from takserver.updateServerContent in cdk.json (the profile
+ * dev-test, or the one that --cdk-profile names); the options below override them.
  *
  * Options:
  *   --secret-id <name>   Secrets Manager secret holding the refresh token (created on first link)
  *   --check              refresh the token and list the plugin catalog; prints no token
- *   --product <name>     catalog product for --check (default ATAK-CIV)
- *   --versions <list>    comma separated ATAK versions for --check (default 5.7.0,5.8.0,5.9.0)
+ *   --product <name>     catalog product for --check
+ *   --versions <list>    comma separated ATAK versions for --check, e.g. 5.9.0,5.10.0
  *   --filter <text>      with --check, only show plugins whose name or package contains this text
+ *   --cdk-profile <name> profile of cdk.json to read the settings from (default dev-test)
  *
  * Uses the AWS CLI and the credentials in the environment (AWS_PROFILE, AWS_REGION). See docs/UPDATE_CONTENT.md.
  */
@@ -28,6 +32,7 @@ import {
   requestDeviceCode,
 } from '../../lambda/update-content-sync/src/takgov';
 import { readLink, writeLink } from './awscli';
+import { DEFAULT_CDK_PROFILE, loadSettings } from './settings';
 
 interface Options {
   secretId: string;
@@ -38,7 +43,8 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const options: Options = { secretId: '', check: false, product: 'ATAK-CIV', versions: ['5.7.0', '5.8.0', '5.9.0'] };
+  const given: { secretId?: string; product?: string; versions?: string[]; cdkProfile: string } = { cdkProfile: DEFAULT_CDK_PROFILE };
+  const options: Options = { secretId: '', check: false, product: '', versions: [] };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = (): string => {
@@ -49,20 +55,21 @@ function parseArgs(argv: string[]): Options {
       return next;
     };
     switch (flag) {
-      case '--secret-id': options.secretId = value(); break;
+      case '--secret-id': given.secretId = value(); break;
       case '--check': options.check = true; break;
-      case '--product': options.product = value(); break;
-      case '--versions': options.versions = value().split(',').map((v) => v.trim()).filter(Boolean); break;
+      case '--product': given.product = value(); break;
+      case '--versions': given.versions = value().split(',').map((v) => v.trim()).filter(Boolean); break;
       case '--filter': options.filter = value().toLowerCase(); break;
+      case '--cdk-profile': given.cdkProfile = value(); break;
       default: throw new Error(`Unknown option ${flag}`);
     }
   }
-  if (!options.secretId) {
-    throw new Error('Give --secret-id <name> (the Secrets Manager secret that holds the refresh token)');
-  }
+  const settings = loadSettings(given.cdkProfile);
+  options.secretId = given.secretId ?? settings.secretId;
+  options.product = given.product ?? settings.product;
+  options.versions = given.versions ?? settings.atakVersions;
   return options;
 }
-
 function showCode(device: DeviceCode): void {
   console.log('');
   console.log('Link a tak.gov account');

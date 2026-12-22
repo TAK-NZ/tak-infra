@@ -35,8 +35,8 @@ export interface SyncConfig {
   /** ATAK releases to serve, e.g. ["5.7.0", "5.8.0", "5.9.0"]. Each becomes a version folder of the same name. */
   atakVersions: string[];
   plugins: SyncPlugin[];
-  /** Days an APK that no index lists any more stays, so a client that read the old index a moment ago can still get it. Default 7. */
-  keepDays?: number;
+  /** Days an APK that no index lists any more stays, so a client that read the old index a moment ago can still get it. */
+  keepDays: number;
 }
 
 /** No tak.gov account is linked in this account and region yet (no secret, or no token in it). A state, not a failure. */
@@ -172,7 +172,7 @@ export async function runSync(config: SyncConfig, deps: SyncDeps): Promise<SyncR
   const log = deps.log ?? (() => undefined);
   const now = deps.now ?? (() => new Date());
   const transport = deps.transport ?? http2Transport;
-  const keepMs = (config.keepDays ?? 7) * DAY_MS;
+  const keepMs = config.keepDays * DAY_MS;
   const result: SyncResult = { updated: [], iconsFetched: [], upToDate: [], missing: [], pruned: [], errors: [] };
 
   const stored = await deps.link.read();
@@ -306,7 +306,7 @@ export async function runSync(config: SyncConfig, deps: SyncDeps): Promise<SyncR
         if (file.key.endsWith('.apk') && !listed.has(file.key) && file.ageMs > keepMs) {
           await deps.store.delete(file.key);
           result.pruned.push(file.key);
-          log(`${file.key}: no longer listed and older than ${config.keepDays ?? 7} days, removed`);
+          log(`${file.key}: no longer listed and older than ${config.keepDays} days, removed`);
         }
       }
     }

@@ -4,7 +4,7 @@
  * Environment:
  *   CONTENT_DIR   the EFS mount, e.g. /mnt/update-content (TAK Server mounts the same access point at /opt/tak/webcontent/update)
  *   SECRET_ID     Secrets Manager secret with the tak.gov refresh token (created by scripts/update-content/link.ts)
- *   SYNC_CONFIG   JSON: { product, atakVersions, plugins: [{ packageName, displayName?, description? }], keepDays? }
+ *   SYNC_CONFIG   JSON: { product, atakVersions, plugins: [{ packageName, displayName?, description? }], keepDays } (all from cdk.json)
  *
  * The function fails (so CloudWatch counts an error) when any plugin could not be synced, after it has synced the ones it
  * could. A run that finds another run active, or no linked tak.gov account, does nothing and succeeds: the feature is on in

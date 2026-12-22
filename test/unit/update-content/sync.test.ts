@@ -116,7 +116,7 @@ function seedOldFolder(w: World, revision = info57.versionCode - 100, apkFile = 
   w.files.set('repositories.inf', { data: Buffer.from('5.7.0\n'), ageMs: 0 });
 }
 
-const config: SyncConfig = { product: 'ATAK-CIV', atakVersions: ['5.7.0'], plugins: [{ packageName: PACKAGE }] };
+const config: SyncConfig = { product: 'ATAK-CIV', atakVersions: ['5.7.0'], plugins: [{ packageName: PACKAGE }], keepDays: 7 };
 
 describe('runSync', () => {
   it('downloads a newer build, writes the APK before the index, and keeps the old APK for now', async () => {

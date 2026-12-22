@@ -53,7 +53,15 @@
           "hostname": "map"
         },
         "updateServerContent": {
-          "enabled": true
+          "enabled": true,
+          "secretId": "atak-update-server/tak-gov-link",
+          "hourUtc": 15,
+          "product": "ATAK-CIV",
+          "atakVersions": ["5.7.0", "5.8.0", "5.9.0"],
+          "plugins": [
+            { "packageName": "com.atakmap.android.datasync.plugin", "displayName": "Data Sync" }
+          ],
+          "keepDays": 7
         },
         "letsEncryptMode": "staging",
         "letsEncryptEmail": "admin@tak.nz",
@@ -140,7 +148,15 @@
           "hostname": "map"
         },
         "updateServerContent": {
-          "enabled": true
+          "enabled": true,
+          "secretId": "atak-update-server/tak-gov-link",
+          "hourUtc": 15,
+          "product": "ATAK-CIV",
+          "atakVersions": ["5.7.0", "5.8.0", "5.9.0"],
+          "plugins": [
+            { "packageName": "com.atakmap.android.datasync.plugin", "displayName": "Data Sync" }
+          ],
+          "keepDays": 7
         },
         "letsEncryptMode": "production",
         "letsEncryptEmail": "admin@tak.nz",

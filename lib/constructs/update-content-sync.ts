@@ -29,15 +29,6 @@ import { ContextEnvironmentConfig } from '../stack-config';
 /** Where the function sees the EFS access point. TAK Server mounts the same access point at /opt/tak/webcontent/update. */
 export const CONTENT_MOUNT_PATH = '/mnt/update-content';
 
-export const UPDATE_CONTENT_DEFAULTS = {
-  secretId: 'atak-update-server/tak-gov-link',
-  hourUtc: 15,
-  product: 'ATAK-CIV',
-  atakVersions: ['5.7.0', '5.8.0', '5.9.0'],
-  plugins: [{ packageName: 'com.atakmap.android.datasync.plugin', displayName: 'Data Sync' }],
-  keepDays: 7,
-};
-
 export interface UpdateContentSyncProps {
   vpc: ec2.IVpc;
   /** Security group of the EFS: it gets an NFS rule for the function. */
@@ -47,6 +38,47 @@ export interface UpdateContentSyncProps {
   removalPolicy: RemovalPolicy;
 }
 
+export type UpdateContentSettings = Required<NonNullable<ContextEnvironmentConfig['takserver']['updateServerContent']>>;
+/**
+ * The settings are configuration, so they live in cdk.json and the code has no defaults for them. A missing or wrong value
+ * stops the synth with the name of the key.
+ */
+export function requireSettings(settings: NonNullable<ContextEnvironmentConfig['takserver']['updateServerContent']>): UpdateContentSettings {
+  const where = 'takserver.updateServerContent';
+  const text = (key: 'secretId' | 'product'): string => {
+    const value = settings[key];
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new Error(`${where}.${key} is missing in cdk.json (a non-empty text)`);
+    }
+    return value;
+  };
+  const secretId = text('secretId');
+  const product = text('product');
+  const { hourUtc, keepDays, atakVersions, plugins } = settings;
+  if (typeof hourUtc !== 'number' || !Number.isInteger(hourUtc) || hourUtc < 0 || hourUtc > 23) {
+    throw new Error(`${where}.hourUtc must be a whole hour from 0 to 23 in cdk.json, got ${hourUtc}`);
+  }
+  if (typeof keepDays !== 'number' || !Number.isInteger(keepDays) || keepDays < 0) {
+    throw new Error(`${where}.keepDays must be a whole number of days (0 or more) in cdk.json, got ${keepDays}`);
+  }
+  if (!Array.isArray(atakVersions) || !atakVersions.length) {
+    throw new Error(`${where}.atakVersions needs at least one ATAK version in cdk.json, e.g. ["5.9.0"]`);
+  }
+  for (const version of atakVersions) {
+    if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) {
+      throw new Error(`${where}.atakVersions: '${version}' is not three numbers like 5.9.0 (ATAK asks for /update/<three numbers>/)`);
+    }
+  }
+  if (!Array.isArray(plugins) || !plugins.length) {
+    throw new Error(`${where}.plugins needs at least one plugin in cdk.json, e.g. [{ "packageName": "com.atakmap.android.datasync.plugin" }]`);
+  }
+  for (const plugin of plugins) {
+    if (!plugin || typeof plugin.packageName !== 'string' || !plugin.packageName.trim()) {
+      throw new Error(`${where}.plugins: every plugin needs a packageName`);
+    }
+  }
+  return { enabled: true, secretId, hourUtc, product, atakVersions, plugins, keepDays };
+}
 const SOURCE_DIR = path.resolve(__dirname, '..', '..', 'lambda', 'update-content-sync');
 
 /** Compiles the function code into outputDir. Layout: handler.js and src/*.js. */
@@ -62,14 +94,7 @@ export class UpdateContentSync extends Construct {
   constructor(scope: Construct, id: string, props: UpdateContentSyncProps) {
     super(scope, id);
 
-    const settings = { ...UPDATE_CONTENT_DEFAULTS, ...Object.fromEntries(Object.entries(props.settings).filter(([, v]) => v !== undefined)) } as typeof UPDATE_CONTENT_DEFAULTS;
-    if (!Number.isInteger(settings.hourUtc) || settings.hourUtc < 0 || settings.hourUtc > 23) {
-      throw new Error(`takserver.updateServerContent.hourUtc must be a whole hour from 0 to 23, got ${settings.hourUtc}`);
-    }
-    if (!settings.atakVersions.length || !settings.plugins.length) {
-      throw new Error('takserver.updateServerContent needs at least one ATAK version and one plugin');
-    }
-
+    const settings = requireSettings(props.settings);
     const securityGroup = new ec2.SecurityGroup(this, 'SecurityGroup', {
       vpc: props.vpc,
       description: 'Update content sync Lambda: NFS to the EFS, HTTPS to tak.gov and Secrets Manager',

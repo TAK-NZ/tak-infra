@@ -9,7 +9,7 @@ import { App } from 'aws-cdk-lib';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { Template } from 'aws-cdk-lib/assertions';
 import { TakInfraStack } from '../../lib/tak-infra-stack';
-import { compileSyncFunction } from '../../lib/constructs/update-content-sync';
+import { compileSyncFunction, requireSettings } from '../../lib/constructs/update-content-sync';
 import { applyContextOverrides } from '../../lib/utils/context-overrides';
 import { MOCK_CONFIGS } from '../__fixtures__/mock-configs';
 
@@ -30,6 +30,16 @@ jest.mock('aws-cdk-lib/aws-ecr-assets', () => {
 });
 
 const ENV = { account: '123456789012', region: 'ap-southeast-2' };
+// What the profiles of cdk.json carry. The code has no defaults, so every test that turns the feature on gives all of them.
+const SETTINGS = {
+  enabled: true,
+  secretId: 'atak-update-server/tak-gov-link',
+  hourUtc: 15,
+  product: 'ATAK-CIV',
+  atakVersions: ['5.7.0', '5.8.0', '5.9.0'],
+  plugins: [{ packageName: 'com.atakmap.android.datasync.plugin', displayName: 'Data Sync' }],
+  keepDays: 7
+};
 
 function build(updateServerContent?: any, cluster?: any): Template {
   const stack = new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
@@ -68,14 +78,14 @@ describe('ATAK Update Server content', () => {
     });
 
     test('enabled: false is the same as unset', () => {
-      const off = build({ enabled: false });
+      const off = build({ ...SETTINGS, enabled: false });
       off.resourceCountIs('AWS::EFS::AccessPoint', 3);
       expect(syncFunctions(off)).toHaveLength(0);
     });
   });
 
   describe('on', () => {
-    const t = build({ enabled: true });
+    const t = build(SETTINGS);
     const [def] = takDefs(t);
 
     test('adds an access point for the update folder only', () => {
@@ -122,7 +132,7 @@ describe('ATAK Update Server content', () => {
       });
     });
 
-    test('the default plugin list is DataSync for ATAK 5.7, 5.8 and 5.9', () => {
+    test('the settings reach the function: DataSync for ATAK 5.7, 5.8 and 5.9', () => {
       const config = JSON.parse(syncFunctions(t)[0].Properties.Environment.Variables.SYNC_CONFIG);
       expect(config).toEqual({
         product: 'ATAK-CIV',
@@ -149,7 +159,7 @@ describe('ATAK Update Server content', () => {
     });
   });
 
-  test('the settings override the defaults', () => {
+  test('other settings change what the function gets', () => {
     const t = build({
       enabled: true,
       secretId: 'my/secret',
@@ -171,16 +181,26 @@ describe('ATAK Update Server content', () => {
   });
 
   test.each([[24], [-1], [1.5]])('refuses hourUtc %p', (hourUtc) => {
-    expect(() => build({ enabled: true, hourUtc })).toThrow(/hourUtc/);
+    expect(() => build({ ...SETTINGS, hourUtc })).toThrow(/hourUtc/);
   });
 
   test('refuses a sync with nothing to sync', () => {
-    expect(() => build({ enabled: true, plugins: [] })).toThrow(/at least one/);
-    expect(() => build({ enabled: true, atakVersions: [] })).toThrow(/at least one/);
+    expect(() => build({ ...SETTINGS, plugins: [] })).toThrow(/at least one/);
+    expect(() => build({ ...SETTINGS, atakVersions: [] })).toThrow(/at least one/);
   });
 
+  test.each(['secretId', 'hourUtc', 'product', 'atakVersions', 'plugins', 'keepDays'])('there is no default for %s: leaving it out of cdk.json stops the synth and names the key', (key) => {
+    const { [key]: _left, ...rest } = SETTINGS as Record<string, unknown>;
+    expect(() => build(rest)).toThrow(new RegExp(`takserver\\.updateServerContent\\.${key}`));
+  });
+  test.each(['5.9', '5.10', 'v5.9.0', '5.9.0.1', ''])('refuses the ATAK version %p: ATAK only asks for three numbers', (version) => {
+    expect(() => build({ ...SETTINGS, atakVersions: ['5.9.0', version] })).toThrow(/three numbers/);
+  });
+  test('refuses a plugin without a package name', () => {
+    expect(() => build({ ...SETTINGS, plugins: [{ displayName: 'x' }] })).toThrow(/packageName/);
+  });
   test('cluster mode: the node task mounts it and the control task, which serves no web port, does not', () => {
-    const t = build({ enabled: true }, { enabled: true });
+    const t = build(SETTINGS, { enabled: true });
     const defs = takDefs(t);
     const node = defs.find((d) => roleOf(d) === 'node');
     const control = defs.find((d) => roleOf(d) === 'control');
@@ -193,10 +213,12 @@ describe('ATAK Update Server content', () => {
   describe('the shipped settings', () => {
     const cdkJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'cdk.json'), 'utf8')).context;
 
-    test.each(['dev-test', 'prod'])('%s: on', (profile) => {
-      expect(cdkJson[profile].takserver.updateServerContent).toEqual({ enabled: true });
+    test.each(['dev-test', 'prod'])('%s: on, with every setting in cdk.json', (profile) => {
+      const settings = cdkJson[profile].takserver.updateServerContent;
+      expect(settings.enabled).toBe(true);
+      expect(Object.keys(settings).sort()).toEqual(['atakVersions', 'enabled', 'hourUtc', 'keepDays', 'plugins', 'product', 'secretId']);
+      expect(() => requireSettings(settings)).not.toThrow();
     });
-
     test('the shipped dev-test and prod profiles get the access point and the sync function', () => {
       for (const profile of ['dev-test', 'prod'] as const) {
         const stack = new TakInfraStack(new App(), 'TAK-Try-TakInfra', {

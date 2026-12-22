@@ -4,7 +4,7 @@ TAK Server serves the plugin APKs that ATAK installs and updates from its App Ma
 ## Set up a stack
 | # | Step | Where |
 |---|---|---|
-| 1 | Deploy `tak-infra`. The feature is on by default (`takserver.updateServerContent.enabled`). The deployment adds an EFS access point mounted into the TAK Server tasks, and the sync Lambda | `cdk deploy`, or the deploy workflow |
+| 1 | Deploy `tak-infra`. The feature is on in both profiles of `cdk.json` (`takserver.updateServerContent.enabled`). The deployment adds an EFS access point mounted into the TAK Server tasks, and the sync Lambda | `cdk deploy`, or the deploy workflow |
 | 2 | **Link a tak.gov account** in the account and region of the stack | your computer, [below](#linking-a-takgov-account) |
 | 3 | Run the Lambda once, instead of waiting for 15:00 UTC | [below](#first-sync-and-checks) |
 | 4 | Check that `/update` serves the plugins | [below](#first-sync-and-checks) |
@@ -24,12 +24,12 @@ The plugins come from tak.gov, which has no static API key that we found. Access
   export AWS_PROFILE=<profile> AWS_REGION=<region>        # the account and region of the stack
   aws sts get-caller-identity --query Account --output text
   ```
-- The name of the secret. The stack looks for `atak-update-server/tak-gov-link` unless `takserver.updateServerContent.secretId` says otherwise. Use the same name in the command below.
+- The name of the secret is `takserver.updateServerContent.secretId` in `cdk.json` (`atak-update-server/tak-gov-link`). The scripts read it from there, so you do not type it; `--secret-id` overrides it.
 ### Step by step
 1. **Open the login page first.** In a browser, go to `https://auth.tak.gov/auth/realms/TPC/device` and sign in, including the 2FA prompt, until it asks for a code. The code you get in step 2 is valid for only **3 minutes**, so have the page waiting.
 2. **Start the link** in a terminal, in the root of this repository:
    ```bash
-   npx ts-node scripts/update-content/link.ts --secret-id atak-update-server/tak-gov-link
+   npx ts-node scripts/update-content/link.ts
    ```
    It prints something like this, and then waits:
    ```
@@ -52,7 +52,7 @@ The plugins come from tak.gov, which has no static API key that we found. Access
    The secret is created on the first link and replaced on every later one. It holds JSON with the `refresh_token`, `linked_at` and `linked_as` (the email of the tak.gov user, for your information only).
 5. **Check what the link can fetch.** This refreshes the token and lists DataSync for the ATAK versions of the stack. It prints no token:
    ```bash
-   npx ts-node scripts/update-content/link.ts --secret-id atak-update-server/tak-gov-link --check --filter datasync
+   npx ts-node scripts/update-content/link.ts --check --filter datasync
    ```
    You should see lines like `com.atakmap.android.datasync.plugin | Data Sync | 6.2.3 ... [5.9.0] | revision ...` under `ATAK-CIV 5.9.0`. If a version shows an error or no match, the tak.gov account has no access to that plugin or ATAK version.
 ### A link has one user
@@ -138,17 +138,13 @@ The list of ATAK versions is a setting, not something the Lambda discovers. tak.
 - **A new ATAK release (for example 5.10).**
   1. Check that tak.gov has it for the linked account (and that no Lambda run is going, see [A link has one user](#a-link-has-one-user)):
      ```bash
-     npx ts-node scripts/update-content/link.ts --secret-id atak-update-server/tak-gov-link --check --filter datasync --versions 5.10.0
+     npx ts-node scripts/update-content/link.ts --check --filter datasync --versions 5.10.0
      ```
      A `404` means tak.gov has no plugins for it yet.
-  2. `atakVersions` is not in `cdk.json` today: the three versions are the default in the code, and `updateServerContent` only has `"enabled": true`. Add the key yourself, in each profile that should serve the version (`dev-test` is Demo and Test, `prod` is production), and deploy:
+  2. Add `"5.10.0"` (three numbers) to `atakVersions` of `takserver.updateServerContent` in `cdk.json`, in each profile that should serve it (`dev-test` is Demo and Test, `prod` is production), and deploy. Keep the older versions in the list for as long as you serve them: the list is exactly what gets synced.
      ```json
-     "updateServerContent": {
-       "enabled": true,
-       "atakVersions": ["5.7.0", "5.8.0", "5.9.0", "5.10.0"]
-     },
+     "atakVersions": ["5.7.0", "5.8.0", "5.9.0", "5.10.0"],
      ```
-     Versions are three numbers. The list you give replaces the default list, so write every version you want served. To change the default for everyone instead, edit `UPDATE_CONTENT_DEFAULTS` in `lib/constructs/update-content-sync.ts` (and `docs/PARAMETERS.md`).
   3. Run the Lambda ([First sync and checks](#first-sync-and-checks)) or wait for the daily run. It creates `/update/5.10.0/` and adds the folder to `repositories.inf`. ATAK 5.10 devices see the plugins at their next Sync Now or Auto Sync.
   Until then an ATAK 5.10 device finds no folder of its name and gets the empty root index: no plugins and no error.
 - **tak.gov drops a plugin or an ATAK version.** The Lambda logs `not in the tak.gov catalog, leaving it as it is` and keeps serving the last build it downloaded. Nothing is removed.
@@ -172,26 +168,29 @@ EventBridge (daily) -> Lambda in the VPC --writes--> EFS access point /opt/tak/w
   3. Downloads an APK only when tak.gov's revision code is higher than the one in that folder's `product.inf`. It never goes back to an older build.
   4. Refuses the APK unless its package, version code, size, SHA-256 and target ATAK version all match the catalog and the folder.
   5. Fetches the plugin's icon from tak.gov, and writes the APK, the icon, and then `product.inf` and `product.infz`, so an index never names a file that is not there yet. The icon is what ATAK shows in its App Management list. ATAK reads it from inside `product.infz` (a file next to `product.inf`, named in its icon column; a URL does not work), so the sync puts a copy in the ZIP. A plugin whose index has no icon yet gets one on the next run, without a new build. If tak.gov has no icon (or sends something that is not a PNG or JPEG) the plugin is listed with ATAK's default icon.
-  6. Removes an APK that no index lists any more once it is older than `keepDays` (7): a client that read the old index a moment before can still download it.
+  6. Removes an APK that no index lists any more once it is older than `keepDays`: a client that read the old index a moment before can still download it.
   7. Writes `repositories.inf` (the folders that have an index) and an empty root index when there is none. ATAK reads it when no folder matches its version, so that client sees no updates, not a build made for another ATAK release.
   With nothing newer, a run writes nothing. If a plugin fails, the function still syncs the others, then fails, so the CloudWatch `Errors` metric counts it.
 - **Folders.** `5.9.0` in the list of versions gives `/update/5.9.0/`. That is the name ATAK asks for: its own plugin API (`com.atakmap.app@5.9.0.CIV`) without the package prefix and the flavor, three numbers. A name like `5.9` is never requested, so such a folder would be ignored and ATAK would fall back to the (empty) root index. Each folder holds `product.infz` (a ZIP holding `product.inf` and the icons, what ATAK requests), `product.inf` and the APKs and icons. `/update/repositories.inf` lists the folders, one per line: ATAK's *Check Versions* button reads it, and says "Version 2.0 update server format not found" without it.
 ## Settings
-`takserver.updateServerContent` in `cdk.json`, under each profile (`context.dev-test` and `context.prod`). It is `{ "enabled": true }` in both; the other settings are not in the file and use the defaults below. To change one, add the key next to `enabled`.
-| Setting | Meaning | Default |
+`takserver.updateServerContent` in `cdk.json`, in each profile (`context.dev-test` and `context.prod`). All of it is configuration in that file: the code has no defaults, and a setting that is missing or wrong stops `cdk synth` with the name of the key.
+
+| Setting | Meaning | Value in both profiles |
 |---|---|---|
-| `enabled` | Create the access point, mount it in the TAK Server tasks, and add the sync Lambda. Off with `--context updateServerContentEnabled=false` | on in both profiles |
+| `enabled` | Create the access point, mount it in the TAK Server tasks, and add the sync Lambda. Off with `--context updateServerContentEnabled=false` | `true` |
 | `secretId` | Secrets Manager secret with the tak.gov refresh token, in the same account and region | `atak-update-server/tak-gov-link` |
-| `hourUtc` | Hour of day (UTC) of the daily run | `15` |
+| `hourUtc` | Hour of day (UTC) of the daily run, 0 to 23 | `15` |
 | `product` | tak.gov product | `ATAK-CIV` |
 | `atakVersions` | ATAK releases to serve, written as three numbers (`5.9.0`). Add one when a new ATAK comes out ([When ATAK or tak.gov changes](#when-atak-or-takgov-changes)) | `5.7.0`, `5.8.0`, `5.9.0` |
 | `plugins` | Plugins to keep current (`packageName`, optional `displayName`, `description`). Nothing else is downloaded | DataSync, `com.atakmap.android.datasync.plugin` |
 | `keepDays` | Days an unlisted APK stays | `7` |
+
+The scripts in `scripts/update-content/` read the same block (`--cdk-profile` picks the profile, default `dev-test`), so `link.ts` and `sync.ts` need no `--secret-id` or `--versions` unless you want another value.
 The description of a plugin comes from tak.gov unless `description` is set.
 ## Trying the sync without deploying
 `scripts/update-content/sync.ts` runs the same code against a local folder, with the real link in Secrets Manager (and so rotates the token; see [A link has one user](#a-link-has-one-user)):
 ```bash
-npx ts-node scripts/update-content/sync.ts --secret-id atak-update-server/tak-gov-link --dir /tmp/update-content
+npx ts-node scripts/update-content/sync.ts --dir /tmp/update-content
 ```
 ## Limits
 - TAK Server remembers a file it has served. After that file is deleted (a pruned APK, or a folder removed by hand), a request for that exact path answers 500 instead of 404 until the TAK Server task restarts (seen on Test (PDX) after the old two-number folders were removed). A file that is replaced, as an index is, is served fresh. ATAK only asks for paths that the current index lists, so this has no effect on it.
