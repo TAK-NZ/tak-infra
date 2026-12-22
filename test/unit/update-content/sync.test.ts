@@ -5,7 +5,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { readApk } from '../../../lambda/update-content-sync/src/apk';
+import { compareAbiFolders, readApk } from '../../../lambda/update-content-sync/src/apk';
 import { readZipEntry } from '../../../lambda/update-content-sync/src/zip';
 import { indexFiles } from '../../../lambda/update-content-sync/src/index-files';
 import { ProductEntry, buildProductInf, entryFromApk, parseProductInf } from '../../../lambda/update-content-sync/src/product-inf';
@@ -343,6 +343,20 @@ describe('runSync lists the version folders in repositories.inf', () => {
     expect(w.files.get('repositories.inf')?.data.toString()).toBe('5.7.0\n5.8.0\n');
   });
 
+  it('sorts by version number: 5.10.0 comes after 5.9.0, not before 5.7.0', async () => {
+    const w = world({ item: null });
+    seedOldFolder(w);
+    for (const folder of ['5.8.0', '5.9.0', '5.10.0']) {
+      for (const [key, data] of indexFiles(`${folder}/`, [])) w.files.set(key, { data, ageMs: 0 });
+    }
+    const result = await runSync({ ...config, atakVersions: ['5.10.0', '5.9.0', '5.7.0', '5.8.0'] }, w.deps);
+    expect(result.errors).toEqual([]);
+    expect(w.files.get('repositories.inf')?.data.toString()).toBe('5.7.0\n5.8.0\n5.9.0\n5.10.0\n');
+  });
+  it('compareAbiFolders orders by number', () => {
+    expect(['5.10.0', '6.0.0', '5.9.0', '5.7.0', '5.9.1', '5.100.0'].sort(compareAbiFolders)).toEqual(['5.7.0', '5.9.0', '5.9.1', '5.10.0', '5.100.0', '6.0.0']);
+    expect(compareAbiFolders('5.9.0', '5.9.0')).toBe(0);
+  });
   it('is not written when no folder has an index', async () => {
     const w = world({ item: null });
     await runSync(config, w.deps);
