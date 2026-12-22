@@ -18,7 +18,7 @@ A device that was enrolled before `deviceProfileEnableOnConnect` was on never as
 
 | Setting | Key | Value |
 |---|---|---|
-| Take profile updates on connect | `deviceProfileEnableOnConnect` | on |
+| Apply TAK Server profile updates | `deviceProfileEnableOnConnect` | on, and locked on (see below) |
 | Server connection widget on the map | `displayServerConnectionWidget` | on |
 | Role | `atakRoleType` | Team Member |
 | Largest file transfer | `maxTransferSize` | 500 MB |
@@ -28,22 +28,24 @@ A device that was enrolled before `deviceProfileEnableOnConnect` was on never as
 | North reference | `rab_north_ref_pref` | True North |
 | Coordinate display | `coord_display_pref` | Decimal Degrees |
 | Starting map layer | `MobileLayerSelectionAdapter.selected` | LINZ Topographic |
-| Callsign, team color and role | `disablePreferenceItem_*` | locked, see below |
+| Callsign, team color, role and *Apply TAK Server profile updates* | `disablePreferenceItem_*` | locked, see below |
 
-## Locking the callsign, the team color and the role
+## Locking the callsign, the team color, the role and the profile update setting
 
-`config.pref` sets three flags in ATAK's main preferences:
+`config.pref` sets four flags in ATAK's main preferences:
 
 ```
 disablePreferenceItem_locationCallsign   true   (My Callsign)
 disablePreferenceItem_locationTeam       true   (Team Color)
 disablePreferenceItem_atakRoleTypeAction true   (Role)
+disablePreferenceItem_deviceProfileEnableOnConnect true   (Apply TAK Server profile updates)
 ```
 
 Every ATAK Settings screen checks `disablePreferenceItem_<key>` for each item and greys the item out when it is true (`AtakPreferenceFragment`, ATAK-CIV source). The items stay visible and show their current value. `hidePreferenceItem_<key>` would remove them instead; we do not use it.
 
 What to know:
 
+- **The fourth lock keeps the Connection profile working.** An enrolled device only asks for the Connection profile while *Apply TAK Server profile updates* is on (see above). The profile sets it to true and the flag greys the checkbox out, so a user cannot switch it off by mistake and cut the device off from later changes. The checkbox is in Settings, Network Preferences, Network Connection Preferences, and keeps showing *on*. Like the others it is a guard on the Settings screens, not a security control.
 - **The profile cannot set a callsign.** One profile goes to every device, so each user keeps the callsign and team color that the device has when the profile arrives. After that, only a pref file changes them. Enrol the device after the user has chosen a callsign.
 - **It is a guard on the Settings screens.** The first-run identity dialog does not check the flags. A user can still import a pref file of their own or clear ATAK's data, so this is not a security control. I did not check whether the self marker's radial menu or contact card has another way to change the team or role. Not tested on a device.
 - **ATAK has no setting that undoes it.** The flags are in no Settings screen. Preference Management offers Save Preferences, Load Preferences, the *Import Preferences Action* setting and Prepare for clone (which removes the device UID, the callsign and the databases, but not the flags). Only importing a pref file that sets the flags to false, or clearing the app data, removes the lock.
@@ -51,12 +53,12 @@ What to know:
 
 ## For a person who leaves TAK.NZ: `unenrollment_config.pref`
 
-`scripts/deviceprofiles/unenrollment/unenrollment_config.pref` sets the three flags to false and nothing else. A person who no longer uses TAK.NZ can:
+`scripts/deviceprofiles/unenrollment/unenrollment_config.pref` sets the four flags to false and nothing else. A person who no longer uses TAK.NZ can:
 
 1. Delete the TAK.NZ server connection in ATAK (Settings, Network Preferences, Server Connections).
 2. Download `unenrollment_config.pref` to the device and import it. ATAK recognises a `.pref` file by its ending and its content (`<preferences` and `<entry key`), so ATAK's Import Manager takes it. The other way is to put the file in ATAK's `config/prefs` folder and use *Load Preferences* in Settings, Device Preferences, Preference Management. ATAK's setting *Import Preferences Action* on that screen is Allow by default; with Deny the import is refused. I did not test either way on a device.
 
-They can then change their callsign, team color and role again. Everything else in `config.pref` is an ordinary ATAK setting that the user can change in ATAK:
+They can then change their callsign, team color and role again, and switch *Apply TAK Server profile updates* off. The file does not change that setting's value: it stays on until the user switches it off, which does no harm once the TAK.NZ server connection is deleted. Everything else in `config.pref` is an ordinary ATAK setting that the user can change in ATAK:
 
 - The units, the coordinate display and the starting map layer.
 - EUD Link (Settings, Control Preferences, Other General Control Preferences).

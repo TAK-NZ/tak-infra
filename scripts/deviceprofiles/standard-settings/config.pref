@@ -14,12 +14,14 @@
         <!-- Set default role for user's CoT icon -->
         <!-- Provides immediate context about user's function on the map -->
         <entry key="atakRoleType" class="class java.lang.String">Team Member</entry>
-        <!-- Lock the callsign, the team color and the role: the three items are greyed out in ATAK's Settings screens -->
+        <!-- Lock the callsign, the team color, the role and "Apply TAK Server profile updates": the four items are greyed out in ATAK's Settings screens -->
         <!-- Each user keeps the callsign and team color that the device has when this profile arrives; only a pref file changes them afterwards -->
-        <!-- ATAK has no setting that undoes this lock: unenrollment/unenrollment_config.pref sets the three flags to false (docs/DEVICE_PROFILES.md) -->
+        <!-- "Apply TAK Server profile updates" (deviceProfileEnableOnConnect, set to true above) stays on: it is how an enrolled device asks for the Connection profile -->
+        <!-- ATAK has no setting that undoes this lock: unenrollment/unenrollment_config.pref sets the four flags to false (docs/DEVICE_PROFILES.md) -->
         <entry key="disablePreferenceItem_locationCallsign" class="class java.lang.Boolean">true</entry>
         <entry key="disablePreferenceItem_locationTeam" class="class java.lang.Boolean">true</entry>
         <entry key="disablePreferenceItem_atakRoleTypeAction" class="class java.lang.Boolean">true</entry>
+        <entry key="disablePreferenceItem_deviceProfileEnableOnConnect" class="class java.lang.Boolean">true</entry>
         
         <!-- Maximum file transfer size (500 MB) -->
         <!-- Essential for sharing large map packages and preventing transfer failures -->

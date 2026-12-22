@@ -63,12 +63,13 @@ assert_contains "it disables EUD Link" "${content}" '<entry key="eud_api_disable
 # every preference entry is in the block ATAK reads as its default preferences or its civilian preferences
 assert_eq "eud_api_disable_option is in com.atakmap.app_preferences" "$(awk '/<preference /{blk=$0} /eud_api_disable_option/{print blk}' "${CONFIG_PREF}" | grep -c 'name="com.atakmap.app_preferences"')" "1"
 echo "== the identity lock and the unenrollment file"
-lock_keys="locationCallsign locationTeam atakRoleTypeAction"
+assert_contains "the setting that is locked is on: an enrolled device only asks for the Connection profile with it" "${content}" '<entry key="deviceProfileEnableOnConnect" class="class java.lang.Boolean">true</entry>'
+lock_keys="locationCallsign locationTeam atakRoleTypeAction deviceProfileEnableOnConnect"
 for k in ${lock_keys}; do
   assert_contains "config.pref locks ${k} (disabled, not hidden)" "${content}" "<entry key=\"disablePreferenceItem_${k}\" class=\"class java.lang.Boolean\">true</entry>"
   assert_eq "config.pref has no hide flag for ${k}" "$(grep -c "hidePreferenceItem_${k}" "${CONFIG_PREF}")" "0"
 done
-assert_eq "the three locks are in com.atakmap.app_preferences, the store ATAK reads them from" "$(awk '/<preference /{blk=$0} /disablePreferenceItem_/{print blk}' "${CONFIG_PREF}" | grep -c 'name="com.atakmap.app_preferences"')" "3"
+assert_eq "the four locks are in com.atakmap.app_preferences, the store ATAK reads them from" "$(awk '/<preference /{blk=$0} /disablePreferenceItem_/{print blk}' "${CONFIG_PREF}" | grep -c 'name="com.atakmap.app_preferences"')" "4"
 xml_ok="$(command -v xmllint > /dev/null && xmllint --noout "${UNENROLL_PREF}" 2>&1 && echo valid || echo "$(command -v xmllint > /dev/null && echo invalid || echo skipped)")"
 [[ "${xml_ok}" == valid || "${xml_ok}" == skipped ]] && pass "unenrollment_config.pref is well-formed XML (${xml_ok})" || fail "unenrollment_config.pref is well-formed XML" "${xml_ok}"
 unenroll="$(cat "${UNENROLL_PREF}")"
