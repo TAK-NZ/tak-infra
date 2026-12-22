@@ -18,6 +18,13 @@
         <!-- Maximum file transfer size (500 MB) -->
         <!-- Essential for sharing large map packages and preventing transfer failures -->
         <entry key="maxTransferSize" class="class java.lang.String">524288000</entry>
+        <!-- ATAK update server (TAK Package Mgmt, Remote Repository Configuration): plugins are installed and updated from the TAK Server itself -->
+        <!-- The address differs per stack: upload-device-profile.sh fills in the placeholder below from its update server URL option, e.g. https://ops.demo.tak.nz:8443/update -->
+        <!-- ATAK trusts only the TAK Server CA, which is why TAK Server serves the plugins (docs/UPDATE_CONTENT.md) -->
+        <entry key="appMgmtEnableUpdateServer" class="class java.lang.Boolean">true</entry>
+        <entry key="atakUpdateServerUrl" class="class java.lang.String">@UPDATE_SERVER_URL@</entry>
+        <!-- Auto Sync: check the update server for new plugin versions when ATAK starts (the user still decides what to install) -->
+        <entry key="repoStartupSync" class="class java.lang.Boolean">true</entry>
     </preference>
     
     <!-- Civilian/Public Safety specific preferences -->

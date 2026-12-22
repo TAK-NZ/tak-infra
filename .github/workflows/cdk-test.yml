@@ -177,6 +177,8 @@ jobs:
         run: test/KmsCa/test-keystore-pass.sh
       - name: Test certbot-renew.sh (Let's Encrypt renewal, cron line, failure metric)
         run: test/KmsCa/test-certbot-renew.sh
+      - name: Test upload-device-profile.sh (the update server address filled into config.pref)
+        run: test/DeviceProfiles/test-upload-device-profile.sh
       - name: Test write-ignite-config.sh (TAKIgniteConfig.xml in single-node and cluster mode, #8)
         run: test/Ignite/test-write-ignite-config.sh
       - name: Test ignite-server.sh (Ignite server configuration for the cluster, #8)

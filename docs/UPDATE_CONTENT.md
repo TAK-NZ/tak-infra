@@ -8,7 +8,7 @@ TAK Server serves the plugin APKs that ATAK installs and updates from its App Ma
 | 2 | **Link a tak.gov account** in the account and region of the stack | your computer, [below](#linking-a-takgov-account) |
 | 3 | Run the Lambda once, instead of waiting for 15:00 UTC | [below](#first-sync-and-checks) |
 | 4 | Check that `/update` serves the plugins | [below](#first-sync-and-checks) |
-| 5 | On a device, in ATAK: Settings, TAK Package MGMT, Update Server, quick configure, pick the TAK Server, then sync | ATAK |
+| 5 | Point the devices at it: push the settings in the device profile ([below](#pushing-the-settings-to-devices)), or on one device in ATAK: Settings, TAK Package MGMT, Update Server, quick configure, pick the TAK Server | profile upload, or ATAK |
 To switch the feature off for one deployment: `--context updateServerContentEnabled=false`.
 ## Linking a tak.gov account
 ### What this is and why it is manual
@@ -91,7 +91,29 @@ cd /opt/tak/certs/files
 curl -sI --cacert root-ca.pem --cert admin.pem --key admin.key --resolve <host>:8443:127.0.0.1 https://<host>:8443/update/5.9.0/product.infz   # 200
 curl -sI --cacert root-ca.pem --cert admin.pem --key admin.key --resolve <host>:8443:127.0.0.1 https://<host>:8443/update/6.0.0/product.infz   # 404, not 403
 ```
-On a device: ATAK, Settings, TAK Package MGMT, Update Server, quick configure. Pushing the same URL through a device profile is a separate step.
+On a device: ATAK, Settings, TAK Package MGMT, Update Server, quick configure (or push the settings, below), then Sync Now in App Management.
+## Pushing the settings to devices
+Instead of every user turning the update server on and picking the TAK Server, the settings go out in the device profile. `scripts/deviceprofiles/standard-settings/config.pref` sets three ATAK preferences (the screen *Settings, TAK Package MGMT, TAK Package MGMT Preferences*):
+| ATAK setting | Preference key | Value |
+|---|---|---|
+| Update Server (Remote Repository Configuration) | `appMgmtEnableUpdateServer` | `true` |
+| Update Server URL | `atakUpdateServerUrl` | `https://<TAK Server host>:8443/update` |
+| Auto Sync (check for updates when ATAK starts) | `repoStartupSync` | `true` |
+Plugin Loading (`atakPluginScanningOnStartup`) is on by default and is not set. Auto Sync only *checks*: the user still chooses what to install. The truststore settings are not needed, because the server certificate is already trusted through enrolment.
+The address differs per stack, so `config.pref` carries the placeholder `@UPDATE_SERVER_URL@` and `upload-device-profile.sh` fills it in from `--update-server-url`. Use the address your devices use for their TAK Server (usually the `ops` host), port 8443 and the path `/update`:
+```bash
+cd scripts/deviceprofiles
+./upload-device-profile.sh --server https://ops.demo.tak.nz:8443 \
+  --cert admin.pem --key admin.key --key-pass-env ADMIN_PASS --cacert root-ca.pem \
+  --update-server-url https://ops.demo.tak.nz:8443/update \
+  --profile TAK-NZ-Enrollment --type Enrollment --all-groups \
+  standard-settings/config.pref
+```
+- The script refuses a file that contains the placeholder when `--update-server-url` is missing, and refuses an address that is not `https://` or has special characters, so a profile never gets the literal placeholder or a plain `http://` address (ATAK rejects it).
+- Upload `config.pref` only to stacks that have the update server (this feature on, and a tak.gov account linked). On a stack without it, devices would get an update server that answers 404.
+- Re-running the upload replaces the file in the profile. Devices take it when they next connect and import the profile. A device that already has the settings is not changed by them.
+- If your devices connect to a different host name than the one in the URL, the update server is checked against the trust that was set up for the URL's host, and falls back to the default enrolled trust. Use the host of the TAK Server connection to avoid that.
+- The test is `test/DeviceProfiles/test-upload-device-profile.sh` (runs in CI, with a stub `curl`).
 ## Why TAK Server serves it
 ATAK checks the certificate of an update server against its own trust list: the private CA that enrolment gives the device (here the TAK.NZ CA) and a global update-server truststore. It trusts no public CA and does not check host names. A public host (CloudFront with an ACM certificate) was rejected on a device with a trust-anchor error. A public root added to the update-server truststore would be trusted for every TAK Server connection, and with no host name check anyone with a free ACM certificate could then impersonate the TAK Server. TAK Server on 8443 presents the TAK.NZ chain that ATAK already trusts, so nothing is added to the devices.
 TAK Server has no `/update` route and cannot redirect, but it serves static files from `/opt/tak/webcontent` (`extWebContentDir`) at the root of its web ports, with the same client certificate login as the rest of 8443. Files in `/opt/tak/webcontent/update/<ATAK version>/` are therefore served at `/update/<ATAK version>/`.
