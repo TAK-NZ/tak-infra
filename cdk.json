@@ -52,6 +52,9 @@
           "applicationSlug": "cloudtak",
           "hostname": "map"
         },
+        "updateServerContent": {
+          "enabled": true
+        },
         "letsEncryptMode": "staging",
         "letsEncryptEmail": "admin@tak.nz",
         "enableFederation": true,
@@ -135,6 +138,9 @@
           "enabled": true,
           "applicationSlug": "cloudtak",
           "hostname": "map"
+        },
+        "updateServerContent": {
+          "enabled": true
         },
         "letsEncryptMode": "production",
         "letsEncryptEmail": "admin@tak.nz",

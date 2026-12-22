@@ -189,6 +189,32 @@ describe('ATAK Update Server content', () => {
     expect(syncFunctions(t)).toHaveLength(1);
   });
 
+  describe('the shipped settings', () => {
+    const cdkJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'cdk.json'), 'utf8')).context;
+
+    test.each(['dev-test', 'prod'])('%s: on', (profile) => {
+      expect(cdkJson[profile].takserver.updateServerContent).toEqual({ enabled: true });
+    });
+
+    test('the shipped dev-test and prod profiles get the access point and the sync function', () => {
+      for (const profile of ['dev-test', 'prod'] as const) {
+        const stack = new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
+          environment: profile,
+          envConfig: applyContextOverrides(new App(), cdkJson[profile]),
+          env: ENV
+        });
+        const t = Template.fromStack(stack);
+        expect(syncFunctions(t)).toHaveLength(1);
+        t.hasResourceProperties('AWS::EFS::AccessPoint', { RootDirectory: { Path: '/opt/tak/webcontent/update' } });
+      }
+    });
+
+    test('--context updateServerContentEnabled=false switches it off again', () => {
+      const app = new App({ context: { updateServerContentEnabled: 'false' } });
+      expect(applyContextOverrides(app, cdkJson['dev-test']).takserver.updateServerContent?.enabled).toBe(false);
+    });
+  });
+
   describe('context overrides', () => {
     const base = MOCK_CONFIGS.DEV_TEST as any;
 

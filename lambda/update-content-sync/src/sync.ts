@@ -38,6 +38,14 @@ export interface SyncConfig {
   keepDays?: number;
 }
 
+/** No tak.gov account is linked in this account and region yet (no secret, or no token in it). A state, not a failure. */
+export class NotLinkedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NotLinkedError';
+  }
+}
+
 export interface StoredLink {
   refresh_token: string;
   linked_at?: string;
