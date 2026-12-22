@@ -10,7 +10,9 @@ TAK Server delivers settings to ATAK devices in *device profiles*. This reposito
 | `generate-config-pref.sh --env demo` | Writes `config.pref` with the update server address filled in, and touches no server |
 | `upload-device-profile.sh` | Uploads raw files to one profile (certificate, address and profile name given by hand) |
 
-A device gets the Enrollment profile once, when it enrols. Devices that are enrolled already only get the Connection profile, on every connect after the profile changed (`config.pref` sets `deviceProfileEnableOnConnect`). `push-device-profiles.sh` therefore updates both.
+A device gets the Enrollment profile once, when it enrols. A device that is enrolled already only gets the Connection profile, and only if the setting *Apply TAK Server profile updates* (`deviceProfileEnableOnConnect`) is on in ATAK (Settings, Network Preferences, Network Connection Preferences; it is off by default, and `config.pref` turns it on). ATAK asks for the Connection profile once per start of ATAK, on the first successful connect: it does not ask again while the same ATAK keeps running, not even after a reconnect. A change reaches an enrolled device the next time ATAK is started (closed and opened again), and the server then sends the profiles that changed since that device's last sync.
+
+A device that was enrolled before `deviceProfileEnableOnConnect` was on never asks for the Connection profile, so a Connection profile cannot switch that setting on for it: turn it on once by hand, or import a `config.pref` made with `generate-config-pref.sh`, or enrol the device again. `push-device-profiles.sh` therefore updates both.
 
 ## What `config.pref` sets
 

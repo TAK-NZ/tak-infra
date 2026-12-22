@@ -7,9 +7,11 @@
 #   - the admin certificate and key are unpacked into a private temporary directory that is removed on exit,
 #   - the files go to both profiles through upload-device-profile.sh.
 #
-# Why both: a device gets the Enrollment profile once, when it enrolls. Devices that are enrolled already only get the
-# Connection profile (on every connect, when the profile changed since the device last synced; config.pref turns that on
-# with deviceProfileEnableOnConnect). New devices get both, which is harmless: the settings are the same.
+# Why both: a device gets the Enrollment profile once, when it enrolls. A device that is enrolled already only gets the
+# Connection profile, and only if "Apply TAK Server profile updates" (deviceProfileEnableOnConnect, which config.pref turns on) is
+# on in its ATAK. ATAK asks once per start of ATAK, on the first successful connect: a change reaches an enrolled device the
+# next time ATAK is started. A device enrolled before that setting was on never asks (docs/DEVICE_PROFILES.md).
+# New devices get both, which is harmless: the settings are the same.
 #
 # Usage:
 #   push-device-profiles.sh (--env demo|test | --stack <name> --region <region> [--aws-profile <p>])
@@ -161,7 +163,7 @@ push "$ENROLLMENT_PROFILE" Enrollment "$ENROLL_STATE" || FAILED=1
 push "$CONNECTION_PROFILE" Connection "$CONN_STATE" || FAILED=1
 echo
 if [ "$FAILED" -eq 0 ]; then
-    echo "Done: both profiles are up to date. Enrolled devices pick up the Connection profile the next time they connect."
+    echo "Done: both profiles are up to date. Enrolled devices pick up the Connection profile the next time ATAK is started, if \"Apply TAK Server profile updates\" is on."
 else
     echo "FAILED: at least one profile was not updated, see above." >&2
     exit 1

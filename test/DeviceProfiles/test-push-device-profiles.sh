@@ -137,7 +137,7 @@ assert_contains "config.pref goes to Enrollment with the address" "$(cat "${STUB
 assert_contains "config.pref goes to Connection with the address" "$(cat "${STUB_UPLOADS}/TAK-NZ-Connection.pushed")" ">https://ops.test.tak.nz:8443/update</entry>"
 assert_eq "only config.pref is uploaded: the unenrollment file never goes to a profile" "$(grep -o 'filename=[^ ]*' "${STUB_LOG}/curl.log" | sort -u | tr '\n' ' ')" "filename=config.pref "
 assert_eq "both profiles get the same file" "$(cmp -s "${STUB_UPLOADS}/TAK-NZ-Enrollment.pushed" "${STUB_UPLOADS}/TAK-NZ-Connection.pushed" && echo same)" "same"
-assert_contains "it says that enrolled devices get the Connection profile" "${out}" "Connection profile the next time they connect"
+assert_contains "it says when enrolled devices get the Connection profile" "${out}" "Connection profile the next time ATAK is started, if \"Apply TAK Server profile updates\" is on."
 assert_eq "no key material is left in the temp directory" "$(find "${WORK}/tmp" -mindepth 1 | wc -l | tr -d ' ')" "0"
 
 echo "== push: profiles that exist keep their groups"
