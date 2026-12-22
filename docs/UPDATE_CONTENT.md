@@ -141,7 +141,14 @@ The list of ATAK versions is a setting, not something the Lambda discovers. tak.
      npx ts-node scripts/update-content/link.ts --secret-id atak-update-server/tak-gov-link --check --filter datasync --versions 5.10.0
      ```
      A `404` means tak.gov has no plugins for it yet.
-  2. Add `"5.10.0"` (three numbers) to `takserver.updateServerContent.atakVersions` in `cdk.json` and deploy. The list you give replaces the default list, so write all the versions you want served, e.g. `"atakVersions": ["5.8.0", "5.9.0", "5.10.0"]` next to `"enabled": true`.
+  2. `atakVersions` is not in `cdk.json` today: the three versions are the default in the code, and `updateServerContent` only has `"enabled": true`. Add the key yourself, in each profile that should serve the version (`dev-test` is Demo and Test, `prod` is production), and deploy:
+     ```json
+     "updateServerContent": {
+       "enabled": true,
+       "atakVersions": ["5.7.0", "5.8.0", "5.9.0", "5.10.0"]
+     },
+     ```
+     Versions are three numbers. The list you give replaces the default list, so write every version you want served. To change the default for everyone instead, edit `UPDATE_CONTENT_DEFAULTS` in `lib/constructs/update-content-sync.ts` (and `docs/PARAMETERS.md`).
   3. Run the Lambda ([First sync and checks](#first-sync-and-checks)) or wait for the daily run. It creates `/update/5.10.0/` and adds the folder to `repositories.inf`. ATAK 5.10 devices see the plugins at their next Sync Now or Auto Sync.
   Until then an ATAK 5.10 device finds no folder of its name and gets the empty root index: no plugins and no error.
 - **tak.gov drops a plugin or an ATAK version.** The Lambda logs `not in the tak.gov catalog, leaving it as it is` and keeps serving the last build it downloaded. Nothing is removed.
@@ -170,7 +177,7 @@ EventBridge (daily) -> Lambda in the VPC --writes--> EFS access point /opt/tak/w
   With nothing newer, a run writes nothing. If a plugin fails, the function still syncs the others, then fails, so the CloudWatch `Errors` metric counts it.
 - **Folders.** `5.9.0` in the list of versions gives `/update/5.9.0/`. That is the name ATAK asks for: its own plugin API (`com.atakmap.app@5.9.0.CIV`) without the package prefix and the flavor, three numbers. A name like `5.9` is never requested, so such a folder would be ignored and ATAK would fall back to the (empty) root index. Each folder holds `product.infz` (a ZIP holding `product.inf` and the icons, what ATAK requests), `product.inf` and the APKs and icons. `/update/repositories.inf` lists the folders, one per line: ATAK's *Check Versions* button reads it, and says "Version 2.0 update server format not found" without it.
 ## Settings
-`takserver.updateServerContent` in `cdk.json`. It is `{ "enabled": true }` in both profiles; the rest has defaults.
+`takserver.updateServerContent` in `cdk.json`, under each profile (`context.dev-test` and `context.prod`). It is `{ "enabled": true }` in both; the other settings are not in the file and use the defaults below. To change one, add the key next to `enabled`.
 | Setting | Meaning | Default |
 |---|---|---|
 | `enabled` | Create the access point, mount it in the TAK Server tasks, and add the sync Lambda. Off with `--context updateServerContentEnabled=false` | on in both profiles |
