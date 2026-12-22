@@ -131,6 +131,7 @@ The description of a plugin comes from tak.gov unless `description` is set.
 npx ts-node scripts/update-content/sync.ts --secret-id atak-update-server/tak-gov-link --dir /tmp/update-content
 ```
 ## Limits
+- TAK Server remembers a file it has served. After that file is deleted (a pruned APK, or a folder removed by hand), a request for that exact path answers 500 instead of 404 until the TAK Server task restarts (seen on Test (PDX) after the old two-number folders were removed). A file that is replaced, as an index is, is served fresh. ATAK only asks for paths that the current index lists, so this has no effect on it.
 - The EFS directory is the only copy. If it is lost, the next run fetches everything again from tak.gov. A plugin that is not on tak.gov would need another source.
 - There is no alarm on the Lambda yet. A failing run shows in the `Errors` metric and in the log group of the function (stack output `UpdateContentSyncLogGroup`); an account that was never linked only shows a warning in the log.
 - The code is TypeScript in `lambda/update-content-sync/`, compiled with `tsc` while the stack synthesizes (no bundler, no Docker). The Lambda runtime provides the AWS SDK. `npm run clean` removes compiled files beside the sources.
