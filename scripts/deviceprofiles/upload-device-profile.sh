@@ -22,10 +22,14 @@
 # is uploaded, so profiles can be updated in place without accumulating
 # duplicates.
 #
+# To push the standard settings to an environment (Demo, Test) without looking up the certificate, the passphrase and the
+# addresses, use push-device-profiles.sh --env <name>: it finds them from the stack and calls this script for the Enrollment
+# and the Connection profile. generate-config-pref.sh only writes config.pref.
+#
 # Usage:
 #   upload-device-profile.sh --server <url>
 #                             (--cert <pem> --key <key> [--key-pass-env <VAR>] | --p12 <file> [--p12-pass-env <VAR>])
-#                             [--cacert <file> | --insecure]
+#                             [--cacert <file> | --insecure] [--connect-to <host:port:host:port>]
 #                             [--update-server-url <url>]
 #                             --profile <name> [--type Enrollment|Connection|Tool]
 #                             [--group <name> [--group <name> ...] | --all-groups]
@@ -34,6 +38,11 @@
 # TLS: the certificate of the server is verified against the system CA bundle, which is right for a server with a public
 # certificate (Let's Encrypt). A server with the certificate of the stack's own CA needs --cacert <file> (the PEM of the
 # Root CA, or of the chain). --insecure turns the check off (the old behaviour); say so when you use it.
+#
+# --connect-to HOST1:PORT1:HOST2:PORT2 is curl's option of that name: --server names HOST1 (the name the certificate of the server
+# has, checked by curl) and the connection goes to HOST2. For a stack with the PKI of TAK Server's own scripts, whose server
+# certificate only names "takserver": --server https://takserver:8443 --connect-to takserver:8443:tak.demo.tak.nz:8443.
+# push-device-profiles.sh does this by itself.
 #
 # --update-server-url fills in @UPDATE_SERVER_URL@ in the files you upload. standard-settings/config.pref has it in the
 # ATAK update server settings (atakUpdateServerUrl), because the address differs per stack: use the address your devices
@@ -98,6 +107,7 @@ P12_PATH=""
 P12_PASS=""
 P12_PASS_ENV=""
 CACERT=""
+CONNECT_TO=""
 INSECURE=false
 UPDATE_SERVER_URL=""
 PROFILE=""
@@ -123,6 +133,7 @@ while [ $# -gt 0 ]; do
         --p12-pass) P12_PASS="$2"; shift 2 ;;
         --p12-pass-env) P12_PASS_ENV="$2"; shift 2 ;;
         --cacert) CACERT="$2"; shift 2 ;;
+        --connect-to) CONNECT_TO="$2"; shift 2 ;;
         --insecure) INSECURE=true; shift ;;
         --update-server-url) UPDATE_SERVER_URL="$2"; shift 2 ;;
         --profile) PROFILE="$2"; shift 2 ;;
@@ -171,6 +182,7 @@ elif [ "$INSECURE" = true ]; then
     echo "Warning: --insecure: the certificate of the server is not verified" >&2
     TLS_ARGS=(-k)
 fi
+[ -z "$CONNECT_TO" ] || TLS_ARGS+=(--connect-to "$CONNECT_TO")
 # A passphrase from a named environment variable beats one on the command line
 if [ -n "$KEY_PASS_ENV" ]; then KEY_PASS="${!KEY_PASS_ENV:-}"; [ -n "$KEY_PASS" ] || { echo "Error: \$$KEY_PASS_ENV is empty" >&2; exit 1; }; fi
 if [ -n "$P12_PASS_ENV" ]; then P12_PASS="${!P12_PASS_ENV:-}"; [ -n "$P12_PASS" ] || { echo "Error: \$$P12_PASS_ENV is empty" >&2; exit 1; }; fi

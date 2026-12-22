@@ -102,20 +102,36 @@ Instead of every user turning the update server on and picking the TAK Server, t
 | Disable EUD Link Capability (*Settings, Control Preferences, Other General Control Preferences*) | `eud_api_disable_option` | `true` |
 Plugin Loading (`atakPluginScanningOnStartup`) is on by default and is not set. Auto Sync only *checks*: the user still chooses what to install.
 **EUD Link** is ATAK's own cloud link to a tak.gov account, which syncs plugins and map sources into the app. It is a separate route from this update server, and from the device profile. With `eud_api_disable_option` set, ATAK hides its button and settings, and acts on the change at once (it listens to the preference): a device that is already linked is unlinked, which removes the tak.gov plugin list that the link added to App Management and the map sources it synced. Plugins that are already installed stay installed. Users then get plugins from the update server only. Set it in the same profile as the update server settings so the two change together. A user who needs a plugin that tak.gov offers but the update server does not has no way to get it through ATAK; add that plugin to `takserver.updateServerContent.plugins`. The truststore settings are not needed, because the server certificate is already trusted through enrolment.
-The address differs per stack, so `config.pref` carries the placeholder `@UPDATE_SERVER_URL@` and `upload-device-profile.sh` fills it in from `--update-server-url`. Use the address your devices use for their TAK Server (usually the `ops` host), port 8443 and the path `/update`:
+The address differs per stack, so `config.pref` carries the placeholder `@UPDATE_SERVER_URL@`. Two scripts in `scripts/deviceprofiles/` fill it in.
+
+**Push it to an environment.** Log in to the AWS account of the environment (`demo` is the Sydney account, `test` the Portland one; both are in `scripts/deviceprofiles/environments.json`), then:
+
 ```bash
 cd scripts/deviceprofiles
-./upload-device-profile.sh --server https://ops.demo.tak.nz:8443 \
-  --cert admin.pem --key admin.key --key-pass-env ADMIN_PASS --cacert root-ca.pem \
-  --update-server-url https://ops.demo.tak.nz:8443/update \
-  --profile TAK-NZ-Enrollment --type Enrollment --all-groups \
-  standard-settings/config.pref
+./push-device-profiles.sh --env demo --dry-run   # shows the account, the server, the address and the profiles, changes nothing
+./push-device-profiles.sh --env demo             # asks once, then pushes
 ```
-- The script refuses a file that contains the placeholder when `--update-server-url` is missing, and refuses an address that is not `https://` or has special characters, so a profile never gets the literal placeholder or a plain `http://` address (ATAK rejects it).
-- Upload `config.pref` only to stacks that have the update server (this feature on, and a tak.gov account linked). On a stack without it, devices would get an update server that answers 404.
-- Re-running the upload replaces the file in the profile. Devices take it when they next connect and import the profile. A device that already has the settings is not changed by them.
+
+The script finds the rest itself. From the stack `TAK-Demo-TakInfra` it reads the outputs `TakServerUrl` (the admin API) and `TakServiceUrl` (the host of the update server address: `https://<host>:8443/update`), and from Secrets Manager the admin certificate (`<stack>/TAK-Server/Admin-Cert`, opened with `<stack>/TAK-Server/Keystore-Pass`, or with TAK's default passphrase on a stack that still has the old PKI). The certificate, key and CA chain are unpacked into a private temporary directory that is removed on exit, and the server certificate is verified with that CA chain. It stops when the AWS account is not the one of the environment: the stacks of Demo and Test have the same name.
+
+It pushes `config.pref` to **both** profiles, `TAK-NZ-Enrollment` (type Enrollment) and `TAK-NZ-Connection` (type Connection). A device gets the Enrollment profile once, when it enrols. Devices that are enrolled already only get the Connection profile, on every connect after the profile changed (`config.pref` sets `deviceProfileEnableOnConnect`). A profile that does not exist is created for all groups; one that exists keeps its groups. A profile of that name with the other type stops the script. `--enrollment-profile` and `--connection-profile` choose other profile names. Files or directories after the options are pushed instead of `config.pref`. `--stack <name> --region <region> [--aws-profile <p>]` replaces `--env` for a stack that is not in `environments.json`.
+
+**Only generate the file.** `generate-config-pref.sh` writes `config.pref` with the address filled in, and does not touch any server or profile:
+
+```bash
+./generate-config-pref.sh --env demo                                   # ./config.pref, the address from the stack
+./generate-config-pref.sh --update-server-url https://ops.demo.tak.nz:8443/update --out /tmp/config.pref   # no AWS needed
+./generate-config-pref.sh --env demo --out -                           # to standard output
+```
+
+**By hand.** `upload-device-profile.sh` does the work of the push script for one profile and takes the certificate and the address from you (`--cert/--key` or `--p12`, `--cacert`, `--update-server-url`); see its header.
+
+- The scripts refuse an address that is not `https://` or has special characters, and `upload-device-profile.sh` refuses a file that contains the placeholder without `--update-server-url`, so a profile never gets the literal placeholder or a plain `http://` address (ATAK rejects it).
+- Push `config.pref` only to stacks that have the update server (this feature on, and a tak.gov account linked). On a stack without it, devices would get an update server that answers 404.
+- Re-running the push replaces the file in the profiles. Devices take it when they next connect and import the profile. A device that already has the settings is not changed by them.
+- A stack with the old PKI has a server certificate that only names `takserver`. The push script notices (curl fails with a name mismatch) and verifies the certificate under that name, still against the CA chain.
 - If your devices connect to a different host name than the one in the URL, the update server is checked against the trust that was set up for the URL's host, and falls back to the default enrolled trust. Use the host of the TAK Server connection to avoid that.
-- The test is `test/DeviceProfiles/test-upload-device-profile.sh` (runs in CI, with a stub `curl`).
+- The tests are `test/DeviceProfiles/test-upload-device-profile.sh` and `test/DeviceProfiles/test-push-device-profiles.sh` (both run in CI, with a stub `curl` and `aws`).
 ## Why TAK Server serves it
 ATAK checks the certificate of an update server against its own trust list: the private CA that enrolment gives the device (here the TAK.NZ CA) and a global update-server truststore. It trusts no public CA and does not check host names. A public host (CloudFront with an ACM certificate) was rejected on a device with a trust-anchor error. A public root added to the update-server truststore would be trusted for every TAK Server connection, and with no host name check anyone with a free ACM certificate could then impersonate the TAK Server. TAK Server on 8443 presents the TAK.NZ chain that ATAK already trusts, so nothing is added to the devices.
 TAK Server has no `/update` route and cannot redirect, but it serves static files from `/opt/tak/webcontent` (`extWebContentDir`) at the root of its web ports, with the same client certificate login as the rest of 8443. Files in `/opt/tak/webcontent/update/<ATAK version>/` are therefore served at `/update/<ATAK version>/`.
