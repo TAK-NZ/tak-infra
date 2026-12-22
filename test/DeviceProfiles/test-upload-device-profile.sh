@@ -57,6 +57,7 @@ content="$(cat "${CONFIG_PREF}")"
 assert_contains "it enables the update server" "${content}" '<entry key="appMgmtEnableUpdateServer" class="class java.lang.Boolean">true</entry>'
 assert_contains "it sets the address from the placeholder" "${content}" '<entry key="atakUpdateServerUrl" class="class java.lang.String">@UPDATE_SERVER_URL@</entry>'
 assert_contains "it turns on Auto Sync" "${content}" '<entry key="repoStartupSync" class="class java.lang.Boolean">true</entry>'
+assert_contains "it shows coordinates as Decimal Degrees" "${content}" '<entry key="coord_display_pref" class="class java.lang.String">DD</entry>'
 assert_contains "it disables EUD Link" "${content}" '<entry key="eud_api_disable_option" class="class java.lang.Boolean">true</entry>'
 # every preference entry is in the block ATAK reads as its default preferences or its civilian preferences
 assert_eq "eud_api_disable_option is in com.atakmap.app_preferences" "$(awk '/<preference /{blk=$0} /eud_api_disable_option/{print blk}' "${CONFIG_PREF}" | grep -c 'name="com.atakmap.app_preferences"')" "1"

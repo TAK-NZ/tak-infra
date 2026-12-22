@@ -50,9 +50,9 @@
         <!-- True North aligns with UTM grid and mapping standards -->
         <entry key="rab_north_ref_pref" class="class java.lang.String">0</entry>
         
-        <!-- Set coordinate display to Universal Transverse Mercator -->
-        <!-- Best metric, grid-based coordinate system for public safety operations -->
-        <entry key="coord_display_pref" class="class java.lang.String">UTM</entry>
+        <!-- Set coordinate display to Decimal Degrees (DD) -->
+        <!-- Latitude and longitude as decimal numbers, the format most public safety users and other apps already use -->
+        <entry key="coord_display_pref" class="class java.lang.String">DD</entry>
         
         <!-- Set default background map layer to LINZ Topographic -->
         <!-- Ensures standardized starting map view for all New Zealand users -->
