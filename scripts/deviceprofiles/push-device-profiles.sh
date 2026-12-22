@@ -1,15 +1,21 @@
 #!/bin/bash
 #
-# Pushes the standard ATAK settings (config.pref) to the Enrollment AND the Connection device profile of an environment.
+# Pushes the standard ATAK settings to the Enrollment AND the Connection device profile of an environment: enrollment_config.pref
+# to the first, connection_config.pref to the second.
 # Point it at an environment; it finds the rest itself:
 #   - the TAK Server address, the update server address and the admin certificate come from the stack and its secrets
 #     (read with the aws CLI, so log in to the AWS account of the environment first),
 #   - the admin certificate and key are unpacked into a private temporary directory that is removed on exit,
 #   - the files go to both profiles through upload-device-profile.sh.
 #
-# Why both: a device gets the Enrollment profile once, when it enrolls. Devices that are enrolled already only get the
-# Connection profile (on every connect, when the profile changed since the device last synced; config.pref turns that on
-# with deviceProfileEnableOnConnect). New devices get both, which is harmless: the settings are the same.
+# Why both: a device gets the Enrollment profile once, when it enrolls. A device that is enrolled already only gets the
+# Connection profile, and only if "Apply TAK Server profile updates" (deviceProfileEnableOnConnect, which both files turn on) is
+# on in its ATAK. ATAK asks once per start of ATAK, on the first successful connect: a change reaches an enrolled device the
+# next time ATAK is started. A device enrolled before that setting was on never asks (docs/DEVICE_PROFILES.md).
+# Why two files: ATAK writes every setting of an imported file again each time the profile changes, which sets back what a user
+# changed. enrollment_config.pref has the defaults a user may change and the enforced settings, and is applied once. The Connection
+# profile gets connection_config.pref, which has only the enforced settings (the lock, the update server, EUD Link).
+# New devices get both files, which is harmless: the enforced settings are the same.
 #
 # Usage:
 #   push-device-profiles.sh (--env demo|test | --stack <name> --region <region> [--aws-profile <p>])
@@ -24,7 +30,7 @@
 #   --update-server-url  use this address instead of https://<host of TakServiceUrl>:8443/update
 #   --enrollment-profile name of the Enrollment profile; default TAK-NZ-Enrollment
 #   --connection-profile name of the Connection profile; default TAK-NZ-Connection
-#   files                what to push to both profiles; default standard-settings/config.pref
+#   files                more files to push to both profiles, besides the standard settings of each
 #
 # A profile that does not exist is created and applies to all groups. A profile that exists keeps its groups. The script
 # stops when a profile of that name has the other type. It prints the AWS account, region and stack before it pushes,
@@ -63,8 +69,8 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$ENV_NAME$STACK_NAME" ] || { echo "Error: give --env or --stack" >&2; usage; }
 [ "$ENROLLMENT_PROFILE" != "$CONNECTION_PROFILE" ] || die "the two profiles need different names"
-[ ${#INPUTS[@]} -gt 0 ] || INPUTS=("${DEVICEPROFILES_DIR}/standard-settings/config.pref")
-for p in "${INPUTS[@]}"; do [ -e "$p" ] || die "no such file or directory: $p"; done
+for p in ${INPUTS[@]+"${INPUTS[@]}"}; do [ -e "$p" ] || die "no such file or directory: $p"; done
+[ -f "$ENROLLMENT_FILE" ] && [ -f "$CONNECTION_FILE" ] || die "standard settings not found in ${DEVICEPROFILES_DIR}/standard-settings"
 command -v curl > /dev/null || die "curl is required"
 command -v openssl > /dev/null || die "openssl is required"
 
@@ -139,7 +145,9 @@ echo "TAK Server:     ${SERVER}"
 echo "Update server:  ${UPDATE_SERVER_URL}"
 echo "Enrollment:     ${ENROLLMENT_PROFILE} ($([ "$ENROLL_STATE" = new ] && echo 'will be created, all groups' || echo 'exists, groups are kept'))"
 echo "Connection:     ${CONNECTION_PROFILE} ($([ "$CONN_STATE" = new ] && echo 'will be created, all groups' || echo 'exists, groups are kept'))"
-echo "Files:          ${INPUTS[*]}"
+echo "Enrollment file: $(basename "$ENROLLMENT_FILE")"
+echo "Connection file: $(basename "$CONNECTION_FILE")"
+[ ${#INPUTS[@]} -eq 0 ] || echo "More files:     ${INPUTS[*]}"
 echo
 if [ "$DRY_RUN" = true ]; then echo "Dry run: nothing was changed."; exit 0; fi
 if [ "$ASSUME_YES" != true ]; then
@@ -148,20 +156,20 @@ if [ "$ASSUME_YES" != true ]; then
     [[ "$answer" =~ ^[Yy]$ ]] || { echo "Cancelled."; exit 1; }
 fi
 
-push() { # name type state
+push() { # name type state file
     local groups=()
     [ "$3" = new ] && groups=(--all-groups)
     echo "=== $1 ($2)"
     "${DEVICEPROFILES_DIR}/upload-device-profile.sh" --server "$CALL_SERVER" --cacert "${WORK}/ca.pem" ${CONNECT[@]+"${CONNECT[@]}"} \
         --cert "${WORK}/admin.pem" --key "${WORK}/admin.key" --update-server-url "$UPDATE_SERVER_URL" \
-        --profile "$1" --type "$2" ${groups[@]+"${groups[@]}"} "${INPUTS[@]}"
+        --profile "$1" --type "$2" ${groups[@]+"${groups[@]}"} "$4" ${INPUTS[@]+"${INPUTS[@]}"}
 }
 FAILED=0
-push "$ENROLLMENT_PROFILE" Enrollment "$ENROLL_STATE" || FAILED=1
-push "$CONNECTION_PROFILE" Connection "$CONN_STATE" || FAILED=1
+push "$ENROLLMENT_PROFILE" Enrollment "$ENROLL_STATE" "$ENROLLMENT_FILE" || FAILED=1
+push "$CONNECTION_PROFILE" Connection "$CONN_STATE" "$CONNECTION_FILE" || FAILED=1
 echo
 if [ "$FAILED" -eq 0 ]; then
-    echo "Done: both profiles are up to date. Enrolled devices pick up the Connection profile the next time they connect."
+    echo "Done: both profiles are up to date. Enrolled devices pick up the Connection profile the next time ATAK is started, if \"Apply TAK Server profile updates\" is on."
 else
     echo "FAILED: at least one profile was not updated, see above." >&2
     exit 1
