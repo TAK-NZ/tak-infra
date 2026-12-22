@@ -8,7 +8,7 @@ TAK Server serves the plugin APKs that ATAK installs and updates from its App Ma
 | 2 | **Link a tak.gov account** in the account and region of the stack | your computer, [below](#linking-a-takgov-account) |
 | 3 | Run the Lambda once, instead of waiting for 15:00 UTC | [below](#first-sync-and-checks) |
 | 4 | Check that `/update` serves the plugins | [below](#first-sync-and-checks) |
-| 5 | Point the devices at it: push the settings in the device profile ([below](#pushing-the-settings-to-devices)), or on one device in ATAK: Settings, TAK Package MGMT, Update Server, quick configure, pick the TAK Server | profile upload, or ATAK |
+| 5 | Point the devices at it: push the settings to the device profiles with `scripts/deviceprofiles/push-device-profiles.sh --env <name>` ([below](#pushing-the-settings-to-devices)), or on one device in ATAK: Settings, TAK Package MGMT, Update Server, quick configure, pick the TAK Server | your computer, or ATAK |
 To switch the feature off for one deployment: `--context updateServerContentEnabled=false`.
 ## Linking a tak.gov account
 ### What this is and why it is manual
@@ -93,14 +93,14 @@ curl -sI --cacert root-ca.pem --cert admin.pem --key admin.key --resolve <host>:
 ```
 On a device: ATAK, Settings, TAK Package MGMT, Update Server, quick configure (or push the settings, below), then Sync Now in App Management.
 ## Pushing the settings to devices
-Instead of every user turning the update server on and picking the TAK Server, the settings go out in the device profile. `scripts/deviceprofiles/standard-settings/config.pref` sets three ATAK preferences (the screen *Settings, TAK Package MGMT, TAK Package MGMT Preferences*):
+Instead of every user turning the update server on and picking the TAK Server, the settings go out in the device profile. `scripts/deviceprofiles/standard-settings/config.pref` sets the update server preferences below (the screen *Settings, TAK Package MGMT, TAK Package MGMT Preferences*), and the EUD Link preference:
 | ATAK setting | Preference key | Value |
 |---|---|---|
 | Update Server (Remote Repository Configuration) | `appMgmtEnableUpdateServer` | `true` |
 | Update Server URL | `atakUpdateServerUrl` | `https://<TAK Server host>:8443/update` |
 | Auto Sync (check for updates when ATAK starts) | `repoStartupSync` | `true` |
 | Disable EUD Link Capability (*Settings, Control Preferences, Other General Control Preferences*) | `eud_api_disable_option` | `true` |
-Plugin Loading (`atakPluginScanningOnStartup`) is on by default and is not set. Auto Sync only *checks*: the user still chooses what to install.
+Plugin Loading (`atakPluginScanningOnStartup`) is on by default and is not set. Auto Sync only *checks*: the user still chooses what to install, and Android's installer always asks for a confirmation. The profile cannot install a plugin by itself, so a device gets a plugin the first time through App Management (Sync Now, then Install); after that Auto Sync offers the updates. The same file also carries the other standard ATAK settings of TAK.NZ (units, North reference, coordinate display as Decimal Degrees, and so on); the comments in `config.pref` say what each one does.
 **EUD Link** is ATAK's own cloud link to a tak.gov account, which syncs plugins and map sources into the app. It is a separate route from this update server, and from the device profile. With `eud_api_disable_option` set, ATAK hides its button and settings, and acts on the change at once (it listens to the preference): a device that is already linked is unlinked, which removes the tak.gov plugin list that the link added to App Management and the map sources it synced. Plugins that are already installed stay installed. Users then get plugins from the update server only. Set it in the same profile as the update server settings so the two change together. A user who needs a plugin that tak.gov offers but the update server does not has no way to get it through ATAK; add that plugin to `takserver.updateServerContent.plugins`. The truststore settings are not needed, because the server certificate is already trusted through enrolment.
 The address differs per stack, so `config.pref` carries the placeholder `@UPDATE_SERVER_URL@`. Two scripts in `scripts/deviceprofiles/` fill it in.
 
@@ -132,6 +132,22 @@ It pushes `config.pref` to **both** profiles, `TAK-NZ-Enrollment` (type Enrollme
 - A stack with the old PKI has a server certificate that only names `takserver`. The push script notices (curl fails with a name mismatch) and verifies the certificate under that name, still against the CA chain.
 - If your devices connect to a different host name than the one in the URL, the update server is checked against the trust that was set up for the URL's host, and falls back to the default enrolled trust. Use the host of the TAK Server connection to avoid that.
 - The tests are `test/DeviceProfiles/test-upload-device-profile.sh` and `test/DeviceProfiles/test-push-device-profiles.sh` (both run in CI, with a stub `curl` and `aws`).
+## When ATAK or tak.gov changes
+The list of ATAK versions is a setting, not something the Lambda discovers. tak.gov has no endpoint that lists versions: it answers 404 for a `product_version` it does not know (probed for 4.0.0 to 6.14.0: only 4.4 to 4.10 and 5.0 to 5.9 answered). The Lambda therefore syncs the versions in `takserver.updateServerContent.atakVersions` and nothing else, so a build for a version that nobody tested is never served on its own.
+
+- **A new ATAK release (for example 5.10).**
+  1. Check that tak.gov has it for the linked account (and that no Lambda run is going, see [A link has one user](#a-link-has-one-user)):
+     ```bash
+     npx ts-node scripts/update-content/link.ts --secret-id atak-update-server/tak-gov-link --check --filter datasync --versions 5.10.0
+     ```
+     A `404` means tak.gov has no plugins for it yet.
+  2. Add `"5.10.0"` (three numbers) to `takserver.updateServerContent.atakVersions` in `cdk.json` and deploy. The list you give replaces the default list, so write all the versions you want served, e.g. `"atakVersions": ["5.8.0", "5.9.0", "5.10.0"]` next to `"enabled": true`.
+  3. Run the Lambda ([First sync and checks](#first-sync-and-checks)) or wait for the daily run. It creates `/update/5.10.0/` and adds the folder to `repositories.inf`. ATAK 5.10 devices see the plugins at their next Sync Now or Auto Sync.
+  Until then an ATAK 5.10 device finds no folder of its name and gets the empty root index: no plugins and no error.
+- **tak.gov drops a plugin or an ATAK version.** The Lambda logs `not in the tak.gov catalog, leaving it as it is` and keeps serving the last build it downloaded. Nothing is removed.
+- **You stop supporting an ATAK version.** Take it out of `atakVersions`. The Lambda then stops syncing it and no longer lists it in `repositories.inf`, but the folder stays on the EFS and is still served to a device that asks for it: nothing deletes a version folder. To remove one, delete the folder `/opt/tak/webcontent/update/<version>/` from a TAK Server task (ECS Exec). TAK Server may answer 500 for the deleted paths until the task restarts ([Limits](#limits)).
+- **Another plugin.** Add it to `plugins` (its Android package name as tak.gov lists it; `--check` without `--filter` lists the names).
+
 ## Why TAK Server serves it
 ATAK checks the certificate of an update server against its own trust list: the private CA that enrolment gives the device (here the TAK.NZ CA) and a global update-server truststore. It trusts no public CA and does not check host names. A public host (CloudFront with an ACM certificate) was rejected on a device with a trust-anchor error. A public root added to the update-server truststore would be trusted for every TAK Server connection, and with no host name check anyone with a free ACM certificate could then impersonate the TAK Server. TAK Server on 8443 presents the TAK.NZ chain that ATAK already trusts, so nothing is added to the devices.
 TAK Server has no `/update` route and cannot redirect, but it serves static files from `/opt/tak/webcontent` (`extWebContentDir`) at the root of its web ports, with the same client certificate login as the rest of 8443. Files in `/opt/tak/webcontent/update/<ATAK version>/` are therefore served at `/update/<ATAK version>/`.
@@ -161,7 +177,7 @@ EventBridge (daily) -> Lambda in the VPC --writes--> EFS access point /opt/tak/w
 | `secretId` | Secrets Manager secret with the tak.gov refresh token, in the same account and region | `atak-update-server/tak-gov-link` |
 | `hourUtc` | Hour of day (UTC) of the daily run | `15` |
 | `product` | tak.gov product | `ATAK-CIV` |
-| `atakVersions` | ATAK releases to serve, written as three numbers (`5.9.0`). Add one when a new ATAK comes out | `5.7.0`, `5.8.0`, `5.9.0` |
+| `atakVersions` | ATAK releases to serve, written as three numbers (`5.9.0`). Add one when a new ATAK comes out ([When ATAK or tak.gov changes](#when-atak-or-takgov-changes)) | `5.7.0`, `5.8.0`, `5.9.0` |
 | `plugins` | Plugins to keep current (`packageName`, optional `displayName`, `description`). Nothing else is downloaded | DataSync, `com.atakmap.android.datasync.plugin` |
 | `keepDays` | Days an unlisted APK stays | `7` |
 The description of a plugin comes from tak.gov unless `description` is set.
@@ -175,4 +191,4 @@ npx ts-node scripts/update-content/sync.ts --secret-id atak-update-server/tak-go
 - The EFS directory is the only copy. If it is lost, the next run fetches everything again from tak.gov. A plugin that is not on tak.gov would need another source.
 - There is no alarm on the Lambda yet. A failing run shows in the `Errors` metric and in the log group of the function (stack output `UpdateContentSyncLogGroup`); an account that was never linked only shows a warning in the log.
 - The code is TypeScript in `lambda/update-content-sync/`, compiled with `tsc` while the stack synthesizes (no bundler, no Docker). The Lambda runtime provides the AWS SDK. `npm run clean` removes compiled files beside the sources.
-- Tests: `test/unit/update-content/` (library, file store and lock, the stored login, against a fake tak.gov) and `test/unit/update-server-content.test.ts` (the stack). Checked against live tak.gov with `sync.ts`. Not checked: the Lambda inside AWS (the EFS mount, the VPC route to tak.gov, the AWS SDK calls) and two runs at once on a real EFS.
+- Tests: `test/unit/update-content/` (library, file store and lock, the stored login, against a fake tak.gov), `test/unit/update-server-content.test.ts` (the stack), and `test/DeviceProfiles/` (the profile scripts). Checked against live tak.gov with `sync.ts`, and on Test (PDX) with the deployed stack: the Lambda mounted the EFS, reached tak.gov and wrote the folders (three plugins updated, a second run changed nothing), TAK Server served them, and ATAK listed DataSync with its icon. Not checked: two runs at once on a real EFS, a run after the token has been rotated by a failed save, and the import of the settings in `config.pref` from the device profile on a device.
