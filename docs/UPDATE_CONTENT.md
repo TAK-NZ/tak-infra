@@ -116,12 +116,14 @@ The script finds the rest itself. From the stack `TAK-Demo-TakInfra` it reads th
 
 It pushes `enrollment_config.pref` to `TAK-NZ-Enrollment` (type Enrollment) and `connection_config.pref` to `TAK-NZ-Connection` (type Connection). The Connection file has only the settings that must stay as they are (the update server among them), because ATAK writes every setting of a file again at each import. A device gets the Enrollment profile once, when it enrols. A device that is enrolled already only gets the Connection profile, and only if the setting *Apply TAK Server profile updates* (`deviceProfileEnableOnConnect`) is on in ATAK (Settings, Network Preferences, Network Connection Preferences; it is off by default, and both files turn it on). ATAK asks for the Connection profile once per start of ATAK, on the first successful connect: it does not ask again while the same ATAK keeps running, not even after a reconnect. A change reaches an enrolled device the next time ATAK is started (closed and opened again), and the server then sends the profiles that changed since that device's last sync. See [DEVICE_PROFILES.md](DEVICE_PROFILES.md). A profile that does not exist is created for all groups; one that exists keeps its groups. A profile of that name with the other type stops the script. `--enrollment-profile` and `--connection-profile` choose other profile names. Files or directories after the options are pushed to both profiles as well, besides the standard file of each. `--stack <name> --region <region> [--aws-profile <p>]` replaces `--env` for a stack that is not in `environments.json`.
 
-**Only generate a file.** `generate-config-pref.sh` writes `enrollment_config.pref` (or `connection_config.pref` with `--profile connection`) with the address filled in, and does not touch any server or profile:
+**Only generate the files.** `generate-config-pref.sh` writes both settings files, `enrollment_config.pref` and `connection_config.pref`, with the address filled in, and does not touch any server or profile:
 
 ```bash
-./generate-config-pref.sh --env demo                                   # ./enrollment_config.pref, the address from the stack
-./generate-config-pref.sh --update-server-url https://ops.demo.tak.nz:8443/update --out /tmp/enrollment_config.pref   # no AWS needed
-./generate-config-pref.sh --env demo --out -                           # to standard output
+./generate-config-pref.sh --env demo                                   # both files in the current folder, the address from the stack
+./generate-config-pref.sh --env demo --out-dir /tmp/demo               # both files in another folder
+./generate-config-pref.sh --env demo --profile connection              # only ./connection_config.pref
+./generate-config-pref.sh --update-server-url https://ops.demo.tak.nz:8443/update --profile enrollment --out /tmp/e.pref   # one file, no AWS needed
+./generate-config-pref.sh --env demo --profile enrollment --out -      # one file to standard output
 ```
 
 **By hand.** `upload-device-profile.sh` does the work of the push script for one profile and takes the certificate and the address from you (`--cert/--key` or `--p12`, `--cacert`, `--update-server-url`); see its header.

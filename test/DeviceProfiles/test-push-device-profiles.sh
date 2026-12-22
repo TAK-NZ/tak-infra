@@ -89,41 +89,62 @@ CONNECT_PREF="${DP}/standard-settings/connection_config.pref"
 
 echo "== generate-config-pref.sh"
 reset_logs
-out="$(run "${GEN}" --update-server-url https://ops.example.nz:8443/update --out "${WORK}/c1.pref")"; rc=$?
+out="$(run "${GEN}" --update-server-url https://ops.example.nz:8443/update --profile enrollment --out "${WORK}/c1.pref")"; rc=$?
 assert_eq "exit 0 with an address" "${rc}" "0"
 assert_contains "the file has the address" "$(cat "${WORK}/c1.pref")" ">https://ops.example.nz:8443/update</entry>"
 assert_not_contains "no placeholder is left" "$(cat "${WORK}/c1.pref")" "@UPDATE_SERVER_URL@"
 assert_eq "the aws CLI is not used" "$(count . "${STUB_LOG}/aws.log")" "0"
-assert_eq "to stdout with --out -" "$(run "${GEN}" --update-server-url https://ops.example.nz:8443/update --out - | grep -c 'https://ops.example.nz:8443/update')" "1"
+assert_eq "to stdout with --out -" "$(run "${GEN}" --update-server-url https://ops.example.nz:8443/update --profile enrollment --out - | grep -c 'https://ops.example.nz:8443/update')" "1"
 reset_logs
-run "${GEN}" --env test --out "${WORK}/c2.pref" > /dev/null; rc=$?
+run "${GEN}" --env test --profile enrollment --out "${WORK}/c2.pref" > /dev/null; rc=$?
 assert_eq "exit 0 with --env" "${rc}" "0"
 assert_contains "the address is the host of TakServiceUrl, port 8443" "$(cat "${WORK}/c2.pref")" ">https://ops.test.tak.nz:8443/update</entry>"
 assert_contains "the AWS profile and region of the environment are used" "$(cat "${STUB_LOG}/aws.log")" "profile=default region=us-west-2"
-reset_logs; out="$(run "${GEN}" --env demo --out "${WORK}/c3.pref")"
+reset_logs; out="$(run "${GEN}" --env demo --profile enrollment --out "${WORK}/c3.pref")"
 assert_contains "demo uses its profile and region" "$(cat "${STUB_LOG}/aws.log")" "profile=tak-nz-demo region=ap-southeast-2"
 assert_contains "the account is checked, demo is not the stub account" "${out}" "is account 648332710556, but profile 'tak-nz-demo' is account 453572736517"
 for bad in "http://ops.example.nz/update" "https://ops example/update" "https://x.nz/u|pdate"; do
-  run "${GEN}" --update-server-url "${bad}" --out "${WORK}/bad.pref" > /dev/null; assert_eq "refused: '${bad}'" "$?" "1"
+  run "${GEN}" --update-server-url "${bad}" --profile enrollment --out "${WORK}/bad.pref" > /dev/null; assert_eq "refused: '${bad}'" "$?" "1"
 done
 assert_eq "nothing written for a bad address" "$([[ -e "${WORK}/bad.pref" ]] && echo yes || echo no)" "no"
-out="$(run "${GEN}" --env nowhere --out "${WORK}/n.pref")"; rc=$?
+out="$(run "${GEN}" --env nowhere --profile enrollment --out "${WORK}/n.pref")"; rc=$?
 assert_eq "an unknown environment is refused" "${rc}" "1"; assert_contains "and names the known ones" "${out}" "known: demo, test"
 run "${GEN}" > /dev/null; assert_eq "no arguments is refused" "$?" "1"
 run "${GEN}" --env test --update-server-url https://a.nz/u > /dev/null; assert_eq "--env with an address is refused" "$?" "1"
 assert_eq "the templates in the repository are not changed" "$(grep -c '@UPDATE_SERVER_URL@' "${ENROLL_PREF}")$(grep -c '@UPDATE_SERVER_URL@' "${CONNECT_PREF}")" "11"
-echo "== generate-config-pref.sh --profile"
+echo "== generate-config-pref.sh: both files without --profile, one with it"
 reset_logs
-(cd "${WORK}" && TMPDIR="${WORK}/tmp" PATH="${WORK}/bin:${PATH}" "${GEN}" --update-server-url https://ops.example.nz:8443/update > /dev/null 2>&1)
-assert_eq "the default file is enrollment_config.pref in the current folder" "$([[ -f "${WORK}/enrollment_config.pref" ]] && echo yes)" "yes"
-assert_contains "and it is the enrollment file" "$(cat "${WORK}/enrollment_config.pref")" 'key="coord_display_pref"'
-(cd "${WORK}" && TMPDIR="${WORK}/tmp" PATH="${WORK}/bin:${PATH}" "${GEN}" --update-server-url https://ops.example.nz:8443/update --profile connection > /dev/null 2>&1)
-assert_eq "--profile connection writes connection_config.pref" "$([[ -f "${WORK}/connection_config.pref" ]] && echo yes)" "yes"
-assert_not_contains "it is the connection file: no defaults" "$(cat "${WORK}/connection_config.pref")" 'key="coord_display_pref"'
-assert_contains "with the address" "$(cat "${WORK}/connection_config.pref")" ">https://ops.example.nz:8443/update</entry>"
-out="$(run "${GEN}" --update-server-url https://ops.example.nz:8443/update --profile both --out "${WORK}/x.pref")"; rc=$?
-assert_eq "an unknown --profile is refused" "${rc}" "1"
-
+mkdir -p "${WORK}/gen"
+(cd "${WORK}/gen" && TMPDIR="${WORK}/tmp" PATH="${WORK}/bin:${PATH}" "${GEN}" --update-server-url https://ops.example.nz:8443/update > /dev/null 2>&1); rc=$?
+assert_eq "exit 0" "${rc}" "0"
+assert_eq "without --profile both files are written, in the current folder" "$(ls "${WORK}/gen" | tr '\n' ' ')" "connection_config.pref enrollment_config.pref "
+assert_contains "the enrollment file has the defaults" "$(cat "${WORK}/gen/enrollment_config.pref")" 'key="coord_display_pref"'
+assert_not_contains "the connection file has none of them" "$(cat "${WORK}/gen/connection_config.pref")" 'key="coord_display_pref"'
+for f in enrollment_config.pref connection_config.pref; do
+  assert_contains "${f} has the address" "$(cat "${WORK}/gen/${f}")" ">https://ops.example.nz:8443/update</entry>"
+  assert_not_contains "${f} has no placeholder left" "$(cat "${WORK}/gen/${f}")" "@UPDATE_SERVER_URL@"
+done
+mkdir -p "${WORK}/gen2"
+out="$(run "${GEN}" --update-server-url https://ops.example.nz:8443/update --out-dir "${WORK}/gen2")"; rc=$?
+assert_eq "--out-dir writes both files there" "$(ls "${WORK}/gen2" | tr '\n' ' ')" "connection_config.pref enrollment_config.pref "
+assert_contains "and says what it wrote" "${out}" "Wrote ${WORK}/gen2/connection_config.pref (connection"
+find "${WORK}/gen3" -delete 2> /dev/null; mkdir -p "${WORK}/gen3"
+run "${GEN}" --update-server-url https://ops.example.nz:8443/update --profile connection --out-dir "${WORK}/gen3" > /dev/null
+assert_eq "--profile connection writes only connection_config.pref" "$(ls "${WORK}/gen3" | tr '\n' ' ')" "connection_config.pref "
+find "${WORK}/gen4" -delete 2> /dev/null; mkdir -p "${WORK}/gen4"
+run "${GEN}" --update-server-url https://ops.example.nz:8443/update --profile enrollment --out-dir "${WORK}/gen4" > /dev/null
+assert_eq "--profile enrollment writes only enrollment_config.pref" "$(ls "${WORK}/gen4" | tr '\n' ' ')" "enrollment_config.pref "
+out="$(run "${GEN}" --update-server-url https://ops.example.nz:8443/update --out "${WORK}/x.pref")"; rc=$?
+assert_eq "--out without --profile is refused: it names one file" "${rc}" "1"; assert_contains "and points to --out-dir" "${out}" "--out-dir"
+assert_eq "nothing was written for it" "$([[ -e "${WORK}/x.pref" ]] && echo yes || echo no)" "no"
+out="$(run "${GEN}" --update-server-url https://ops.example.nz:8443/update --profile both --out-dir "${WORK}/gen2")"; rc=$?
+assert_eq "an unknown --profile is refused" "${rc}" "1"; assert_contains "and says that without it both are written" "${out}" "without it both files are written"
+run "${GEN}" --update-server-url https://ops.example.nz:8443/update --profile connection --out "${WORK}/x.pref" --out-dir "${WORK}/gen2" > /dev/null; assert_eq "--out and --out-dir together are refused" "$?" "1"
+run "${GEN}" --update-server-url https://ops.example.nz:8443/update --out-dir "${WORK}/nowhere" > /dev/null; assert_eq "a missing folder is refused" "$?" "1"
+reset_logs
+run "${GEN}" --env test --out-dir "${WORK}/gen2" > /dev/null
+assert_contains "with --env both files get the address of the stack" "$(cat "${WORK}/gen2/connection_config.pref")$(cat "${WORK}/gen2/enrollment_config.pref")" ">https://ops.test.tak.nz:8443/update</entry>"
+assert_eq "the stack is asked once for both files" "$(count describe-stacks "${STUB_LOG}/aws.log")" "1"
 echo "== push: dry run"
 reset_logs
 out="$(run "${PUSH}" --env test --dry-run)"; rc=$?
