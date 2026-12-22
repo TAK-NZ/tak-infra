@@ -9,7 +9,7 @@
 # already-built Mission Package .zip, the server nests it unchanged inside
 # its own wrapper -- the inner zip ends up on the ATAK device as a
 # persistent, user-deletable "Data Package" with none of the delete
-# protection. See DEVICE_PROFILES.md for the full writeup.
+# protection. See docs/DEVICE_PROFILES.md for the settings that the standard profile carries.
 #
 # This script uploads RAW content files directly (config.pref, an icon-set
 # zip, individual map source .xml files, plugin .apk + plugin.xml, terrain

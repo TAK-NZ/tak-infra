@@ -7,6 +7,7 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 UPLOAD="${REPO_ROOT}/scripts/deviceprofiles/upload-device-profile.sh"
 CONFIG_PREF="${REPO_ROOT}/scripts/deviceprofiles/standard-settings/config.pref"
+UNENROLL_PREF="${REPO_ROOT}/scripts/deviceprofiles/unenrollment/unenrollment_config.pref"
 WORK="$(mktemp -d)"
 trap 'find "${WORK}" -delete 2> /dev/null' EXIT
 PASS=0
@@ -61,6 +62,31 @@ assert_contains "it shows coordinates as Decimal Degrees" "${content}" '<entry k
 assert_contains "it disables EUD Link" "${content}" '<entry key="eud_api_disable_option" class="class java.lang.Boolean">true</entry>'
 # every preference entry is in the block ATAK reads as its default preferences or its civilian preferences
 assert_eq "eud_api_disable_option is in com.atakmap.app_preferences" "$(awk '/<preference /{blk=$0} /eud_api_disable_option/{print blk}' "${CONFIG_PREF}" | grep -c 'name="com.atakmap.app_preferences"')" "1"
+echo "== the identity lock and the unenrollment file"
+lock_keys="locationCallsign locationTeam atakRoleTypeAction"
+for k in ${lock_keys}; do
+  assert_contains "config.pref locks ${k} (disabled, not hidden)" "${content}" "<entry key=\"disablePreferenceItem_${k}\" class=\"class java.lang.Boolean\">true</entry>"
+  assert_eq "config.pref has no hide flag for ${k}" "$(grep -c "hidePreferenceItem_${k}" "${CONFIG_PREF}")" "0"
+done
+assert_eq "the three locks are in com.atakmap.app_preferences, the store ATAK reads them from" "$(awk '/<preference /{blk=$0} /disablePreferenceItem_/{print blk}' "${CONFIG_PREF}" | grep -c 'name="com.atakmap.app_preferences"')" "3"
+xml_ok="$(command -v xmllint > /dev/null && xmllint --noout "${UNENROLL_PREF}" 2>&1 && echo valid || echo "$(command -v xmllint > /dev/null && echo invalid || echo skipped)")"
+[[ "${xml_ok}" == valid || "${xml_ok}" == skipped ]] && pass "unenrollment_config.pref is well-formed XML (${xml_ok})" || fail "unenrollment_config.pref is well-formed XML" "${xml_ok}"
+unenroll="$(cat "${UNENROLL_PREF}")"
+assert_contains "ATAK accepts it as a pref file (<preferences)" "${unenroll}" "<preferences"
+assert_contains "ATAK accepts it as a pref file (<entry key)" "${unenroll}" "<entry key"
+for k in ${lock_keys}; do
+  assert_contains "unenrollment unlocks ${k}" "${unenroll}" "<entry key=\"disablePreferenceItem_${k}\" class=\"class java.lang.Boolean\">false</entry>"
+done
+# every lock in config.pref has its unlock, and the unenrollment file holds nothing else
+locks_in_config="$(grep -o 'key="disablePreferenceItem_[A-Za-z]*"' "${CONFIG_PREF}" | sort | tr '\n' ' ')"
+keys_in_unenroll="$(grep -o '<entry key="[^"]*"' "${UNENROLL_PREF}" | sed 's/<entry //' | sort | tr '\n' ' ')"
+assert_eq "the unenrollment file unlocks exactly what config.pref locks" "${keys_in_unenroll}" "${locks_in_config}"
+assert_eq "the unenrollment file is not in standard-settings (a push of that folder would unlock everyone)" "$(ls "$(dirname "${CONFIG_PREF}")" | tr '\n' ' ')" "config.pref "
+assert_not_contains "the unenrollment file has no placeholder to fill in" "${unenroll}" "@"
+rm_uploads_early() { find "${STUB_UPLOADS}" -type f -delete; }
+rm_uploads_early
+upload --update-server-url "https://ops.demo.tak.nz:8443/update" "${CONFIG_PREF}" > /dev/null 2>&1
+assert_eq "pushing config.pref uploads that file only" "$(ls "${STUB_UPLOADS}" | tr '\n' ' ')" "config.pref "
 echo "== the address is filled in"
 out="$(upload --update-server-url "${URL}" "${CONFIG_PREF}" 2>&1)"; rc=$?
 assert_eq "exit 0" "${rc}" "0"

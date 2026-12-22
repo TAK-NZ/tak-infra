@@ -1,0 +1,71 @@
+# Device profiles: the standard ATAK settings
+
+TAK Server delivers settings to ATAK devices in *device profiles*. This repository keeps the standard TAK.NZ settings in `scripts/deviceprofiles/standard-settings/config.pref` and the scripts that push them. The plugin update server settings in that file are explained in [UPDATE_CONTENT.md](UPDATE_CONTENT.md).
+
+## Scripts
+
+| Script | What it does |
+|---|---|
+| `push-device-profiles.sh --env demo\|test` | Pushes `config.pref` to the Enrollment and the Connection profile of an environment. Reads the addresses and the admin certificate from the stack. `--dry-run` changes nothing |
+| `generate-config-pref.sh --env demo` | Writes `config.pref` with the update server address filled in, and touches no server |
+| `upload-device-profile.sh` | Uploads raw files to one profile (certificate, address and profile name given by hand) |
+
+A device gets the Enrollment profile once, when it enrols. Devices that are enrolled already only get the Connection profile, on every connect after the profile changed (`config.pref` sets `deviceProfileEnableOnConnect`). `push-device-profiles.sh` therefore updates both.
+
+## What `config.pref` sets
+
+| Setting | Key | Value |
+|---|---|---|
+| Take profile updates on connect | `deviceProfileEnableOnConnect` | on |
+| Server connection widget on the map | `displayServerConnectionWidget` | on |
+| Role | `atakRoleType` | Team Member |
+| Largest file transfer | `maxTransferSize` | 500 MB |
+| Update server, its address, Auto Sync | `appMgmtEnableUpdateServer`, `atakUpdateServerUrl`, `repoStartupSync` | on, the stack's address, on |
+| EUD Link | `eud_api_disable_option` | disabled |
+| Altitude, speed, range units | `alt_unit_pref`, `speed_unit_pref`, `rab_rng_units_pref` | metric |
+| North reference | `rab_north_ref_pref` | True North |
+| Coordinate display | `coord_display_pref` | Decimal Degrees |
+| Starting map layer | `MobileLayerSelectionAdapter.selected` | LINZ Topographic |
+| Callsign, team color and role | `disablePreferenceItem_*` | locked, see below |
+
+## Locking the callsign, the team color and the role
+
+`config.pref` sets three flags in ATAK's main preferences:
+
+```
+disablePreferenceItem_locationCallsign   true   (My Callsign)
+disablePreferenceItem_locationTeam       true   (Team Color)
+disablePreferenceItem_atakRoleTypeAction true   (Role)
+```
+
+Every ATAK Settings screen checks `disablePreferenceItem_<key>` for each item and greys the item out when it is true (`AtakPreferenceFragment`, ATAK-CIV source). The items stay visible and show their current value. `hidePreferenceItem_<key>` would remove them instead; we do not use it.
+
+What to know:
+
+- **The profile cannot set a callsign.** One profile goes to every device, so each user keeps the callsign and team color that the device has when the profile arrives. After that, only a pref file changes them. Enrol the device after the user has chosen a callsign.
+- **It is a guard on the Settings screens.** The first-run identity dialog does not check the flags. A user can still import a pref file of their own or clear ATAK's data, so this is not a security control. I did not check whether the self marker's radial menu or contact card has another way to change the team or role. Not tested on a device.
+- **ATAK has no setting that undoes it.** The flags are in no Settings screen. Preference Management offers Save Preferences, Load Preferences, the *Import Preferences Action* setting and Prepare for clone (which removes the device UID, the callsign and the databases, but not the flags). Only importing a pref file that sets the flags to false, or clearing the app data, removes the lock.
+- **While a device is enrolled, the lock comes back.** The Connection profile is applied again whenever it changes, and it sets the flags to true.
+
+## For a person who leaves TAK.NZ: `unenrollment_config.pref`
+
+`scripts/deviceprofiles/unenrollment/unenrollment_config.pref` sets the three flags to false and nothing else. A person who no longer uses TAK.NZ can:
+
+1. Delete the TAK.NZ server connection in ATAK (Settings, Network Preferences, Server Connections).
+2. Download `unenrollment_config.pref` to the device and import it. ATAK recognises a `.pref` file by its ending and its content (`<preferences` and `<entry key`), so ATAK's Import Manager takes it. The other way is to put the file in ATAK's `config/prefs` folder and use *Load Preferences* in Settings, Device Preferences, Preference Management. ATAK's setting *Import Preferences Action* on that screen is Allow by default; with Deny the import is refused. I did not test either way on a device.
+
+They can then change their callsign, team color and role again. Everything else in `config.pref` is an ordinary ATAK setting that the user can change in ATAK:
+
+- The units, the coordinate display and the starting map layer.
+- EUD Link (Settings, Control Preferences, Other General Control Preferences).
+- The update server. After the connection is deleted, ATAK still tries to reach the TAK.NZ update server at each start while Auto Sync is on, and fails. This is harmless. It stops when the user switches off *Update Server* and *Auto Sync* in TAK Package MGMT Preferences.
+
+The file does not delete the server connection or the certificates: ATAK's preference import can only write values, not remove them.
+
+**Never put this file in a device profile.** Every device that received it would be unlocked. It is in its own folder, away from `standard-settings/`, and `push-device-profiles.sh` only pushes `standard-settings/config.pref` unless you name other files. A shell test checks that the file unlocks exactly what `config.pref` locks and that `standard-settings/` holds nothing else.
+
+**Hosting.** A person who has left has no client certificate, so the file cannot come from TAK Server. It has to be published at a public address (for example the TAK.NZ documentation site) with the instructions above. That publication is not done yet.
+
+## Tests
+
+`test/DeviceProfiles/test-upload-device-profile.sh` and `test/DeviceProfiles/test-push-device-profiles.sh` run in CI, with a stub `curl` and `aws`.

@@ -135,6 +135,7 @@ assert_eq "the types are set" "$(jq -r '.type' "${STUB_LOG}/meta.log" | tr '\n' 
 assert_eq "new profiles apply to all groups" "$(jq -r '.groups[0]' "${STUB_LOG}/meta.log" | sort -u)" "APPLY_TO_ALL_GROUPS"
 assert_contains "config.pref goes to Enrollment with the address" "$(cat "${STUB_UPLOADS}/TAK-NZ-Enrollment.pushed")" ">https://ops.test.tak.nz:8443/update</entry>"
 assert_contains "config.pref goes to Connection with the address" "$(cat "${STUB_UPLOADS}/TAK-NZ-Connection.pushed")" ">https://ops.test.tak.nz:8443/update</entry>"
+assert_eq "only config.pref is uploaded: the unenrollment file never goes to a profile" "$(grep -o 'filename=[^ ]*' "${STUB_LOG}/curl.log" | sort -u | tr '\n' ' ')" "filename=config.pref "
 assert_eq "both profiles get the same file" "$(cmp -s "${STUB_UPLOADS}/TAK-NZ-Enrollment.pushed" "${STUB_UPLOADS}/TAK-NZ-Connection.pushed" && echo same)" "same"
 assert_contains "it says that enrolled devices get the Connection profile" "${out}" "Connection profile the next time they connect"
 assert_eq "no key material is left in the temp directory" "$(find "${WORK}/tmp" -mindepth 1 | wc -l | tr -d ' ')" "0"
