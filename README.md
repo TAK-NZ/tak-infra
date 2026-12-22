@@ -182,6 +182,7 @@ npm run deploy:dev -- --context branding=generic
 - **[⚡ Quick Reference](docs/QUICK_REFERENCE.md)** - Fast deployment commands and environment comparison
 - **[⚙️ Configuration Guide](docs/PARAMETERS.md)** - Complete configuration management reference
 - **[🔧 TAK Server CoreConfig](docs/TAKSERVER_CORECONFIG.md)** - Dynamic environment variable configuration system
+- **[📦 ATAK Update Server content](docs/UPDATE_CONTENT.md)** - TAK Server serves the plugin APKs for ATAK's update server on `:8443/update`, kept current from tak.gov by a daily Lambda
 - **[🔏 Certificate Management](docs/CERT_ROTATION.md)** - How certificates are renewed and rotated, and what an operator does when. Reference: [KMS CA keys and scripts](docs/KMS_CA_KEYS.md), [Let's Encrypt](docs/LETSENCRYPT.md), [cluster lock](docs/CLUSTER_LOCK.md)
 - **[🧩 Ignite server tier](docs/IGNITE_CLUSTER.md)** - The Apache Ignite servers of a multi-node TAK Server cluster (`cluster.enabled`, off by default)
 - **[📨 NATS servers](docs/NATS_CLUSTER.md)** - The NATS servers that carry TAK Server's cluster messages (`cluster.enabled`, off by default)

@@ -151,6 +151,10 @@ export interface StorageConfig {
      * EFS TAK config access point ID
      */
     takConfigAccessPointId: string;
+    /**
+     * EFS access point of the ATAK Update Server content (`takserver.updateServerContent.enabled`)
+     */
+    updateContentAccessPointId?: string;
   };
 }
 
