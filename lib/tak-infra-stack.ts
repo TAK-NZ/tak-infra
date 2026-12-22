@@ -176,6 +176,11 @@ export class TakInfraStack extends cdk.Stack {
         description: 'ATAK update content sync Lambda (invoke it to sync now)',
         exportName: `${resolvedStackName}-UpdateContentSyncFunctionName`
       });
+      new CfnOutput(this, 'UpdateContentSyncLogGroup', {
+        value: updateContentSync.logGroup.logGroupName,
+        description: 'Log group of the ATAK update content sync Lambda (not /aws/lambda/<function name>)',
+        exportName: `${resolvedStackName}-UpdateContentSyncLogGroup`
+      });
     }
     // Create load balancer
     const loadBalancer = new Elb(this, 'LoadBalancer', {

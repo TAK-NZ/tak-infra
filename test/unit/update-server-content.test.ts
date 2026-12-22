@@ -143,8 +143,9 @@ describe('ATAK Update Server content', () => {
       expect(text).not.toContain('cloudfront:');
     });
 
-    test('has an output with the function name', () => {
+    test('has outputs with the function name and its log group', () => {
       expect(t.toJSON().Outputs).toHaveProperty('UpdateContentSyncFunctionName');
+      expect(t.toJSON().Outputs).toHaveProperty('UpdateContentSyncLogGroup');
     });
   });
 

@@ -82,7 +82,7 @@ Run the Lambda once, using the stack output `UpdateContentSyncFunctionName`:
 aws lambda invoke --function-name <UpdateContentSyncFunctionName> --payload '{}' --cli-binary-format raw-in-base64-out /tmp/sync-result.json && cat /tmp/sync-result.json
 ```
 - `updated` lists what it downloaded. A second run shows `upToDate` and changes nothing.
-- `{"skipped":"no tak.gov account linked"}` means step 2 is not done in this account and region. The log group of the function (`/aws/lambda/<function name>`) has the warning.
+- `{"skipped":"no tak.gov account linked"}` means step 2 is not done in this account and region. The log group of the function (stack output `UpdateContentSyncLogGroup`; it is not `/aws/lambda/<function name>`) has the warning.
 - An error lists each plugin that failed and why (a catalog without the plugin, a download whose SHA-256 does not match, and so on). The function still syncs the plugins that work.
 Then, from a TAK Server task (ECS Exec), with the admin certificate of the stack:
 ```bash
@@ -131,6 +131,6 @@ npx ts-node scripts/update-content/sync.ts --secret-id atak-update-server/tak-go
 ```
 ## Limits
 - The EFS directory is the only copy. If it is lost, the next run fetches everything again from tak.gov. A plugin that is not on tak.gov would need another source.
-- There is no alarm on the Lambda yet. A failing run shows in the `Errors` metric and in the log group of the function; an account that was never linked only shows a warning in the log.
+- There is no alarm on the Lambda yet. A failing run shows in the `Errors` metric and in the log group of the function (stack output `UpdateContentSyncLogGroup`); an account that was never linked only shows a warning in the log.
 - The code is TypeScript in `lambda/update-content-sync/`, compiled with `tsc` while the stack synthesizes (no bundler, no Docker). The Lambda runtime provides the AWS SDK. `npm run clean` removes compiled files beside the sources.
 - Tests: `test/unit/update-content/` (library, file store and lock, the stored login, against a fake tak.gov) and `test/unit/update-server-content.test.ts` (the stack). Checked against live tak.gov with `sync.ts`. Not checked: the Lambda inside AWS (the EFS mount, the VPC route to tak.gov, the AWS SDK calls) and two runs at once on a real EFS.

@@ -57,6 +57,7 @@ export function compileSyncFunction(outputDir: string): void {
 
 export class UpdateContentSync extends Construct {
   public readonly fn: lambda.Function;
+  public readonly logGroup: logs.LogGroup;
 
   constructor(scope: Construct, id: string, props: UpdateContentSyncProps) {
     super(scope, id);
@@ -80,10 +81,10 @@ export class UpdateContentSync extends Construct {
       'Allow NFS access from the update content sync Lambda',
     );
 
-    const logGroup = new logs.LogGroup(this, 'LogGroup', {
+    const logGroup = (this.logGroup = new logs.LogGroup(this, 'LogGroup', {
       retention: logs.RetentionDays.ONE_MONTH,
       removalPolicy: props.removalPolicy,
-    });
+    }));
 
     this.fn = new lambda.Function(this, 'Function', {
       description: 'Pulls ATAK plugin updates from tak.gov into the web content that TAK Server serves at /update',
