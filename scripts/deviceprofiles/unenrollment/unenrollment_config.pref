@@ -1,0 +1,14 @@
+<?xml version='1.0' standalone='yes'?>
+<preferences>
+    <!-- TAK.NZ unenrollment: for a person who no longer uses TAK.NZ -->
+    <!-- Import this file into ATAK (Import Manager, or Load Preferences under Settings, Device Preferences, Preference Management) after deleting the TAK.NZ server connection -->
+    <!-- It removes the lock on the callsign, the team color, the role and "Apply TAK Server profile updates" that the TAK.NZ device profile sets, and nothing else -->
+    <!-- ATAK shows no setting for this lock, so only importing a pref file like this one (or clearing the app data) removes it -->
+    <!-- NEVER add this file to a device profile on a TAK Server: every device that receives it would be unlocked -->
+    <preference version="1" name="com.atakmap.app_preferences">
+        <entry key="disablePreferenceItem_locationCallsign" class="class java.lang.Boolean">false</entry>
+        <entry key="disablePreferenceItem_locationTeam" class="class java.lang.Boolean">false</entry>
+        <entry key="disablePreferenceItem_atakRoleTypeAction" class="class java.lang.Boolean">false</entry>
+        <entry key="disablePreferenceItem_deviceProfileEnableOnConnect" class="class java.lang.Boolean">false</entry>
+    </preference>
+</preferences>

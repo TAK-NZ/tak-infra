@@ -7,6 +7,11 @@
 DEVICEPROFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC2034  # used by the scripts that source this file
 UPDATE_SERVER_PLACEHOLDER='@UPDATE_SERVER_URL@'
+# The standard settings: one file per profile (docs/DEVICE_PROFILES.md)
+# shellcheck disable=SC2034
+ENROLLMENT_FILE="${DEVICEPROFILES_DIR}/standard-settings/enrollment_config.pref"
+# shellcheck disable=SC2034
+CONNECTION_FILE="${DEVICEPROFILES_DIR}/standard-settings/connection_config.pref"
 
 die() { echo "Error: $*" >&2; exit 1; }
 

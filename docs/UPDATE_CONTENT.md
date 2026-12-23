@@ -9,6 +9,7 @@ TAK Server serves the plugin APKs that ATAK installs and updates from its App Ma
 | 3 | Run the Lambda once, instead of waiting for 15:00 UTC | [below](#first-sync-and-checks) |
 | 4 | Check that `/update` serves the plugins | [below](#first-sync-and-checks) |
 | 5 | Point the devices at it: push the settings to the device profiles with `scripts/deviceprofiles/push-device-profiles.sh --env <name>` ([below](#pushing-the-settings-to-devices)), or on one device in ATAK: Settings, TAK Package MGMT, Update Server, quick configure, pick the TAK Server | your computer, or ATAK |
+| 6 | Optional: set `alerting.topicArn`, so the two [alarms](#alarms) notify someone | `cdk.json` |
 To switch the feature off for one deployment: `--context updateServerContentEnabled=false`.
 ## Linking a tak.gov account
 ### What this is and why it is manual
@@ -93,16 +94,16 @@ curl -sI --cacert root-ca.pem --cert admin.pem --key admin.key --resolve <host>:
 ```
 On a device: ATAK, Settings, TAK Package MGMT, Update Server, quick configure (or push the settings, below), then Sync Now in App Management.
 ## Pushing the settings to devices
-Instead of every user turning the update server on and picking the TAK Server, the settings go out in the device profile. `scripts/deviceprofiles/standard-settings/config.pref` sets the update server preferences below (the screen *Settings, TAK Package MGMT, TAK Package MGMT Preferences*), and the EUD Link preference:
+Instead of every user turning the update server on and picking the TAK Server, the settings go out in the device profile. `scripts/deviceprofiles/standard-settings/enrollment_config.pref` and `connection_config.pref` (one for each profile, [DEVICE_PROFILES.md](DEVICE_PROFILES.md)) set the update server preferences below (the screen *Settings, TAK Package MGMT, TAK Package MGMT Preferences*), and the EUD Link preference:
 | ATAK setting | Preference key | Value |
 |---|---|---|
 | Update Server (Remote Repository Configuration) | `appMgmtEnableUpdateServer` | `true` |
 | Update Server URL | `atakUpdateServerUrl` | `https://<TAK Server host>:8443/update` |
 | Auto Sync (check for updates when ATAK starts) | `repoStartupSync` | `true` |
 | Disable EUD Link Capability (*Settings, Control Preferences, Other General Control Preferences*) | `eud_api_disable_option` | `true` |
-Plugin Loading (`atakPluginScanningOnStartup`) is on by default and is not set. Auto Sync only *checks*: the user still chooses what to install, and Android's installer always asks for a confirmation. The profile cannot install a plugin by itself, so a device gets a plugin the first time through App Management (Sync Now, then Install); after that Auto Sync offers the updates. The same file also carries the other standard ATAK settings of TAK.NZ (units, North reference, coordinate display as Decimal Degrees, and so on); the comments in `config.pref` say what each one does.
+Plugin Loading (`atakPluginScanningOnStartup`) is on by default and is not set. Auto Sync only *checks*: the user still chooses what to install, and Android's installer always asks for a confirmation. The profile cannot install a plugin by itself, so a device gets a plugin the first time through App Management (Sync Now, then Install); after that Auto Sync offers the updates. The same file also carries the other standard ATAK settings of TAK.NZ (units, North reference, coordinate display as Decimal Degrees, and so on); the comments in the settings files say what each one does, and [DEVICE_PROFILES.md](DEVICE_PROFILES.md) lists them (including the lock on the callsign, team color and role).
 **EUD Link** is ATAK's own cloud link to a tak.gov account, which syncs plugins and map sources into the app. It is a separate route from this update server, and from the device profile. With `eud_api_disable_option` set, ATAK hides its button and settings, and acts on the change at once (it listens to the preference): a device that is already linked is unlinked, which removes the tak.gov plugin list that the link added to App Management and the map sources it synced. Plugins that are already installed stay installed. Users then get plugins from the update server only. Set it in the same profile as the update server settings so the two change together. A user who needs a plugin that tak.gov offers but the update server does not has no way to get it through ATAK; add that plugin to `takserver.updateServerContent.plugins`. The truststore settings are not needed, because the server certificate is already trusted through enrolment.
-The address differs per stack, so `config.pref` carries the placeholder `@UPDATE_SERVER_URL@`. Two scripts in `scripts/deviceprofiles/` fill it in.
+The address differs per stack, so both files carry the placeholder `@UPDATE_SERVER_URL@`. Two scripts in `scripts/deviceprofiles/` fill it in.
 
 **Push it to an environment.** Log in to the AWS account of the environment (`demo` is the Sydney account, `test` the Portland one; both are in `scripts/deviceprofiles/environments.json`), then:
 
@@ -114,21 +115,23 @@ cd scripts/deviceprofiles
 
 The script finds the rest itself. From the stack `TAK-Demo-TakInfra` it reads the outputs `TakServerUrl` (the admin API) and `TakServiceUrl` (the host of the update server address: `https://<host>:8443/update`), and from Secrets Manager the admin certificate (`<stack>/TAK-Server/Admin-Cert`, opened with `<stack>/TAK-Server/Keystore-Pass`, or with TAK's default passphrase on a stack that still has the old PKI). The certificate, key and CA chain are unpacked into a private temporary directory that is removed on exit, and the server certificate is verified with that CA chain. It stops when the AWS account is not the one of the environment: the stacks of Demo and Test have the same name.
 
-It pushes `config.pref` to **both** profiles, `TAK-NZ-Enrollment` (type Enrollment) and `TAK-NZ-Connection` (type Connection). A device gets the Enrollment profile once, when it enrols. Devices that are enrolled already only get the Connection profile, on every connect after the profile changed (`config.pref` sets `deviceProfileEnableOnConnect`). A profile that does not exist is created for all groups; one that exists keeps its groups. A profile of that name with the other type stops the script. `--enrollment-profile` and `--connection-profile` choose other profile names. Files or directories after the options are pushed instead of `config.pref`. `--stack <name> --region <region> [--aws-profile <p>]` replaces `--env` for a stack that is not in `environments.json`.
+It pushes `enrollment_config.pref` to `TAK-NZ-Enrollment` (type Enrollment) and `connection_config.pref` to `TAK-NZ-Connection` (type Connection). The Connection file has only the settings that must stay as they are (the update server among them), because ATAK writes every setting of a file again at each import. A device gets the Enrollment profile once, when it enrols. A device that is enrolled already only gets the Connection profile, and only if the setting *Apply TAK Server profile updates* (`deviceProfileEnableOnConnect`) is on in ATAK (Settings, Network Preferences, Network Connection Preferences; it is off by default, and both files turn it on). ATAK asks for the Connection profile once per start of ATAK, on the first successful connect: it does not ask again while the same ATAK keeps running, not even after a reconnect. A change reaches an enrolled device the next time ATAK is started (closed and opened again), and the server then sends the profiles that changed since that device's last sync. See [DEVICE_PROFILES.md](DEVICE_PROFILES.md). A profile that does not exist is created for all groups; one that exists keeps its groups. A profile of that name with the other type stops the script. `--enrollment-profile` and `--connection-profile` choose other profile names. Files or directories after the options are pushed to both profiles as well, besides the standard file of each. `--stack <name> --region <region> [--aws-profile <p>]` replaces `--env` for a stack that is not in `environments.json`.
 
-**Only generate the file.** `generate-config-pref.sh` writes `config.pref` with the address filled in, and does not touch any server or profile:
+**Only generate the files.** `generate-config-pref.sh` writes both settings files, `enrollment_config.pref` and `connection_config.pref`, with the address filled in, and does not touch any server or profile:
 
 ```bash
-./generate-config-pref.sh --env demo                                   # ./config.pref, the address from the stack
-./generate-config-pref.sh --update-server-url https://ops.demo.tak.nz:8443/update --out /tmp/config.pref   # no AWS needed
-./generate-config-pref.sh --env demo --out -                           # to standard output
+./generate-config-pref.sh --env demo                                   # both files in the current folder, the address from the stack
+./generate-config-pref.sh --env demo --out-dir /tmp/demo               # both files in another folder
+./generate-config-pref.sh --env demo --profile connection              # only ./connection_config.pref
+./generate-config-pref.sh --update-server-url https://ops.demo.tak.nz:8443/update --profile enrollment --out /tmp/e.pref   # one file, no AWS needed
+./generate-config-pref.sh --env demo --profile enrollment --out -      # one file to standard output
 ```
 
 **By hand.** `upload-device-profile.sh` does the work of the push script for one profile and takes the certificate and the address from you (`--cert/--key` or `--p12`, `--cacert`, `--update-server-url`); see its header.
 
 - The scripts refuse an address that is not `https://` or has special characters, and `upload-device-profile.sh` refuses a file that contains the placeholder without `--update-server-url`, so a profile never gets the literal placeholder or a plain `http://` address (ATAK rejects it).
-- Push `config.pref` only to stacks that have the update server (this feature on, and a tak.gov account linked). On a stack without it, devices would get an update server that answers 404.
-- Re-running the push replaces the file in the profiles. Devices take it when they next connect and import the profile. A device that already has the settings is not changed by them.
+- Push the settings files only to stacks that have the update server (this feature on, and a tak.gov account linked). On a stack without it, devices would get an update server that answers 404.
+- Re-running the push replaces the file in the profiles. An enrolled device takes it the next time ATAK is started, if *Apply TAK Server profile updates* is on in that ATAK (see above), and imports the profile. The import writes every setting of the file again, which sets a value that the user changed back to the value in the file. This is why the Connection profile only carries the enforced settings: the defaults (units, coordinate format, starting map layer, and so on) are in the Enrollment file and are applied once. See [DEVICE_PROFILES.md](DEVICE_PROFILES.md).
 - A stack with the old PKI has a server certificate that only names `takserver`. The push script notices (curl fails with a name mismatch) and verifies the certificate under that name, still against the CA chain.
 - If your devices connect to a different host name than the one in the URL, the update server is checked against the trust that was set up for the URL's host, and falls back to the default enrolled trust. Use the host of the TAK Server connection to avoid that.
 - The tests are `test/DeviceProfiles/test-upload-device-profile.sh` and `test/DeviceProfiles/test-push-device-profiles.sh` (both run in CI, with a stub `curl` and `aws`).
@@ -171,7 +174,7 @@ EventBridge (daily) -> Lambda in the VPC --writes--> EFS access point /opt/tak/w
   6. Removes an APK that no index lists any more once it is older than `keepDays`: a client that read the old index a moment before can still download it.
   7. Writes `repositories.inf` (the folders that have an index) and an empty root index when there is none. ATAK reads it when no folder matches its version, so that client sees no updates, not a build made for another ATAK release.
   With nothing newer, a run writes nothing. If a plugin fails, the function still syncs the others, then fails, so the CloudWatch `Errors` metric counts it.
-- **Folders.** `5.9.0` in the list of versions gives `/update/5.9.0/`. That is the name ATAK asks for: its own plugin API (`com.atakmap.app@5.9.0.CIV`) without the package prefix and the flavor, three numbers. A name like `5.9` is never requested, so such a folder would be ignored and ATAK would fall back to the (empty) root index. Each folder holds `product.infz` (a ZIP holding `product.inf` and the icons, what ATAK requests), `product.inf` and the APKs and icons. `/update/repositories.inf` lists the folders, one per line: ATAK's *Check Versions* button reads it, and says "Version 2.0 update server format not found" without it.
+- **Folders.** `5.9.0` in the list of versions gives `/update/5.9.0/`. That is the name ATAK asks for: its own plugin API (`com.atakmap.app@5.9.0.CIV`) without the package prefix and the flavor, three numbers. A name like `5.9` is never requested, so such a folder would be ignored and ATAK would fall back to the (empty) root index. Each folder holds `product.infz` (a ZIP holding `product.inf` and the icons, what ATAK requests), `product.inf` and the APKs and icons. `/update/repositories.inf` lists the folders, one per line, oldest first by version number (`5.9.0` before `5.10.0`): ATAK's *Check Versions* button reads it, and says "Version 2.0 update server format not found" without it.
 ## Settings
 `takserver.updateServerContent` in `cdk.json`, in each profile (`context.dev-test` and `context.prod`). All of it is configuration in that file: the code has no defaults, and a setting that is missing or wrong stops `cdk synth` with the name of the key.
 
@@ -187,6 +190,16 @@ EventBridge (daily) -> Lambda in the VPC --writes--> EFS access point /opt/tak/w
 
 The scripts in `scripts/update-content/` read the same block (`--cdk-profile` picks the profile, default `dev-test`), so `link.ts` and `sync.ts` need no `--secret-id` or `--versions` unless you want another value.
 The description of a plugin comes from tak.gov unless `description` is set.
+## Alarms
+The stack adds two CloudWatch alarms for the function. They exist whether or not a destination is configured; with one, they notify it.
+
+| Alarm | Fires when | What to do |
+|---|---|---|
+| `<stack>-UpdateContentSync-Errors` | The function reported at least one error within an hour: a plugin could not be synced, or the tak.gov link is no longer valid | Read the log group (`UpdateContentSyncLogGroup`). A dead link: [Linking again](#linking-again) |
+| `<stack>-UpdateContentSync-NoRun` | The function was not invoked in either of the last two days (it runs once a day): the schedule is disabled or deleted, or the function is gone | Check the EventBridge rule and the function. In a **new stack** this alarm shows until the Lambda has run once: that is step 3 of [Set up a stack](#set-up-a-stack) |
+
+Where the notifications go: `alerting.topicArn` in `cdk.json` (or `-c alertingTopicArn=<arn>`), the ARN of an SNS topic that the landing zone or base-infra owns. The stack does not create the topic. The topic must be in the region of the stack, and its resource policy must let CloudWatch publish from this account (the statement is in `docs/PARAMETERS.md`). Without it the alarms still change state and keep their history in the CloudWatch console, and nobody is told; a prod synth prints a warning. Notification is on ALARM only: an hour after a failed run the Errors alarm is back to OK with nothing fixed, which would read as a recovery. An account that was never linked is a successful skip and fires neither alarm.
+
 ## Trying the sync without deploying
 `scripts/update-content/sync.ts` runs the same code against a local folder, with the real link in Secrets Manager (and so rotates the token; see [A link has one user](#a-link-has-one-user)):
 ```bash
@@ -195,6 +208,6 @@ npx ts-node scripts/update-content/sync.ts --dir /tmp/update-content
 ## Limits
 - TAK Server remembers a file it has served. After that file is deleted (a pruned APK, or a folder removed by hand), a request for that exact path answers 500 instead of 404 until the TAK Server task restarts (seen on Test (PDX) after the old two-number folders were removed). A file that is replaced, as an index is, is served fresh. ATAK only asks for paths that the current index lists, so this has no effect on it.
 - The EFS directory is the only copy. If it is lost, the next run fetches everything again from tak.gov. A plugin that is not on tak.gov would need another source.
-- There is no alarm on the Lambda yet. A failing run shows in the `Errors` metric and in the log group of the function (stack output `UpdateContentSyncLogGroup`); an account that was never linked only shows a warning in the log.
+- A failing run shows in the `Errors` metric, in the alarms below and in the log group of the function (stack output `UpdateContentSyncLogGroup`). An account that was never linked only shows a warning in the log, and no alarm: that is a successful skip.
 - The code is TypeScript in `lambda/update-content-sync/`, compiled with `tsc` while the stack synthesizes (no bundler, no Docker). The Lambda runtime provides the AWS SDK. `npm run clean` removes compiled files beside the sources.
 - Tests: `test/unit/update-content/` (library, file store and lock, the stored login, against a fake tak.gov), `test/unit/update-server-content.test.ts` (the stack), and `test/DeviceProfiles/` (the profile scripts). Checked against live tak.gov with `sync.ts`, and on Test (PDX) with the deployed stack: the Lambda mounted the EFS, reached tak.gov and wrote the folders (three plugins updated, a second run changed nothing), TAK Server served them, and ATAK listed DataSync with its icon. Not checked: two runs at once on a real EFS, a run after the token has been rotated by a failed save, and the import of the settings in `config.pref` from the device profile on a device.

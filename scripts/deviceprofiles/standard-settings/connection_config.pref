@@ -1,0 +1,24 @@
+<?xml version='1.0' standalone='yes'?>
+<preferences>
+    <!-- TAK.NZ Standard ATAK Device Profile Settings: the file of the CONNECTION profile -->
+    <!-- An enrolled device takes it at the start of ATAK, when the profile changed and "Apply TAK Server profile updates" is on -->
+    <!-- ATAK writes every setting of this file again at each import, so it holds only the settings that must stay as they are -->
+    <!-- Defaults that a user may change (units, coordinate display, map layer, role) are in enrollment_config.pref only -->
+    <!-- Every setting here is also in enrollment_config.pref with the same value (a shell test checks it) -->
+    <preference version="1" name="com.atakmap.app_preferences">
+        <!-- Keep taking profile updates: an enrolled device asks for this profile only while it is on -->
+        <entry key="deviceProfileEnableOnConnect" class="class java.lang.Boolean">true</entry>
+        <!-- Lock the callsign, the team color, the role and "Apply TAK Server profile updates" (greyed out in ATAK's Settings screens) -->
+        <!-- ATAK has no setting that undoes this lock: unenrollment/unenrollment_config.pref sets the four flags to false (docs/DEVICE_PROFILES.md) -->
+        <entry key="disablePreferenceItem_locationCallsign" class="class java.lang.Boolean">true</entry>
+        <entry key="disablePreferenceItem_locationTeam" class="class java.lang.Boolean">true</entry>
+        <entry key="disablePreferenceItem_atakRoleTypeAction" class="class java.lang.Boolean">true</entry>
+        <entry key="disablePreferenceItem_deviceProfileEnableOnConnect" class="class java.lang.Boolean">true</entry>
+        <!-- ATAK update server: plugins are installed and updated from the TAK Server itself -->
+        <!-- The address differs per stack: the push script fills in the placeholder below, e.g. https://ops.demo.tak.nz:8443/update -->
+        <entry key="appMgmtEnableUpdateServer" class="class java.lang.Boolean">true</entry>
+        <entry key="atakUpdateServerUrl" class="class java.lang.String">@UPDATE_SERVER_URL@</entry>
+        <!-- Disable ATAK's EUD Link: plugins come from the TAK Server update server instead -->
+        <entry key="eud_api_disable_option" class="class java.lang.Boolean">true</entry>
+    </preference>
+</preferences>
