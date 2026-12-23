@@ -76,6 +76,7 @@ export function applyContextOverrides(
       takImageTag: app.node.tryGetContext('takImageTag') ?? baseConfig.docker?.takImageTag,
     },
     cluster: applyClusterOverrides(app, baseConfig.cluster),
+    alerting: applyAlertingOverrides(app, baseConfig.alerting),
     pki: applyPkiOverrides(app, baseConfig.pki, app.node.tryGetContext('stackName') ?? baseConfig.stackName),
   };
 }
@@ -92,6 +93,14 @@ function defaultEnvironmentLabel(stackName: string | undefined, enabled: boolean
     throw new Error(`The stack name "${stackName}" cannot be the PKI environment label (1-24 letters, digits, spaces or hyphens): set --context pkiEnvironmentLabel=<label> or pki.kmsCa.environmentLabel`);
   }
   return stackName;
+}
+/** `--context alertingTopicArn=<arn>` overrides `alerting.topicArn`. Unset everywhere leaves it unset: alarms notify nobody. */
+function applyAlertingOverrides(app: cdk.App, base: ContextEnvironmentConfig['alerting']): ContextEnvironmentConfig['alerting'] {
+  const topicArn = app.node.tryGetContext('alertingTopicArn') ?? base?.topicArn;
+  if (topicArn === undefined || topicArn === '') {
+    return base;
+  }
+  return { ...base, topicArn: String(topicArn) };
 }
 /**
  * Cluster overrides (#6, #8): `--context clusterEnabled=true|false`, `igniteDesiredCount`, `igniteCpu`, `igniteMemoryMiB`,
