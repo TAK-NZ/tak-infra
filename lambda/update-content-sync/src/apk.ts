@@ -180,3 +180,16 @@ export function abiFolderFor(pluginApi: string): string {
   }
   return stripped;
 }
+
+/** Orders ATAK version folders (three numbers each) by number, oldest first: 5.9.0 comes before 5.10.0. A text sort puts 5.10.0 first. */
+export function compareAbiFolders(a: string, b: string): number {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) {
+      return diff;
+    }
+  }
+  return 0;
+}

@@ -6,7 +6,7 @@
  * folder's index. Nothing is written when nothing changed. Storage and the stored login are passed in, so the Lambda
  * (files on the EFS, Secrets Manager) and the tests share this code.
  */
-import { abiFolderFor, readApk } from './apk';
+import { abiFolderFor, compareAbiFolders, readApk } from './apk';
 import { indexFiles } from './index-files';
 import { ProductEntry, entryFromApk, parseProductInf } from './product-inf';
 import {
@@ -312,7 +312,7 @@ export async function runSync(config: SyncConfig, deps: SyncDeps): Promise<SyncR
     }
   }
 
-  // repositories.inf: the list of version folders that ATAK's "Check Versions" button reads (one version per line). Without it
+  // repositories.inf: the list of version folders that ATAK's "Check Versions" button reads (one version per line, oldest first by number: 5.9.0 before 5.10.0). Without it
   // that button says "Version 2.0 update server format not found".
   const served: string[] = [];
   for (const atakVersion of config.atakVersions) {
@@ -322,7 +322,7 @@ export async function runSync(config: SyncConfig, deps: SyncDeps): Promise<SyncR
     }
   }
   if (served.length) {
-    const listing = Buffer.from(`${[...new Set(served)].sort().join('\n')}\n`, 'utf8');
+    const listing = Buffer.from(`${[...new Set(served)].sort(compareAbiFolders).join('\n')}\n`, 'utf8');
     const existing = await deps.store.get('repositories.inf');
     if (!existing || !existing.equals(listing)) {
       await deps.store.put('repositories.inf', listing);

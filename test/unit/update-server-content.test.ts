@@ -7,10 +7,11 @@ import * as os from 'os';
 import * as path from 'path';
 import { App } from 'aws-cdk-lib';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
-import { Template } from 'aws-cdk-lib/assertions';
+import { Annotations, Match, Template } from 'aws-cdk-lib/assertions';
 import { TakInfraStack } from '../../lib/tak-infra-stack';
 import { compileSyncFunction, requireSettings } from '../../lib/constructs/update-content-sync';
 import { applyContextOverrides } from '../../lib/utils/context-overrides';
+import { validateAlertTopicArn } from '../../lib/utils/alerting';
 import { MOCK_CONFIGS } from '../__fixtures__/mock-configs';
 
 // Prevent CDK from bundling real Lambda asset directories during unit tests
@@ -41,17 +42,20 @@ const SETTINGS = {
   keepDays: 7
 };
 
-function build(updateServerContent?: any, cluster?: any): Template {
-  const stack = new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
-    environment: 'dev-test',
+function buildStack(updateServerContent?: any, cluster?: any, extra: { environment?: 'dev-test' | 'prod'; alerting?: any } = {}): TakInfraStack {
+  return new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
+    environment: extra.environment ?? 'dev-test',
     envConfig: {
       ...MOCK_CONFIGS.DEV_TEST,
       takserver: { ...MOCK_CONFIGS.DEV_TEST.takserver, updateServerContent },
-      cluster
+      cluster,
+      alerting: extra.alerting
     },
     env: ENV
   });
-  return Template.fromStack(stack);
+}
+function build(updateServerContent?: any, cluster?: any, extra: { environment?: 'dev-test' | 'prod'; alerting?: any } = {}): Template {
+  return Template.fromStack(buildStack(updateServerContent, cluster, extra));
 }
 
 const takDefs = (t: Template) =>
@@ -252,6 +256,117 @@ describe('ATAK Update Server content', () => {
   });
 });
 
+describe('alarms of the sync function', () => {
+  const TOPIC = 'arn:aws:sns:ap-southeast-2:111122223333:landing-zone-alerts';
+  const alarmsOf = (t: Template) =>
+    Object.values(t.findResources('AWS::CloudWatch::Alarm')).filter((a: any) => String(a.Properties.AlarmName).includes('UpdateContentSync')) as any[];
+  const named = (t: Template, suffix: string) => alarmsOf(t).find((a) => String(a.Properties.AlarmName).endsWith(suffix));
+  describe('no topic (alerting.topicArn unset): the alarms exist and notify nobody', () => {
+    const t = build(SETTINGS);
+    test('two alarms', () => {
+      expect(alarmsOf(t).map((a) => String(a.Properties.AlarmName).replace(/^.*UpdateContentSync-/, '')).sort()).toEqual(['Errors', 'NoRun']);
+    });
+    test('neither has an action', () => {
+      for (const a of alarmsOf(t)) {
+        expect(a.Properties.AlarmActions).toBeUndefined();
+        expect(a.Properties.OKActions).toBeUndefined();
+        expect(a.Properties.InsufficientDataActions).toBeUndefined();
+      }
+    });
+    test('the stack creates no SNS topic for them', () => {
+      expect(JSON.stringify(t.toJSON())).not.toContain('landing-zone-alerts');
+    });
+  });
+  describe('the Errors alarm', () => {
+    const a = named(build(SETTINGS), 'Errors').Properties;
+    test('one error in an hour, and nothing is not a breach', () => {
+      expect(a).toMatchObject({
+        Namespace: 'AWS/Lambda', MetricName: 'Errors', Statistic: 'Sum', Period: 3600, Threshold: 1,
+        ComparisonOperator: 'GreaterThanOrEqualToThreshold', EvaluationPeriods: 1, TreatMissingData: 'notBreaching'
+      });
+    });
+    test('it watches the sync function', () => {
+      expect(JSON.stringify(a.Dimensions)).toContain('UpdateContentSync');
+    });
+    test('it says where to look', () => {
+      expect(a.AlarmDescription).toContain('UpdateContentSyncLogGroup');
+      expect(a.AlarmDescription).toContain('Linking again');
+    });
+  });
+  describe('the NoRun alarm: no invocation two days in a row', () => {
+    const a = named(build(SETTINGS), 'NoRun').Properties;
+    test('missing data is a breach', () => {
+      expect(a).toMatchObject({
+        Namespace: 'AWS/Lambda', MetricName: 'Invocations', Statistic: 'Sum', Period: 86400, Threshold: 1,
+        ComparisonOperator: 'LessThanThreshold', EvaluationPeriods: 2, DatapointsToAlarm: 2, TreatMissingData: 'breaching'
+      });
+    });
+    test('it points a new stack to the first run', () => {
+      expect(a.AlarmDescription).toContain('step 3');
+    });
+  });
+  describe('with a topic', () => {
+    const t = build(SETTINGS, undefined, { alerting: { topicArn: TOPIC } });
+    test('both alarms notify the topic, and only on ALARM', () => {
+      for (const a of alarmsOf(t)) {
+        expect(a.Properties.AlarmActions).toEqual([TOPIC]);
+        expect(a.Properties.OKActions).toBeUndefined();
+      }
+    });
+    test('the stack does not create the topic or change its policy', () => {
+      expect(t.findResources('AWS::SNS::Topic')).toEqual({});
+      expect(t.findResources('AWS::SNS::TopicPolicy')).toEqual({});
+    });
+    test('a topic in another account is accepted', () => {
+      expect(() => build(SETTINGS, undefined, { alerting: { topicArn: 'arn:aws:sns:ap-southeast-2:999999999999:central' } })).not.toThrow();
+    });
+  });
+  test('the feature off: no alarms', () => {
+    expect(alarmsOf(build({ ...SETTINGS, enabled: false }, undefined, { alerting: { topicArn: TOPIC } }))).toHaveLength(0);
+  });
+  describe('the warning when prod has no destination', () => {
+    const warns = (stack: TakInfraStack) => Annotations.fromStack(stack).findWarning('*', Match.stringLikeRegexp('alerting\\.topicArn is not set'));
+    test('prod without a topic warns, and does not fail', () => {
+      expect(warns(buildStack(SETTINGS, undefined, { environment: 'prod' }))).toHaveLength(1);
+    });
+    test('prod with a topic does not warn', () => {
+      expect(warns(buildStack(SETTINGS, undefined, { environment: 'prod', alerting: { topicArn: TOPIC } }))).toHaveLength(0);
+    });
+    test('dev-test without a topic does not warn: Demo and Test are free to run without one', () => {
+      expect(warns(buildStack(SETTINGS))).toHaveLength(0);
+    });
+  });
+  describe('a topic that cannot work stops the synth', () => {
+    test.each([
+      ['not an ARN', 'landing-zone-alerts'],
+      ['not an SNS ARN', 'arn:aws:sqs:ap-southeast-2:111122223333:queue'],
+      ['a missing account', 'arn:aws:sns:ap-southeast-2::alerts'],
+      ['a topic in another region: a CloudWatch alarm can only notify a topic in its own region', 'arn:aws:sns:us-east-1:111122223333:alerts'],
+    ])('%s', (_name, arn) => {
+      expect(() => build(SETTINGS, undefined, { alerting: { topicArn: arn } })).toThrow(/alerting\.topicArn/);
+    });
+    test('validateAlertTopicArn skips the region check when the stack region is not known yet', () => {
+      expect(() => validateAlertTopicArn('arn:aws:sns:us-east-1:111122223333:alerts', '${Token[AWS.Region.4]}')).not.toThrow();
+      expect(() => validateAlertTopicArn('arn:aws:sns:us-east-1:111122223333:alerts', undefined)).not.toThrow();
+    });
+  });
+  describe('the setting', () => {
+    const cdkJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'cdk.json'), 'utf8')).context;
+    test.each(['dev-test', 'prod'])('%s: cdk.json carries no topic (it belongs to one account)', (profile) => {
+      expect(cdkJson[profile].alerting?.topicArn).toBeUndefined();
+    });
+    test('-c alertingTopicArn sets it, and unset leaves it unset', () => {
+      const base = MOCK_CONFIGS.DEV_TEST as any;
+      expect(applyContextOverrides(new App({ context: { alertingTopicArn: TOPIC } }), base).alerting?.topicArn).toBe(TOPIC);
+      expect(applyContextOverrides(new App(), base).alerting?.topicArn).toBeUndefined();
+    });
+    test('-c alertingTopicArn beats the cdk.json value', () => {
+      const base = { ...MOCK_CONFIGS.DEV_TEST, alerting: { topicArn: 'arn:aws:sns:ap-southeast-2:111122223333:from-file' } } as any;
+      expect(applyContextOverrides(new App({ context: { alertingTopicArn: TOPIC } }), base).alerting?.topicArn).toBe(TOPIC);
+      expect(applyContextOverrides(new App(), base).alerting?.topicArn).toBe('arn:aws:sns:ap-southeast-2:111122223333:from-file');
+    });
+  });
+});
 describe('compileSyncFunction', () => {
   const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'updatecontentsync'));
 
