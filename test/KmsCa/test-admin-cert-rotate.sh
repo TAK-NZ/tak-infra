@@ -112,7 +112,7 @@ assert_eq "admin.key opens with the keystore password" "$(openssl rsa -in "${FIL
 assert_eq "admin.key matches the certificate" "$(openssl pkey -in "${FILES}/admin.key" -passin "pass:${TEST_KS_PASS}" -pubout | sha256sum)" "$(openssl x509 -in "${FILES}/admin.pem" -noout -pubkey | sha256sum)"
 assert_eq "admin.p12 opens without the legacy provider and holds leaf, Cl, S and R" "$(p12_certs "${FILES}/admin.p12")" "4"
 assert_eq "admin.p12 holds the new certificate" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -nokeys -clcerts 2> /dev/null | openssl x509 -noout -fingerprint -sha256)" "${new_fp}"
-assert_contains "admin.p12 is 3DES with a SHA-1 MAC (compat3des)" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "pbeWithSHA1And3-KeyTripleDES-CBC"
+assert_contains "admin.p12 is AES-256 (the default profile)" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "AES-256-CBC"
 assert_eq "the .prev copies are the old files" "$(for f in ${CERT_SET}; do sum "${FILES}/${f}.prev"; done | tr '\n' ' ')" "${old_sums}"
 assert_eq "modes: pem 644, key 600, p12 600, key.prev 600" "$(stat -c %a "${FILES}/admin.pem" "${FILES}/admin.key" "${FILES}/admin.p12" "${FILES}/admin.key.prev" | tr '\n' ' ')" "644 600 600 600 "
 assert_eq "the other files are untouched" "$(sums ${OTHER_SET})" "${other_before}"
@@ -331,9 +331,9 @@ assert_eq "admin.p12: the certificate, Cl, A, S and R" "$(p12_certs "${FILES}/ad
 assert_eq "the certificate is signed by Cl" "$(openssl verify -no_check_time -partial_chain -CAfile "${WORK}/cln.pem" <(openssl x509 -in "${FILES}/admin.pem") > /dev/null 2>&1 && echo yes)" "yes"
 assert_eq "it verifies through A and S to R" "$(openssl verify -CAfile "${FILES}/root-ca.pem" -untrusted <(cat "${WORK}/cln.pem" "${WORK}/A.pem" "${FILES}/intermediate-ca.pem") <(openssl x509 -in "${FILES}/admin.pem") > /dev/null 2>&1 && echo yes)" "yes"
 echo "settings"
-new_stack aes 50 P12_PROFILE=aes256
-assert_eq "the aes256 profile rotates" "$(rotate check P12_PROFILE=aes256)" "0"
-assert_contains "admin.p12 uses AES-256" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "AES-256-CBC"
+new_stack compat 50 P12_PROFILE=compat3des
+assert_eq "the compat3des profile rotates" "$(rotate check P12_PROFILE=compat3des)" "0"
+assert_contains "admin.p12 is 3DES with a SHA-1 MAC" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "pbeWithSHA1And3-KeyTripleDES-CBC"
 
 echo
 echo "passed: ${PASS}, failed: ${FAIL}"

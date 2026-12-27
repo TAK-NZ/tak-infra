@@ -613,7 +613,7 @@ describe('TakInfraStack', () => {
       const defs = Object.values(template.findResources('AWS::ECS::TaskDefinition')) as any[];
       const env = defs[0].Properties.ContainerDefinitions[0].Environment as any[];
       const byName = Object.fromEntries(env.map(e => [e.Name, e.Value]));
-      expect(byName.P12_PROFILE).toBe('compat3des');
+      expect(byName.P12_PROFILE).toBe('aes256');
       expect(byName.PKI_ROOT_DAYS).toBe('7300');
       expect(byName.PKI_INTERMEDIATE_DAYS).toBe('3650');
       expect(byName.PKI_ENROLLMENT_CA_DAYS).toBe('1095');

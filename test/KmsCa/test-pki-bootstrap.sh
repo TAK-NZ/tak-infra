@@ -119,10 +119,9 @@ assert_eq "federation truststore holds S and R" "$(ks_aliases "${FILES}/fed-trus
 assert_eq "admin.pem and admin.key are a pair (the health check uses them)" \
   "$([[ "$(openssl x509 -in "${FILES}/admin.pem" -noout -pubkey | sha256sum)" == "$(openssl rsa -in "${FILES}/admin.key" -passin "pass:${TEST_KS_PASS}" -pubout 2> /dev/null | sha256sum)" ]] && echo pair)" "pair"
 
-echo "-- PKCS#12 profile (default compat3des) readable by OpenSSL 3 without the legacy provider"
+echo "-- PKCS#12 profile (default aes256) readable by OpenSSL 3 without the legacy provider"
 assert_eq "admin.p12 reads with the default provider" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -noout > /dev/null 2>&1 && echo ok)" "ok"
-assert_contains "admin.p12 uses 3DES, not RC2" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "TripleDES"
-assert_not_contains "admin.p12 has no RC2" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "RC2"
+assert_contains "admin.p12 uses AES-256" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "AES-256-CBC"
 
 echo "-- Secrets Manager"
 SECRET="${STUB_SECRETS}/stack_TAK-Server_Enrollment-CA"
@@ -191,11 +190,12 @@ assert_no_file "no takserver keystore installed" "${FILES}/takserver.jks"
 assert_no_file "no state file" "${FILES}/pki-state.json"
 rc_is "the next start can bootstrap" 0
 
-# --- aes256 profile ---------------------------------------------------------------------------
-echo "P12_PROFILE=aes256"
+# --- compat3des profile -----------------------------------------------------------------------
+echo "P12_PROFILE=compat3des"
 fresh c
-( export P12_PROFILE=aes256; "${SCRIPT}" > "${WORK}/run.log" 2>&1 ) && pass "bootstraps with aes256" || fail "bootstraps with aes256" "$(tail -3 "${WORK}/run.log")"
-assert_contains "admin.p12 uses AES-256" "$(openssl pkcs12 -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "AES-256-CBC"
+( export P12_PROFILE=compat3des; "${SCRIPT}" > "${WORK}/run.log" 2>&1 ) && pass "bootstraps with compat3des" || fail "bootstraps with compat3des" "$(tail -3 "${WORK}/run.log")"
+assert_contains "admin.p12 uses 3DES" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "TripleDES"
+assert_not_contains "admin.p12 has no RC2" "$(openssl pkcs12 -legacy -in "${FILES}/admin.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "RC2"
 
 # --- custom validities -----------------------------------------------------------------------
 echo "validities are settings"

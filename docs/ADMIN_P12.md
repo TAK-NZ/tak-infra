@@ -4,9 +4,9 @@
 
 On a stack with the PKI of the TAK Server scripts (no `pki-state.json`), `makeCert.sh` writes `admin.p12` with plain `-legacy`. The keystore uses 3DES for the key, but the certificates are encrypted with **RC2-40** and the MAC is SHA-1. OpenSSL 3 without the legacy provider cannot read that (`unsupported ... Algorithm (RC2-40-CBC : 0)`), and neither can Node's `tls` `pfx` option. A third-party system that loads the secret failed this way. Readers that bring their own PKCS#12 code (node-forge, p12-pem) are not affected, which is why TAKTeamManager and CloudTAK worked.
 
-New stacks with the first-boot PKI (`pki.kmsCa`) write the compat3des profile already (`-legacy -descert`: 3DES, SHA-1 MAC; `docs/KMS_CA_KEYS.md`), so they need nothing.
+New stacks with the first-boot PKI (`pki.kmsCa`) write files that OpenSSL 3 reads (AES-256 by default, or `compat3des`; `docs/KMS_CA_KEYS.md`), so they need nothing.
 
-New stacks with the first-boot PKI also rotate the admin certificate automatically (`docs/KMS_CA_KEYS.md`, #132); every rotated `admin.p12` has the compat3des profile.
+New stacks with the first-boot PKI also rotate the admin certificate automatically (`docs/KMS_CA_KEYS.md`, #132); every rotated `admin.p12` has the configured profile (`pki.kmsCa.p12Profile`).
 
 ## The fix for an existing stack
 
@@ -47,4 +47,4 @@ Do both, or the next start uploads the file you did not roll back.
 | Node `tls` with `pfx` | OpenSSL 3 | yes (tested in #133) |
 | `scripts/deviceprofiles/upload-device-profile.sh --p12` | curl | still needs PEM for the RC2 file; works with the new file |
 
-Not changed on purpose: AES-256 is not used. Apple, Android, ATAK, iTAK and WinTAK imports of AES-256 files were tested in #133 for the user-facing p12 files, but the admin p12 is a server credential, and compat3des is what the rest of the stack uses.
+This script writes `compat3des`, not AES-256: it repairs the file of the old PKI, whose readers are not all known. The first-boot PKI writes AES-256 by default. The readers in the table above open AES-256 files too (node-forge, OpenSSL 3, Node `tls` and Java `keytool` in #133). Importing an AES-256 p12 into Apple Keychain or an old Android version was not tested.

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Configuration xmlns="http://bbn.com/marti/xml/config">
-    <network multicastTTL="5" serverId="{{SERVER_ID}}" version="{{TAK_VERSION}}" cloudwatchEnable="{{CLOUDWATCH_ENABLE}}" cloudwatchName="{{STACK_NAME}}">
-        <input auth="{{INPUT_AUTH}}" authRequired="{{INPUT_AUTH_REQUIRED}}" _name="stdssl" protocol="tls" port="8089" coreVersion="2" archive="{{INPUT_ARCHIVE}}"/>
+    <network multicastTTL="5" serverId="{{SERVER_ID}}" version="{{TAK_VERSION}}" cloudwatchEnable="{{CLOUDWATCH_ENABLE}}" cloudwatchName="{{STACK_NAME}}" webCiphers="{{WEB_CIPHERS}}">
+        <input auth="{{INPUT_AUTH}}" authRequired="{{INPUT_AUTH_REQUIRED}}" _name="stdssl" protocol="tls" port="8089" coreVersion="2" coreVersion2TlsVersions="{{INPUT_TLS_VERSIONS}}" archive="{{INPUT_ARCHIVE}}"/>
         <connector port="8443" _name="https" keystore="JKS" keystoreFile="/opt/tak/certs/files/{{LETSENCRYPT_DOMAIN}}/letsencrypt.jks" keystorePass="{{KEYSTORE_PASS}}" enableAdminUI="true" enableWebtak="true" enableNonAdminUI="true"/>
         <connector port="8446" clientAuth="false" _name="cert_https" keystore="JKS" keystoreFile="/opt/tak/certs/files/{{LETSENCRYPT_DOMAIN}}/letsencrypt.jks" keystorePass="{{KEYSTORE_PASS}}" enableAdminUI="true" enableWebtak="true" enableNonAdminUI="true"/>
         <announce/>
