@@ -145,10 +145,12 @@ cmd_reset() {
   (( rc == 2 )) && exit 0
   (( rc == 0 )) || exit "${rc}"
   (( dry )) && exit 0
+  local control_first=""
+  [[ -z "${ECS_Control_Service_Name:-}" ]] || control_first="aws ecs update-service --cluster ${ECS_Cluster_Name:-<cluster>} --service ${ECS_Control_Service_Name} --force-new-deployment, wait until it is stable, then "
   if (( restart )); then
-    trigger_deployment || { log "ERROR: the rolling deployment could not be started: start one (aws ecs update-service --cluster ${ECS_Cluster_Name:-<cluster>} --service ${ECS_Service_Name:-<service>} --force-new-deployment)"; exit 1; }
+    trigger_deployment || { log "ERROR: the rolling deployment could not be started: start one (${control_first}aws ecs update-service --cluster ${ECS_Cluster_Name:-<cluster>} --service ${ECS_Service_Name:-<service>} --force-new-deployment)"; exit 1; }
   else
-    log "start the rolling deployment: aws ecs update-service --cluster ${ECS_Cluster_Name:-<cluster>} --service ${ECS_Service_Name:-<service>} --force-new-deployment"
+    log "start the rolling deployment: ${control_first}aws ecs update-service --cluster ${ECS_Cluster_Name:-<cluster>} --service ${ECS_Service_Name:-<service>} --force-new-deployment"
   fi
 }
 restore_locked() {

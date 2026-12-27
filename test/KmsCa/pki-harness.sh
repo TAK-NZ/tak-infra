@@ -73,6 +73,7 @@ case "$1 $2" in
     while [[ $# -gt 0 ]]; do case "$1" in --topic-arn) topic="$2"; shift 2 ;; --subject) subject="$2"; shift 2 ;; --message) message="$2"; shift 2 ;; *) shift ;; esac; done
     echo "topic=${topic} subject=${subject}" >> "${STUB_LOG}/sns.log"; printf '%s\n' "${message}" > "${STUB_LOG}/sns-last.txt"; echo '{"MessageId":"x"}'; exit 0 ;;
   "ecs update-service") echo "$*" >> "${STUB_LOG}/ecs.log"; [[ -n "${STUB_ECS_FAILS:-}" ]] && exit 1; echo '{}'; exit 0 ;;
+  "ecs wait") echo "$*" >> "${STUB_LOG}/ecs.log"; [[ -n "${STUB_ECS_WAIT_FAILS:-}" ]] && exit 255; exit 0 ;;
   "secretsmanager put-secret-value" | "secretsmanager get-secret-value") ;;
   "secretsmanager delete-secret")
     shift 2; id=""; window=""; force=0

@@ -310,6 +310,7 @@ export class TakServer extends Construct {
       ],
       resources: [
         `arn:aws:ecs:${Stack.of(this).region}:${Stack.of(this).account}:service/${props.infrastructure.ecsCluster.clusterName}/${Stack.of(this).stackName}-TakServer`,
+        ...(props.igniteHost ? [`arn:aws:ecs:${Stack.of(this).region}:${Stack.of(this).account}:service/${props.infrastructure.ecsCluster.clusterName}/${Stack.of(this).stackName}-TakControl`] : []),
         `arn:aws:ecs:${Stack.of(this).region}:${Stack.of(this).account}:task/${props.infrastructure.ecsCluster.clusterName}/*`
       ]
     }));
@@ -540,6 +541,8 @@ export class TakServer extends Construct {
         } : {}),
         ECS_Cluster_Name: props.infrastructure.ecsCluster.clusterName,
         ECS_Service_Name: `${Stack.of(this).stackName}-TakServer`,
+        // Cluster mode: the scripts that restart TAK Server replace the control task too, which holds the configuration
+        ...(props.igniteHost ? { ECS_Control_Service_Name: `${Stack.of(this).stackName}-TakControl` } : {}),
         PostgresURL: `jdbc:postgresql://${props.network.databaseHostname}:5432/takserver`,
         TAKSERVER_QuickConnect_LetsEncrypt_Domain: `${props.contextConfig.takserver.servicename}.${Fn.importValue(props.network.hostedZoneName)}`,
         TAKSERVER_QuickConnect_LetsEncrypt_CertType: props.contextConfig.takserver.letsEncryptMode || 'staging',
