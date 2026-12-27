@@ -220,11 +220,12 @@ echo "settings"
 new_stack names 50 PKI_SERVER_NAMES="ops.try.tak.nz,tak.try.tak.nz"
 assert_eq "a name added to the configuration is in the new certificate" "$(rotate check PKI_SERVER_NAMES=ops.try.tak.nz,tak.try.tak.nz,extra.try.tak.nz)" "0"
 assert_contains "...as SAN" "$(openssl x509 -in "${FILES}/takserver.pem" -noout -ext subjectAltName)" "DNS:extra.try.tak.nz"
-new_stack aes 50 P12_PROFILE=aes256
-assert_eq "the aes256 profile rotates" "$(rotate check P12_PROFILE=aes256)" "0"
-assert_contains "takserver.p12 uses AES-256" "$(openssl pkcs12 -in "${FILES}/takserver.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "AES-256-CBC"
+new_stack compat 50 P12_PROFILE=compat3des
+assert_eq "the compat3des profile rotates" "$(rotate check P12_PROFILE=compat3des)" "0"
+assert_contains "takserver.p12 uses 3DES" "$(openssl pkcs12 -legacy -in "${FILES}/takserver.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "TripleDES"
 new_stack legacy 50
 assert_eq "the default profile rotates" "$(rotate check)" "0"
+assert_contains "takserver.p12 uses AES-256" "$(openssl pkcs12 -in "${FILES}/takserver.p12" -passin "pass:${TEST_KS_PASS}" -info -noout 2>&1)" "AES-256-CBC"
 assert_eq "takserver.p12 opens without the legacy provider" "$(openssl pkcs12 -in "${FILES}/takserver.p12" -passin "pass:${TEST_KS_PASS}" -nokeys -clcerts 2> /dev/null | grep -c BEGIN)" "1"
 
 echo

@@ -65,6 +65,11 @@ specific XML attribute in `createCoreConfig.sh`. There is no naming
 convention that will "just work" for an XML attribute that isn't explicitly
 listed here.
 
+**Cluster mode:** the configuration TAK Server runs with is a copy in the Ignite cache (`config-cache`), not the file. A deploy
+that keeps the Ignite tasks therefore does not apply a changed `CoreConfig.xml` setting. To apply one, stop the Ignite tasks
+and the control task together, then replace the node tasks (`aws ecs update-service --force-new-deployment`). Settings that
+were changed through the admin UI or API and exist only in the cache are lost, except `<federation>` entries saved in the file.
+
 ## Precedence: S3 File vs. CDK Context
 
 The ECS task definition sets some `TAKSERVER_CoreConfig_*` values directly as
@@ -125,6 +130,8 @@ leaving it unset causes the script to fall back to the XSD default listed.
 | `TAKSERVER_CoreConfig_Network_Input_8089_Auth` | `x509` | `<input>` auth mode on the 8089 CoT port. Valid: `x509`, `ldap` |
 | `TAKSERVER_CoreConfig_Network_Input_8089_AuthRequired` | `true` | When `true`, a connection on 8089 that does not present a valid credential (e.g. no client certificate) is hard-rejected at the socket level. When `false`, such a connection is silently admitted with no identity, gets zero groups (since `x509addAnonymous="false"`), and cannot exchange CoT with anyone — it just sits there accepted and archiving into the void. Note this default (`true`) differs from the CoreConfig XSD's own default (`false`); we override it here because the XSD default leaves an unauthenticated door open on 8089 |
 | `TAKSERVER_CoreConfig_Network_Input_8089_Archive` | `true` | When `false`, CoTs received on 8089 are routed to connected clients only and not persisted to the database |
+| `TAKSERVER_CoreConfig_Network_Input_8089_CoreVersion2TlsVersions` | `TLSv1.3` | TLS versions the CoT port 8089 accepts, comma separated. A client without TLS 1.3 cannot connect; set `TLSv1.2,TLSv1.3` in `takserver-config.env` to let it in. The container health check uses 8443 and does not notice a client that is locked out |
+| `TAKSERVER_CoreConfig_Network_WebCiphers` | `TLS_AES_256_GCM_SHA384`, `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`, `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384` | Cipher suites of 8443, 8446 and 443, comma separated IANA names. These ports accept TLS 1.2 and 1.3. The list limits TLS 1.2 on all three; it limits TLS 1.3 on 8443 only (8446 and 443 keep all three TLS 1.3 suites, seen with 5.9-RELEASE-39). Port 8089 takes no cipher list |
 | `TAKSERVER_CoreConfig_Network_AlwaysArchiveMissionCot` | `false` | Always archive mission-related CoT messages, independent of the `Input_8089_Archive` setting above |
 
 ### Filter and QoS Switches

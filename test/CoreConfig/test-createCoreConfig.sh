@@ -566,6 +566,73 @@ test_input_8089_auth_required() {
 
 test_input_8089_auth_required
 
+# Test: TLS settings. 8089 takes TLS 1.3 only and the web ports AES-256-GCM suites only, both overridable
+test_tls_settings() {
+    local test_name="TLS versions on 8089 and web cipher suites have defaults and are overridable"
+    TEST_COUNT=$((TEST_COUNT + 1))
+
+    echo "=== Test $TEST_COUNT: $test_name ==="
+
+    export PostgresUsername="testuser"
+    export PostgresPassword="testpass"
+    export PostgresURL="postgresql://localhost:5432/testdb"
+    local tak_version=$(grep -o '"version": "[^"]*"' "$SCRIPT_DIR/../../cdk.json" | head -1 | cut -d'"' -f4)
+    export TAK_VERSION="takserver-docker-${tak_version:-5.4-RELEASE-19}"
+    export LDAP_DN="dc=example,dc=com"
+    export LDAP_SECURE_URL="ldaps://ldap.example.com:636"
+    export LDAP_Password="ldappass"
+    export StackName="TestStack"
+
+    local overall_pass=true case_name versions ciphers
+    local default_ciphers="TLS_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
+
+    for case_name in default override; do
+        if [[ "$case_name" == "default" ]]; then
+            versions="TLSv1.3"; ciphers="$default_ciphers"
+        else
+            versions="TLSv1.2,TLSv1.3"; ciphers="TLS_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+            export TAKSERVER_CoreConfig_Network_Input_8089_CoreVersion2TlsVersions="$versions"
+            export TAKSERVER_CoreConfig_Network_WebCiphers="$ciphers"
+        fi
+
+        TEST_DIR=$(mktemp -d)
+        cd "$TEST_DIR"
+        mkdir -p tmp/test-tak/certs/files
+
+        if ! bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1; then
+            echo "❌ FAIL: $test_name - script execution failed ($case_name case)"
+            cat test_output.log
+            overall_pass=false
+        elif ! grep -q "<input[^>]*coreVersion2TlsVersions=\"$versions\"" "$TEST_DIR/CoreConfig.xml"; then
+            echo "❌ FAIL: $test_name - 8089 TLS versions are not $versions ($case_name case)"
+            grep '<input' "$TEST_DIR/CoreConfig.xml" || true
+            overall_pass=false
+        elif ! grep -q "<network[^>]*webCiphers=\"$ciphers\"" "$TEST_DIR/CoreConfig.xml"; then
+            echo "❌ FAIL: $test_name - web cipher suites are not the expected list ($case_name case)"
+            grep '<network' "$TEST_DIR/CoreConfig.xml" || true
+            overall_pass=false
+        elif ! (cd "$SCRIPT_DIR" && ./validateConfig.sh "$TEST_DIR/CoreConfig.xml" > "$TEST_DIR/validation.log" 2>&1); then
+            echo "❌ FAIL: $test_name - XML validation failed ($case_name case)"
+            cat "$TEST_DIR/validation.log"
+            overall_pass=false
+        fi
+        cd "$SCRIPT_DIR"
+        rm -rf "$TEST_DIR"
+    done
+    unset TAKSERVER_CoreConfig_Network_Input_8089_CoreVersion2TlsVersions TAKSERVER_CoreConfig_Network_WebCiphers
+
+    if [[ "$overall_pass" == "true" ]]; then
+        echo "✅ PASS: $test_name"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+
+    echo ""
+}
+
+test_tls_settings
+
 # Test: X.509 certificate revocation checking defaults to true
 # (secure-by-default), and can be explicitly overridden to false.
 #

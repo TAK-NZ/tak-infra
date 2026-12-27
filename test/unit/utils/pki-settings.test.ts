@@ -41,8 +41,9 @@ describe('pki-settings', () => {
     expect(() => resolvePkiValidity({ serverCertDays: n })).toThrow(/whole number of days/);
   });
 
-  test('p12 profile: compat3des is the default, aes256 is allowed, anything else is refused', () => {
-    expect(validateP12Profile(undefined)).toBe('compat3des');
+  test('p12 profile: aes256 is the default, compat3des is allowed, anything else is refused', () => {
+    expect(validateP12Profile(undefined)).toBe('aes256');
+    expect(validateP12Profile('compat3des')).toBe('compat3des');
     expect(validateP12Profile('aes256')).toBe('aes256');
     expect(() => validateP12Profile('legacy-rc2')).toThrow(/Invalid pki.kmsCa.p12Profile/);
   });

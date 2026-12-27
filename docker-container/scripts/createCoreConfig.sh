@@ -383,6 +383,11 @@ if [[ -x "$ENROLLMENT_SIGNER_SCRIPT" ]] && "$ENROLLMENT_SIGNER_SCRIPT" ocsp; the
     TLS_OCSP_ATTR=' enableOCSP="true"'
     echo "TAK Server - OCSP is on: revocations are in force within a second"
 fi
+# TLS suites of the web ports (8443, 8446 and 443): AES-256-GCM with ephemeral keys on TLS 1.2, with RSA and ECDSA names so that
+# the list holds whatever key the web certificate has. TAK Server applies the TLS 1.3 name to 8443 only; 8446 and 443 keep all
+# TLS 1.3 suites. The CoT port 8089 takes no cipher list, only TLS versions.
+DEFAULT_WEB_CIPHERS="TLS_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
+
 # Template substitution function
 substitute_template() {
     local template_file="$1"
@@ -401,6 +406,8 @@ substitute_template() {
         -e "s|{{INPUT_AUTH}}|$(get_env_value "TAKSERVER_CoreConfig_Network_Input_8089_Auth" "x509")|g" \
         -e "s|{{INPUT_AUTH_REQUIRED}}|$(get_env_value "TAKSERVER_CoreConfig_Network_Input_8089_AuthRequired" "true" "boolean")|g" \
         -e "s|{{INPUT_ARCHIVE}}|$(get_env_value "TAKSERVER_CoreConfig_Network_Input_8089_Archive" "true" "boolean")|g" \
+        -e "s|{{INPUT_TLS_VERSIONS}}|$(get_env_value "TAKSERVER_CoreConfig_Network_Input_8089_CoreVersion2TlsVersions" "TLSv1.3" | sed 's/[|&/\]/\\&/g')|g" \
+        -e "s|{{WEB_CIPHERS}}|$(get_env_value "TAKSERVER_CoreConfig_Network_WebCiphers" "$DEFAULT_WEB_CIPHERS" | sed 's/[|&/\]/\\&/g')|g" \
         -e "s|{{LETSENCRYPT_DOMAIN}}|$LETSENCRYPT_DOMAIN|g" \
         -e "s|{{AUTH_DEFAULT}}|$(get_env_value "TAKSERVER_CoreConfig_Auth_Default" "ldap")|g" \
         -e "s|{{X509_USE_GROUP_CACHE}}|$(get_env_value "TAKSERVER_CoreConfig_Auth_X509useGroupCache" "false" "boolean")|g" \

@@ -32,7 +32,7 @@
 #                            (for example ops.try.tak.nz,tak.try.tak.nz); "takserver" is always added
 #   PKI_ROOT_DAYS (7300) PKI_INTERMEDIATE_DAYS (3650) PKI_ENROLLMENT_CA_DAYS (1095)
 #   PKI_SERVER_CERT_DAYS (365) PKI_ADMIN_CERT_DAYS (365)
-#   P12_PROFILE              compat3des (default) | aes256: PKCS#12 profile of user-facing p12 files (#133)
+#   P12_PROFILE              aes256 (default) | compat3des: PKCS#12 profile of user-facing p12 files (#133)
 #   PKI_FILES_DIR (/opt/tak/certs/files) PKI_TMPFS_DIR (/dev/shm/tak-pki)
 #   PKI_KMS_CA_SCRIPT (/opt/tak/scripts/kms-ca.sh)
 set -euo pipefail
@@ -88,10 +88,10 @@ load_settings() {
   (( ROOT_DAYS > INTERMEDIATE_DAYS && INTERMEDIATE_DAYS > ENROLLMENT_DAYS && ENROLLMENT_DAYS >= SERVER_DAYS && ENROLLMENT_DAYS >= ADMIN_DAYS )) \
     || die "validities must satisfy root > intermediate > enrollment CA >= server and admin (got ${ROOT_DAYS}/${INTERMEDIATE_DAYS}/${ENROLLMENT_DAYS}/${SERVER_DAYS}/${ADMIN_DAYS})"
 
-  case "${P12_PROFILE:-compat3des}" in
+  case "${P12_PROFILE:-aes256}" in
     compat3des) P12_OPTS=(-legacy -descert) ;;
     aes256)     P12_OPTS=() ;;
-    *) die "P12_PROFILE must be compat3des or aes256, got '${P12_PROFILE}'" ;;
+    *) die "P12_PROFILE must be aes256 or compat3des, got '${P12_PROFILE}'" ;;
   esac
 
   IFS=',' read -ra NAMES <<< "${PKI_SERVER_NAMES}"
@@ -319,7 +319,7 @@ bootstrap() {
     --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg envLabel "${PKI_ENV_LABEL}" \
     --arg root "${ROOT_CN}" --arg inter "${INTERMEDIATE_CN}" --arg enr "${ENROLLMENT_CN}" --arg server "${SERVER_CN}" --arg san "${SAN}" \
     --arg rootEnd "$(nb root-ca.pem)" --arg interEnd "$(nb intermediate-ca.pem)" --arg enrEnd "$(nb enrollment-ca.pem)" \
-    --arg serverEnd "$(nb takserver.pem)" --arg adminEnd "$(nb admin.cert.pem)" --arg profile "${P12_PROFILE:-compat3des}" \
+    --arg serverEnd "$(nb takserver.pem)" --arg adminEnd "$(nb admin.cert.pem)" --arg profile "${P12_PROFILE:-aes256}" \
     --argjson trust "$(jq -c '{entries: .entries}' trust-manifest.json)" \
     --argjson kms "$( (( kms_cl )) && echo '[1]' || echo null)" \
     '{version: 1, created: $created, environmentLabel: $envLabel, p12Profile: $profile,

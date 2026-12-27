@@ -63,7 +63,7 @@ export function resolvePkiValidity(config: PkiValidityConfig = {}): Required<Pki
 }
 
 export function validateP12Profile(profile: string | undefined): P12Profile {
-  const p = profile ?? 'compat3des';
+  const p = profile ?? 'aes256';
   if (!(P12_PROFILES as readonly string[]).includes(p)) {
     throw new Error(`Invalid pki.kmsCa.p12Profile '${p}': use ${P12_PROFILES.join(' or ')}`);
   }
