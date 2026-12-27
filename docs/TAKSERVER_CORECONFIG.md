@@ -65,6 +65,9 @@ specific XML attribute in `createCoreConfig.sh`. There is no naming
 convention that will "just work" for an XML attribute that isn't explicitly
 listed here.
 
+In a cluster, TAK Server saves federation changes to the control task's own file, `CoreConfig.cluster-live.xml` on the
+persistent volume, and `<federation>` is preserved from that file (`docs/CLUSTER_ROLES.md`).
+
 ## Precedence: S3 File vs. CDK Context
 
 The ECS task definition sets some `TAKSERVER_CoreConfig_*` values directly as
