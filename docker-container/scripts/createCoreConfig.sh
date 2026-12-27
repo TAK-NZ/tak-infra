@@ -502,6 +502,18 @@ fi
 # Check for an existing file so we can preserve its <federation> config later
 check_existing_file
 
+# In a cluster, TAK Server saves admin changes (federation connections) to the control task's own copy of the file, which
+# start-tak.sh keeps next to the output file (TAK_ROLE=control). That copy is newer than the output file wherever it exists.
+LIVE_FILE="$OUTPUT_DIR/CoreConfig.cluster-live.xml"
+if [[ -f "$LIVE_FILE" ]]; then
+    if xmlstarlet val "$LIVE_FILE" &> /dev/null; then
+        echo "Found the live configuration of the cluster; will preserve its <federation> configuration"
+        EXISTING_FILE="$LIVE_FILE"
+    else
+        echo "Warning: $LIVE_FILE is not valid XML, preserving federation from $OUTPUT_FILE instead"
+    fi
+fi
+
 # Print environment variables that will affect configuration (debug only)
 if [[ "${DEBUG,,}" == "true" ]]; then
     echo "Environment variables affecting CoreConfig.xml:"
@@ -601,6 +613,9 @@ if [[ -n "$nats_url" ]]; then
     echo "Cluster mode: NATS at $nats_url"
     safe_xml_update "/Configuration/cluster/@enabled" "true" "$WORK_FILE"
     safe_xml_update "/Configuration/cluster/@natsURL" "$nats_url" "$WORK_FILE"
+    # TAK Server keeps a copy of the whole configuration in an Ignite cache and, by default, a starting config service takes that
+    # copy instead of this file. The cache outlives deployments, so no changed setting would ever apply. Off: the file counts.
+    safe_xml_update "/Configuration/cluster/@cacheConfig" "false" "$WORK_FILE"
 fi
 # Optional filter/QoS switches (#127). Unset keeps the template (both on).
 # - Injection filter: in cluster mode TAK Server runs every CoT message through ClusterUidCotTagInjector, which creates one Ignite set
@@ -761,6 +776,12 @@ fi
 
 # Only write to final location if validation passes
 cp "$WORK_FILE" "$OUTPUT_FILE"
+
+# Without a cluster TAK Server writes to the output file itself. A live file left from cluster mode is put aside once its
+# <federation> is in the output file, so that it does not override later changes if the cluster comes back.
+if [[ -z "$nats_url" && -f "$LIVE_FILE" ]]; then
+    mv -f "$LIVE_FILE" "${LIVE_FILE}.retired"
+fi
 
 # Clean up
 rm -f "$TEMP_FILE" "$WORK_FILE"

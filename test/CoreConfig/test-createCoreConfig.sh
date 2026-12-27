@@ -803,6 +803,74 @@ test_federation_preservation() {
 
 test_federation_preservation
 
+# Test: in a cluster the Ignite cache of the configuration is off, and <federation> is preserved from the live file of the
+# control task, which is put aside once the stack is no cluster any more
+test_cluster_live_config() {
+    local test_name="Cluster: cacheConfig off, federation preserved from the live file of the control task"
+    TEST_COUNT=$((TEST_COUNT + 1))
+
+    echo "=== Test $TEST_COUNT: $test_name ==="
+
+    export PostgresUsername="testuser"
+    export PostgresPassword="testpass"
+    export PostgresURL="postgresql://localhost:5432/testdb"
+    local tak_version=$(grep -o '"version": "[^"]*"' "$SCRIPT_DIR/../../cdk.json" | head -1 | cut -d'"' -f4)
+    export TAK_VERSION="takserver-docker-${tak_version:-5.4-RELEASE-19}"
+    export LDAP_DN="dc=example,dc=com"
+    export LDAP_SECURE_URL="ldaps://ldap.example.com:636"
+    export LDAP_Password="ldappass"
+    export StackName="TestStack"
+    export TAKSERVER_CoreConfig_Federation_EnableFederation=true
+
+    local overall_pass=true
+    TEST_DIR=$(mktemp -d)
+    cd "$TEST_DIR"
+    mkdir -p tmp/test-tak/certs/files
+    local out="$TEST_DIR/CoreConfig.xml" live="$TEST_DIR/CoreConfig.cluster-live.xml"
+    fail_case() { echo "❌ FAIL: $test_name - $1"; cat "$TEST_DIR/test_output.log"; overall_pass=false; }
+    run_create() { bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$out" > "$TEST_DIR/test_output.log" 2>&1 || fail_case "script execution failed"; }
+    add_federate() { # file name
+        xmlstarlet ed --inplace -a "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-server']" -t elem -n federation-outgoing \
+            -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-outgoing'][last()]" -t attr -n displayName -v "$2" \
+            -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-outgoing'][last()]" -t attr -n address -v "$2.example.com" \
+            -i "/*[local-name()='Configuration']/*[local-name()='federation']/*[local-name()='federation-outgoing'][last()]" -t attr -n port -v 9001 "$1"
+    }
+
+    export TAK_NATS_URL="nats://nats.example.local:4222"
+    run_create
+    grep -q '<cluster[^>]*cacheConfig="false"' "$out" || fail_case "cacheConfig is not false in cluster mode"
+
+    # the config service saved an added federation to the live file; the output file does not have it
+    cp "$out" "$live"
+    add_federate "$live" added-in-cluster
+    run_create
+    grep -q 'added-in-cluster' "$out" || fail_case "the federation of the live file was not preserved"
+    [[ -f "$live" ]] || fail_case "the live file is gone in cluster mode"
+
+    unset TAK_NATS_URL
+    run_create
+    grep -q 'added-in-cluster' "$out" || fail_case "the federation was lost when the cluster was turned off"
+    grep -q 'cacheConfig' "$out" && fail_case "cacheConfig is set without a cluster"
+    [[ ! -e "$live" && -f "${live}.retired" ]] || fail_case "the live file was not put aside without a cluster"
+    (cd "$SCRIPT_DIR" && ./validateConfig.sh "$out" > "$TEST_DIR/validation.log" 2>&1) || { tail -5 "$TEST_DIR/validation.log"; fail_case "XML validation failed"; }
+
+    cd "$SCRIPT_DIR"
+    rm -rf "$TEST_DIR"
+    unset TAKSERVER_CoreConfig_Federation_EnableFederation
+
+    if [[ "$overall_pass" == "true" ]]; then
+        echo "✅ PASS: $test_name"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+
+    echo ""
+}
+
+test_cluster_live_config
+
+
 # Test: who signs client certificates. By default TAK Server does (CA="TAKServer" with its keystore). When the enrollment
 # signer is active (the current Enrollment CA has its key in KMS), CoreConfig.xml has CA="MicrosoftCA" with a
 # MicrosoftCAConfig for the signer on the loopback address and no TAKServerCAConfig; both validate against the XSD.

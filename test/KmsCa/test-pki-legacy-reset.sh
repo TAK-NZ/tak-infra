@@ -119,6 +119,18 @@ assert_eq "one rolling deployment" "$(wc -l < "${STUB_LOG}/ecs.log")" "1"
 make_legacy restartfail
 assert_eq "a deployment that cannot start: exit 1, the files are moved already" "$(STUB_ECS_FAILS=1 reset --restart)/$(count_legacy_files)" "1/0"
 assert_contains "...it names the command" "$(cat "${WORK}/run.log")" "force-new-deployment"
+echo "--restart in a cluster"
+deployments() { sed -E 's/^ecs (update-service|wait services-stable).*--(service|services) ([^ ]+).*/\1 \3/' "${STUB_LOG}/ecs.log" | tr '\n' ','; }
+cluster_reset() { : > "${STUB_LOG}/ecs.log"; make_legacy "$1"; shift; env ECS_Control_Service_Name=test-control "$@" "${RESET}" reset --restart > "${WORK}/run.log" 2>&1; echo $?; }
+assert_eq "on a node task: exit 0" "$(cluster_reset cl-node TAK_ROLE=node)" "0"
+assert_eq "...the control task first, then the nodes once it is stable" "$(deployments)" "update-service test-control,wait services-stable test-control,update-service test-service,"
+assert_eq "a control task that does not get stable: the nodes are replaced anyway" "$(cluster_reset cl-slow TAK_ROLE=node STUB_ECS_WAIT_FAILS=1)/$(deployments)" "0/update-service test-control,wait services-stable test-control,update-service test-service,"
+assert_contains "...and it says so" "$(cat "${WORK}/run.log")" "not stable yet"
+assert_eq "on the control task: exit 0" "$(cluster_reset cl-control TAK_ROLE=control)" "0"
+assert_eq "...its own replacement comes last, without a wait" "$(deployments)" "update-service test-service,update-service test-control,"
+assert_eq "a control deployment that cannot start: exit 1, no node deployment" "$(cluster_reset cl-fail TAK_ROLE=node STUB_ECS_FAILS=1)/$(deployments | grep -c test-service)" "1/0"
+assert_contains "...the message names the control service first" "$(cat "${WORK}/run.log")" "--service test-control --force-new-deployment, wait until it is stable"
+
 echo "another node holds the lock"
 make_legacy locked
 mkdir -p "${FILES}/.locks"
