@@ -295,6 +295,18 @@ fi
 # Create or update the symbolic link
 ln -sf /opt/tak/persistent-config/CoreConfig.xml /opt/tak/CoreConfig.xml
 
+# Control task of a cluster: TAK Server reads and writes conf/CoreConfig.xml there, inside the container. Put that file on the
+# persistent volume, so that admin changes (federation connections) survive the task: createCoreConfig.sh preserves them from it.
+# A file of its own, because the node tasks rewrite CoreConfig.xml at their start.
+if [ "${TAK_ROLE:-all}" = "control" ]; then
+    LIVE_CONFIG=/opt/tak/persistent-config/CoreConfig.cluster-live.xml
+    if ! { cp /opt/tak/persistent-config/CoreConfig.xml "${LIVE_CONFIG}.new" && mv -f "${LIVE_CONFIG}.new" "${LIVE_CONFIG}" \
+           && mkdir -p /opt/tak/conf && ln -sfn "${LIVE_CONFIG}" /opt/tak/conf/CoreConfig.xml; }; then
+        echo "Error: could not put the live cluster configuration on the persistent volume"
+        exit 1
+    fi
+fi
+
 echo "TAK Server - Validating config file"
 if ! /opt/tak/validateConfig.sh /opt/tak/CoreConfig.xml; then
     echo "Error: CoreConfig.xml validation failed"

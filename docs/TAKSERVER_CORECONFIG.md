@@ -65,10 +65,8 @@ specific XML attribute in `createCoreConfig.sh`. There is no naming
 convention that will "just work" for an XML attribute that isn't explicitly
 listed here.
 
-**Cluster mode:** the configuration TAK Server runs with is a copy in the Ignite cache (`config-cache`), not the file. A deploy
-that keeps the Ignite tasks therefore does not apply a changed `CoreConfig.xml` setting. To apply one, stop the Ignite tasks
-and the control task together, then replace the node tasks (`aws ecs update-service --force-new-deployment`). Settings that
-were changed through the admin UI or API and exist only in the cache are lost, except `<federation>` entries saved in the file.
+In a cluster, TAK Server saves federation changes to the control task's own file, `CoreConfig.cluster-live.xml` on the
+persistent volume, and `<federation>` is preserved from that file (`docs/CLUSTER_ROLES.md`).
 
 ## Precedence: S3 File vs. CDK Context
 

@@ -274,6 +274,19 @@ describe('TakInfraStack', () => {
         for (const [, d] of takDefs(build(cluster))) expect(d.Properties.ContainerDefinitions[0].StopTimeout).toBe(60);
       }
     });
+    test('the containers know the control service and may redeploy it, in cluster mode only', () => {
+      const envNames = (t: Template) => takDefs(t).map(([, d]) => (d.Properties.ContainerDefinitions[0].Environment as any[]).some(e => e.Name === 'ECS_Control_Service_Name'));
+      const updatable = (t: Template) => Object.values(t.findResources('AWS::IAM::Policy'))
+        .flatMap((p: any) => p.Properties.PolicyDocument.Statement as any[])
+        .filter(s => [s.Action].flat().includes('ecs:UpdateService'))
+        .map(s => JSON.stringify(s.Resource));
+      const cluster = build({ enabled: true });
+      expect(envNames(cluster)).toEqual([true, true]);
+      expect(updatable(cluster).some(r => r.includes('-TakControl'))).toBe(true);
+      const single = build();
+      expect(envNames(single)).toEqual([false]);
+      expect(updatable(single).some(r => r.includes('-TakControl'))).toBe(false);
+    });
     test('the control service is one task that is replaced stop-first, and is not behind a load balancer', () => {
       const t = build({ enabled: true });
       const props = named(t, '-TakControl')![1].Properties;
