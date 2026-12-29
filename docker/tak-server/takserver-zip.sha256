@@ -7,6 +7,8 @@
 # file as downloaded from tak.gov by the person who added it. The git history of this file is the
 # record of who accepted which file and when.
 #
+# 5.9-RELEASE-43: tak.gov MD5 b5c77d33071a191ca14a7784c625b77b matched the downloaded file.
+46c39db06713118c09e047ec39911c4aca86f781f855cfcaf86ae894de364910  takserver-docker-hardened-5.9-RELEASE-43.zip
 # 5.9-RELEASE-39: tak.gov MD5 ee89f87e74d66bd2c621ac903c2e6716 matched the downloaded file.
 49d3201d3c81877c9f7b52c032434ef1cf32fcf571cd5778bde9c4188d499acf  takserver-docker-hardened-5.9-RELEASE-39.zip
 # 5.9-RELEASE-24: tak.gov MD5 ae89342ae20339aeecabce7ae0dc894c matched the downloaded file.

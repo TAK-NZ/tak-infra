@@ -58,10 +58,9 @@ describe('api-files', () => {
         assert.equal((await ctx.rest.raw('GET', `/Marti/sync/content?hash=${hash}`)).status, 404);
     });
 
-    it('files: the delete that CloudTAK calls removes the file (DELETE /Marti/sync/delete)', async () => {
-        // Known failing (baseline/known-failing.json): DELETE /Marti/sync/delete answers 403 and the file stays. TAK Server's security-context.xml
-        // (-24 and -39 alike) denies DELETE for every /Marti/** path without a DELETE rule of its own. GET and POST on the same path, and
-        // DELETE /Marti/api/files/{hash}, delete the file. CloudTAK's file delete route calls node-tak Files.delete(), which is this DELETE.
+    it('files: the delete that CloudTAK calls removes the file (Files.delete)', async () => {
+        // node-tak sends DELETE /Marti/api/files/{hash} since 12.49.0. Before that it sent DELETE /Marti/sync/delete, which TAK
+        // Server answers with a 403 (dfpc-coe/node-tak#49).
         const hash = await upload('delete', randomBytes(500));
         await ctx.rest.api.Files.delete(hash);
         assert.equal((await ctx.rest.raw('GET', `/Marti/sync/content?hash=${hash}`)).status, 404, 'the file is still there after Files.delete');

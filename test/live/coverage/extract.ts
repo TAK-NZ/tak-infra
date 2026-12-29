@@ -21,7 +21,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 /** node-tak API file (without extension) to the property name on TAKAPI. */
 export const API_PROPERTY: Record<string, string> = {
-    certificate: 'Certificate', client: 'Client', contacts: 'Contacts', credentials: 'Credentials', export: 'Export', files: 'Files',
+    certificate: 'Certificate', citrap: 'CITrap', client: 'Client', contacts: 'Contacts', credentials: 'Credentials', excheck: 'ExCheck', export: 'Export', files: 'Files',
     groups: 'Group', iconsets: 'Iconsets', injectors: 'Injectors', locate: 'Locate', mission: 'Mission', 'mission-invite': 'MissionInvite',
     'mission-layer': 'MissionLayer', 'mission-log': 'MissionLog', 'mission-property': 'MissionProperty', oauth: 'OAuth', package: 'Package',
     profile: 'Profile', query: 'Query', repeater: 'Repeater', security: 'Security', subscriptions: 'Subscription',
