@@ -76,12 +76,14 @@ describe('api-certificates', () => {
             const creds = await api.Credentials.generate();
             assert.ok(creds.ca.length >= 2, `the chain has ${creds.ca.length} certificate(s)`);
             assert.match(creds.cert, /^-----BEGIN CERTIFICATE-----/);
-            assert.match(creds.key, /^-----BEGIN RSA PRIVATE KEY-----/);
+            assert.match(creds.key, /^-----BEGIN PRIVATE KEY-----/);   // PKCS#8 since node-tak 12.50.0
             assert.match(new X509Certificate(creds.cert).subject, new RegExp(`CN=${user.name}`));
             // the token of the login is the one CloudTAK reads the user name from
             const token = (api.auth as unknown as { jwt: string }).jwt;
             assert.ok(token.length > 100, 'the login gave no token');
             assert.equal(ctx.rest.api.OAuth.parse(token).sub, user.name);
+            // CloudTAK reads the enrolment settings through the same logged-in client before it signs a certificate
+            assert.match(await api.Credentials.config(), /certificateConfig/);
         } finally {
             if (previous === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previous;
         }

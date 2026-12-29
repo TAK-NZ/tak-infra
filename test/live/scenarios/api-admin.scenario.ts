@@ -87,9 +87,8 @@ describe('api-admin', () => {
     });
 
     it('file configuration: node-tak reads the upload size limit with Files.config()', async () => {
-        // Known failing on TAK Server 5.9-RELEASE-39 (baseline/known-failing.json): -24 served /files/api/config, -39 moved it to
-        // /Marti/api/files/config, and node-tak 12.43.0 still asks the old path. CloudTAK calls Files.config() when it
-        // checks a TAK Server connection (stateless/routes/server.ts), so that check fails against -39.
+        // TAK Server 5.9-RELEASE-39 moved this to /Marti/api/files/config; node-tak asks that path since 12.49.0 (dfpc-coe/node-tak#48).
+        // CloudTAK calls Files.config() when it checks a TAK Server connection (stateless/routes/server.ts).
         const config = await ctx.rest.api.Files.config();
         assert.equal(typeof config.uploadSizeLimit, 'number');
     });

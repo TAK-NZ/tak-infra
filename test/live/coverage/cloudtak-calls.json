@@ -1,27 +1,27 @@
 {
   "source": {
-    "cloudtakCommit": "f9caf3745",
-    "nodeTakVersion": "12.43.0"
+    "cloudtakCommit": "dac8c5749",
+    "nodeTakVersion": "12.50.0"
   },
   "sdk": [
     {
       "id": "Certificate.probe",
       "sites": [
         "api/common/control/takserver.ts:119",
-        "api/stateless/lib/provider.ts:188"
+        "api/stateless/lib/provider.ts:213"
       ]
     },
     {
       "id": "Certificate.revoke",
       "sites": [
-        "api/stateless/routes/connection.ts:657"
+        "api/stateless/routes/connection.ts:650"
       ]
     },
     {
       "id": "Certificate.validate",
       "sites": [
-        "api/stateless/lib/provider.ts:195",
-        "api/stateless/lib/provider.ts:214"
+        "api/stateless/lib/provider.ts:220",
+        "api/stateless/lib/provider.ts:239"
       ]
     },
     {
@@ -33,98 +33,100 @@
     {
       "id": "Contacts.list",
       "sites": [
-        "api/stateless/routes/marti.ts:194"
+        "api/stateless/routes/marti.ts:195"
+      ]
+    },
+    {
+      "id": "Credentials.config",
+      "sites": [
+        "api/stateless/lib/authentik-provider.ts:1155"
       ]
     },
     {
       "id": "Credentials.generate",
       "sites": [
-        "api/stateless/lib/authentik-provider.ts:1078",
-        "api/stateless/lib/authentik-provider.ts:1116",
-        "api/stateless/lib/provider.ts:92",
-        "api/stateless/lib/provider.ts:123",
-        "api/stateless/lib/provider.ts:141",
-        "api/stateless/routes/ldap.ts:126",
-        "api/stateless/routes/ldap.ts:182",
-        "api/stateless/routes/ldap.ts:236",
-        "api/stateless/routes/ldap.ts:256",
+        "api/stateless/lib/authentik-provider.ts:1199",
+        "api/stateless/lib/provider.ts:117",
+        "api/stateless/lib/provider.ts:148",
+        "api/stateless/lib/provider.ts:166",
+        "api/stateless/routes/ldap.ts:128",
+        "api/stateless/routes/ldap.ts:184",
+        "api/stateless/routes/ldap.ts:239",
+        "api/stateless/routes/ldap.ts:259",
         "api/stateless/routes/marti.ts:216",
-        "api/stateless/routes/server.ts:154"
+        "api/stateless/routes/server.ts:168"
       ]
     },
     {
       "id": "Export.export",
       "sites": [
-        "api/stateless/routes/marti-export.ts:30"
+        "api/stateless/routes/marti-export.ts:28"
       ]
     },
     {
       "id": "Files.adminDelete",
       "sites": [
-        "api/stateless/routes/marti-package.ts:777"
+        "api/stateless/routes/marti-package.ts:762"
       ]
     },
     {
       "id": "Files.config",
       "sites": [
-        "api/stateless/routes/server.ts:143"
+        "api/stateless/routes/server.ts:157"
       ]
     },
     {
       "id": "Files.delete",
       "sites": [
+        "api/stateless/lib/excheck/client.ts:447",
         "api/stateless/routes/marti-files.ts:29"
       ]
     },
     {
       "id": "Files.download",
       "sites": [
-        "api/common/control/import.ts:69",
+        "api/common/control/import.ts:107",
+        "api/stateless/lib/control/upload.ts:304",
         "api/stateless/routes/marti-files.ts:60",
-        "api/stateless/routes/marti-package.ts:674"
+        "api/stateless/routes/marti-package.ts:658"
       ]
     },
     {
       "id": "Files.update",
       "sites": [
-        "api/stateless/routes/marti-package.ts:702",
-        "api/stateless/routes/marti-package.ts:714"
+        "api/stateless/routes/marti-package.ts:686",
+        "api/stateless/routes/marti-package.ts:698"
       ]
     },
     {
       "id": "Files.upload",
       "sites": [
-        "api/stateless/lib/mission-package.ts:148",
-        "api/stateless/routes/attachments.ts:126",
-        "api/stateless/routes/connection-data-asset.ts:129",
-        "api/stateless/routes/marti-mission.ts:699",
-        "api/stateless/routes/marti-mission.ts:789",
-        "api/stateless/routes/marti-package.ts:446"
+        "api/stateless/lib/control/upload.ts:290",
+        "api/stateless/lib/mission-package.ts:149",
+        "api/stateless/routes/attachments.ts:112",
+        "api/stateless/routes/connection-data-asset.ts:100",
+        "api/stateless/routes/marti-mission.ts:701",
+        "api/stateless/routes/marti-mission.ts:765",
+        "api/stateless/routes/marti-package.ts:414"
       ]
     },
     {
       "id": "Files.uploadPackage",
       "sites": [
-        "api/stateless/routes/marti-package.ts:240",
-        "api/stateless/routes/marti-package.ts:423",
-        "api/stateless/routes/marti-package.ts:677"
+        "api/stateless/routes/marti-package.ts:221",
+        "api/stateless/routes/marti-package.ts:391",
+        "api/stateless/routes/marti-package.ts:661"
       ]
     },
     {
       "id": "Group.list",
       "sites": [
-        "api/common/connection-config.ts:299",
-        "api/common/control/tak-channels.ts:19",
-        "api/common/control/tak-channels.ts:103",
-        "api/stateful/lib/connection-pool.ts:78",
-        "api/stateful/lib/connection-pool.ts:266",
-        "api/stateful/lib/groups.ts:79",
-        "api/stateless/lib/control/video-service.ts:749",
+        "api/common/connection-config.ts:301",
+        "api/common/control/tak-channels.ts:74",
+        "api/stateful/lib/groups.ts:113",
         "api/stateless/lib/data-mission.ts:24",
-        "api/stateless/routes/marti-package.ts:31",
         "api/stateless/routes/marti.ts:97",
-        "api/stateless/routes/marti.ts:133",
-        "api/stateless/routes/video-lease.ts:269"
+        "api/stateless/routes/marti.ts:133"
       ]
     },
     {
@@ -137,94 +139,95 @@
     {
       "id": "Injectors.create",
       "sites": [
-        "api/stateless/routes/server-injector.ts:56"
+        "api/stateless/routes/server-injector.ts:52"
       ]
     },
     {
       "id": "Injectors.delete",
       "sites": [
-        "api/stateless/routes/server-injector.ts:81"
+        "api/stateless/routes/server-injector.ts:75"
       ]
     },
     {
       "id": "Injectors.list",
       "sites": [
-        "api/stateless/routes/server-injector.ts:28"
+        "api/stateless/routes/server-injector.ts:26"
       ]
     },
     {
       "id": "Mission.access",
       "sites": [
-        "api/common/control/profile-overlay.ts:428"
+        "api/common/control/profile-overlay.ts:436"
       ]
     },
     {
       "id": "Mission.attachContents",
       "sites": [
-        "api/stateless/lib/mission-package.ts:162",
-        "api/stateless/routes/attachments.ts:135",
-        "api/stateless/routes/connection-data-asset.ts:148",
-        "api/stateless/routes/marti-mission.ts:709",
-        "api/stateless/routes/marti-mission.ts:796"
+        "api/stateless/lib/control/upload.ts:298",
+        "api/stateless/lib/mission-package.ts:163",
+        "api/stateless/routes/attachments.ts:121",
+        "api/stateless/routes/connection-data-asset.ts:119",
+        "api/stateless/routes/marti-mission.ts:711",
+        "api/stateless/routes/marti-mission.ts:772"
       ]
     },
     {
       "id": "Mission.changes",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:245"
+        "api/stateless/routes/marti-mission.ts:247"
       ]
     },
     {
       "id": "Mission.contacts",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:658"
+        "api/stateless/routes/marti-mission.ts:660"
       ]
     },
     {
       "id": "Mission.create",
       "sites": [
         "api/stateless/lib/data-mission.ts:62",
-        "api/stateless/routes/marti-mission.ts:301"
+        "api/stateless/routes/marti-mission.ts:303"
       ]
     },
     {
       "id": "Mission.delete",
       "sites": [
         "api/stateless/lib/data-mission.ts:47",
-        "api/stateless/routes/marti-mission.ts:271"
+        "api/stateless/routes/marti-mission.ts:273"
       ]
     },
     {
       "id": "Mission.detachContents",
       "sites": [
-        "api/stateless/routes/connection-data-asset.ts:205",
-        "api/stateless/routes/connection-layer-cot.ts:175",
-        "api/stateless/routes/marti-mission.ts:185",
-        "api/stateless/routes/marti-mission.ts:832"
+        "api/stateless/routes/connection-data-asset.ts:164",
+        "api/stateless/routes/connection-layer-cot.ts:177",
+        "api/stateless/routes/marti-mission.ts:187",
+        "api/stateless/routes/marti-mission.ts:803"
       ]
     },
     {
       "id": "Mission.get",
       "sites": [
         "api/stateless/lib/data-mission.ts:35",
-        "api/stateless/lib/mission-package.ts:215",
-        "api/stateless/routes/connection-data-asset.ts:199",
-        "api/stateless/routes/marti-mission-logs.ts:44",
-        "api/stateless/routes/marti-mission.ts:65",
-        "api/stateless/routes/marti-mission.ts:211",
-        "api/stateless/routes/marti-mission.ts:464"
+        "api/stateless/lib/mission-package.ts:216",
+        "api/stateless/routes/connection-data-asset.ts:158",
+        "api/stateless/routes/marti-mission-logs.ts:51",
+        "api/stateless/routes/marti-mission.ts:67",
+        "api/stateless/routes/marti-mission.ts:213",
+        "api/stateless/routes/marti-mission.ts:466"
       ]
     },
     {
       "id": "Mission.getArchive",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:467"
+        "api/stateless/routes/marti-mission.ts:469"
       ]
     },
     {
       "id": "Mission.getGuid",
       "sites": [
-        "api/stateless/lib/mission-package.ts:179"
+        "api/stateless/lib/mission-package.ts:180"
       ]
     },
     {
@@ -244,45 +247,45 @@
     {
       "id": "Mission.removePassword",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:361"
+        "api/stateless/routes/marti-mission.ts:363"
       ]
     },
     {
       "id": "Mission.removeUser",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:969"
+        "api/stateless/routes/marti-mission.ts:940"
       ]
     },
     {
       "id": "Mission.role",
       "sites": [
-        "api/stateless/lib/mission-package.ts:138",
-        "api/stateless/routes/marti-mission.ts:532"
+        "api/stateless/lib/mission-package.ts:139",
+        "api/stateless/routes/marti-mission.ts:534"
       ]
     },
     {
       "id": "Mission.setKeywords",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:311"
+        "api/stateless/routes/marti-mission.ts:313"
       ]
     },
     {
       "id": "Mission.setPassword",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:364"
+        "api/stateless/routes/marti-mission.ts:366"
       ]
     },
     {
       "id": "Mission.setRole",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:618"
+        "api/stateless/routes/marti-mission.ts:620"
       ]
     },
     {
       "id": "Mission.subscribe",
       "sites": [
-        "api/common/control/profile-overlay.ts:261",
-        "api/stateful/lib/connection-pool.ts:549",
+        "api/common/control/profile-overlay.ts:270",
+        "api/stateful/lib/connection-pool.ts:528",
         "api/stateless/lib/data-mission.ts:77"
       ]
     },
@@ -290,56 +293,56 @@
       "id": "Mission.subscriptionRoles",
       "sites": [
         "api/stateless/lib/control/mission.ts:133",
-        "api/stateless/routes/marti-mission.ts:580"
+        "api/stateless/routes/marti-mission.ts:582"
       ]
     },
     {
       "id": "Mission.subscriptions",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:556"
+        "api/stateless/routes/marti-mission.ts:558"
       ]
     },
     {
       "id": "Mission.unsubscribe",
       "sites": [
-        "api/common/control/profile-overlay.ts:379"
+        "api/common/control/profile-overlay.ts:386"
       ]
     },
     {
       "id": "Mission.update",
       "sites": [
-        "api/stateless/lib/excheck/client.ts:172",
-        "api/stateless/routes/marti-mission.ts:351"
+        "api/stateless/lib/excheck/client.ts:173",
+        "api/stateless/routes/marti-mission.ts:353"
       ]
     },
     {
       "id": "Mission.upload",
       "sites": [
-        "api/stateless/lib/mission-package.ts:170"
+        "api/stateless/lib/mission-package.ts:171"
       ]
     },
     {
       "id": "MissionInvite.get",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:861"
+        "api/stateless/routes/marti-mission.ts:832"
       ]
     },
     {
       "id": "MissionInvite.invite",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:887"
+        "api/stateless/routes/marti-mission.ts:858"
       ]
     },
     {
       "id": "MissionInvite.list",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:405"
+        "api/stateless/routes/marti-mission.ts:407"
       ]
     },
     {
       "id": "MissionInvite.uninvite",
       "sites": [
-        "api/stateless/routes/marti-mission.ts:924"
+        "api/stateless/routes/marti-mission.ts:895"
       ]
     },
     {
@@ -353,7 +356,7 @@
       "sites": [
         "api/stateless/lib/data-mission.ts:102",
         "api/stateless/lib/data-mission.ts:123",
-        "api/stateless/routes/connection-layer-cot.ts:207",
+        "api/stateless/routes/connection-layer-cot.ts:209",
         "api/stateless/routes/marti-mission-layers.ts:88"
       ]
     },
@@ -361,7 +364,7 @@
       "id": "MissionLayer.delete",
       "sites": [
         "api/stateless/lib/data-mission.ts:114",
-        "api/stateless/routes/connection-layer-cot.ts:244",
+        "api/stateless/routes/connection-layer-cot.ts:246",
         "api/stateless/routes/marti-mission-layers.ts:224"
       ]
     },
@@ -374,13 +377,13 @@
     {
       "id": "MissionLayer.isEmpty",
       "sites": [
-        "api/stateless/routes/connection-layer-cot.ts:243"
+        "api/stateless/routes/connection-layer-cot.ts:245"
       ]
     },
     {
       "id": "MissionLayer.latestFeats",
       "sites": [
-        "api/stateless/routes/connection-layer-cot.ts:162"
+        "api/stateless/routes/connection-layer-cot.ts:164"
       ]
     },
     {
@@ -393,7 +396,7 @@
     {
       "id": "MissionLayer.listAsPathMap",
       "sites": [
-        "api/stateless/routes/connection-layer-cot.ts:188"
+        "api/stateless/routes/connection-layer-cot.ts:190"
       ]
     },
     {
@@ -411,19 +414,19 @@
     {
       "id": "MissionLog.create",
       "sites": [
-        "api/stateless/routes/marti-mission-logs.ts:109"
+        "api/stateless/routes/marti-mission-logs.ts:116"
       ]
     },
     {
       "id": "MissionLog.delete",
       "sites": [
-        "api/stateless/routes/marti-mission-logs.ts:181"
+        "api/stateless/routes/marti-mission-logs.ts:188"
       ]
     },
     {
       "id": "MissionLog.update",
       "sites": [
-        "api/stateless/routes/marti-mission-logs.ts:149"
+        "api/stateless/routes/marti-mission-logs.ts:156"
       ]
     },
     {
@@ -459,92 +462,93 @@
     {
       "id": "OAuth.parse",
       "sites": [
-        "api/stateless/lib/provider.ts:82"
+        "api/stateless/lib/provider.ts:104"
       ]
     },
     {
       "id": "Package.list",
       "sites": [
-        "api/stateless/routes/marti-package.ts:248",
-        "api/stateless/routes/marti-package.ts:554",
-        "api/stateless/routes/marti-package.ts:602",
-        "api/stateless/routes/marti-package.ts:644",
-        "api/stateless/routes/marti-package.ts:720",
-        "api/stateless/routes/marti-package.ts:754"
+        "api/stateless/routes/marti-package.ts:229",
+        "api/stateless/routes/marti-package.ts:523",
+        "api/stateless/routes/marti-package.ts:572",
+        "api/stateless/routes/marti-package.ts:616",
+        "api/stateless/routes/marti-package.ts:704",
+        "api/stateless/routes/marti-package.ts:739"
       ]
     },
     {
       "id": "Query.historyFeats",
       "sites": [
-        "api/stateless/routes/connection-layer-cot.ts:380",
-        "api/stateless/routes/marti-export.ts:150"
+        "api/stateless/routes/connection-layer-cot.ts:364",
+        "api/stateless/routes/marti-export.ts:151"
       ]
     },
     {
       "id": "Query.saFeats",
       "sites": [
-        "api/stateless/routes/marti-export.ts:85"
+        "api/stateless/routes/marti-export.ts:84"
       ]
     },
     {
       "id": "Query.singleFeat",
       "sites": [
-        "api/stateless/routes/connection-layer-cot.ts:338",
+        "api/stateless/routes/connection-layer-cot.ts:331",
         "api/stateless/routes/marti-export.ts:116"
       ]
     },
     {
       "id": "Repeater.delete",
       "sites": [
-        "api/stateless/routes/server-repeater.ts:55"
+        "api/stateless/routes/server-repeater.ts:51"
       ]
     },
     {
       "id": "Repeater.list",
       "sites": [
-        "api/stateless/routes/server-repeater.ts:28"
+        "api/stateless/routes/server-repeater.ts:26"
       ]
     },
     {
       "id": "Subscription.list",
       "sites": [
-        "api/stateless/routes/marti-subscriptions.ts:31",
-        "api/stateless/routes/marti-subscriptions.ts:61"
+        "api/stateless/routes/marti-subscriptions.ts:30",
+        "api/stateless/routes/marti-subscriptions.ts:59"
       ]
     },
     {
       "id": "Video.create",
       "sites": [
-        "api/stateless/lib/control/video-service.ts:616",
-        "api/stateless/lib/control/video-service.ts:828",
-        "api/stateless/routes/marti-video.ts:75"
+        "api/stateless/lib/control/video-service.ts:644",
+        "api/stateless/lib/control/video-service.ts:925",
+        "api/stateless/routes/marti-video.ts:78"
       ]
     },
     {
       "id": "Video.delete",
       "sites": [
-        "api/stateless/lib/control/video-service.ts:821",
-        "api/stateless/lib/control/video-service.ts:988",
-        "api/stateless/routes/marti-video.ts:123"
+        "api/stateless/lib/control/video-service.ts:695",
+        "api/stateless/lib/control/video-service.ts:918",
+        "api/stateless/lib/control/video-service.ts:1085",
+        "api/stateless/routes/marti-video.ts:128"
       ]
     },
     {
       "id": "Video.get",
       "sites": [
-        "api/stateless/routes/marti-video.ts:55"
+        "api/stateless/routes/marti-video.ts:57"
       ]
     },
     {
       "id": "Video.list",
       "sites": [
-        "api/stateless/routes/marti-video.ts:33",
-        "api/stateless/routes/server-video.ts:27"
+        "api/stateless/routes/marti-video.ts:34",
+        "api/stateless/routes/server-video.ts:25"
       ]
     },
     {
       "id": "Video.update",
       "sites": [
-        "api/stateless/routes/marti-video.ts:98"
+        "api/stateless/routes/marti-video.ts:102"
       ]
     }
   ],
@@ -556,64 +560,64 @@
       ]
     },
     {
+      "id": "/Marti/api/files/config",
+      "sites": [
+        "api/stateless/routes/upload.ts:76"
+      ]
+    },
+    {
       "id": "/Marti/api/files/metadata",
       "sites": [
-        "api/stateless/routes/marti-package.ts:52"
+        "api/stateless/routes/marti-package.ts:53"
       ]
     },
     {
       "id": "/Marti/api/missions/{}",
       "sites": [
-        "api/stateless/lib/excheck/client.ts:204"
+        "api/stateless/lib/excheck/client.ts:205"
       ]
     },
     {
       "id": "/Marti/api/missions/{}/subscription",
       "sites": [
-        "api/stateless/lib/excheck/client.ts:182"
+        "api/stateless/lib/excheck/client.ts:183"
       ]
     },
     {
       "id": "/Marti/api/missions/exchecktemplates",
       "sites": [
-        "api/stateless/lib/excheck/client.ts:264"
+        "api/stateless/lib/excheck/client.ts:265"
       ]
     },
     {
       "id": "/Marti/api/missions/exchecktemplates/contents",
       "sites": [
-        "api/stateless/lib/excheck/client.ts:427"
+        "api/stateless/lib/excheck/client.ts:428"
       ]
     },
     {
       "id": "/Marti/api/tls/config",
       "sites": [
         "api/common/control/takserver.ts:99",
-        "api/stateless/lib/authentik-provider.ts:958"
+        "api/stateless/lib/authentik-provider.ts:1082"
       ]
     },
     {
       "id": "/Marti/api/tls/signClient/v2",
       "sites": [
-        "api/stateless/lib/authentik-provider.ts:994"
+        "api/stateless/lib/authentik-provider.ts:328"
       ]
     },
     {
       "id": "/Marti/sync/content",
       "sites": [
-        "api/stateless/routes/marti-package.ts:469"
-      ]
-    },
-    {
-      "id": "/Marti/sync/delete",
-      "sites": [
-        "api/stateless/lib/excheck/client.ts:446"
+        "api/stateless/routes/marti-package.ts:437"
       ]
     },
     {
       "id": "/Marti/sync/upload",
       "sites": [
-        "api/stateless/lib/excheck/client.ts:401"
+        "api/stateless/lib/excheck/client.ts:402"
       ]
     }
   ],
@@ -621,12 +625,20 @@
     {
       "id": "TAK.connect",
       "sites": [
-        "api/stateful/lib/connection-pool.ts:489",
-        "api/stateful/lib/connection-pool.ts:504"
+        "api/stateful/lib/connection-pool.ts:468",
+        "api/stateful/lib/connection-pool.ts:483"
       ]
     }
   ],
   "sdkUnused": [
+    "CITrap.attach",
+    "CITrap.create",
+    "CITrap.delete",
+    "CITrap.download",
+    "CITrap.get",
+    "CITrap.list",
+    "CITrap.update",
+    "CITrap.xml",
     "Certificate.deleteIds",
     "Certificate.download",
     "Certificate.downloadIds",
@@ -637,7 +649,27 @@
     "Certificate.listReplaced",
     "Certificate.listRevoked",
     "Certificate.revokeIds",
-    "Credentials.config",
+    "Credentials.export",
+    "Credentials.p12",
+    "ExCheck.active",
+    "ExCheck.create",
+    "ExCheck.delete",
+    "ExCheck.get",
+    "ExCheck.missionAdd",
+    "ExCheck.missionRemove",
+    "ExCheck.start",
+    "ExCheck.status",
+    "ExCheck.stop",
+    "ExCheck.taskDelete",
+    "ExCheck.taskGet",
+    "ExCheck.taskUpdate",
+    "ExCheck.templateCreate",
+    "ExCheck.templateDelete",
+    "ExCheck.templateGet",
+    "ExCheck.templateImport",
+    "ExCheck.templateTaskDelete",
+    "ExCheck.templateTaskGet",
+    "ExCheck.templateTaskUpdate",
     "Files.count",
     "Files.list",
     "Files.meta",
@@ -647,6 +679,7 @@
     "Locate.generate",
     "Mission.children",
     "Mission.clearParent",
+    "Mission.count",
     "Mission.deleteKeyword",
     "Mission.latestFeats",
     "Mission.parent",
