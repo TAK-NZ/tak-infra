@@ -668,6 +668,16 @@ ldap_admin_group=$(get_env_value "TAKSERVER_CoreConfig_Auth_LDAP_AdminGroup" "")
 if [[ -n "$ldap_admin_group" ]]; then
     echo "Applying LDAP admin group: $ldap_admin_group"
     safe_xml_update "/Configuration/auth/ldap/@adminGroup" "$ldap_admin_group" "$WORK_FILE"
+    # An OAuth sign-in (WebTAK through Authentik) whose token carries groups never reaches the LDAP lookup, so it needs
+    # the same group on <oauth>. TAK Server compares it with the names after its prefix handling. The attribute is new in
+    # TAK Server 5.9: an older CoreConfig.xsd rejects the file.
+    tak_release="${TAK_VERSION#takserver-docker-}"
+    tak_minor="${tak_release#*.}"; tak_minor="${tak_minor%%[.-]*}"
+    if [[ "${tak_release%%.*}" =~ ^[0-9]+$ && "$tak_minor" =~ ^[0-9]+$ ]] \
+        && (( ${tak_release%%.*} > 5 || ( ${tak_release%%.*} == 5 && tak_minor >= 9 ) )) \
+        && grep -q '<oauth[ >]' "$WORK_FILE"; then
+        safe_xml_update "/Configuration/auth/oauth/@adminGroup" "$ldap_admin_group" "$WORK_FILE"
+    fi
 fi
 
 # Mission settings

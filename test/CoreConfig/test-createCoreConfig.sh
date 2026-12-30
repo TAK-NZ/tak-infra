@@ -1086,6 +1086,42 @@ test_mission_tls() {
 }
 test_mission_tls
 
+# Test: the admin group applies to OAuth sign-ins too (TAK Server 5.9), and only where there is an <oauth> element.
+test_oauth_admin_group() {
+    local test_name="auth: the LDAP admin group is also the OAuth admin group"
+    TEST_COUNT=$((TEST_COUNT + 1))
+    echo "=== Test $TEST_COUNT: $test_name ==="
+    export PostgresUsername="testuser" PostgresPassword="testpass" PostgresURL="postgresql://localhost:5432/testdb"
+    local tak_version=$(grep -o '"version": "[^"]*"' "$SCRIPT_DIR/../../cdk.json" | head -1 | cut -d'"' -f4)
+    export LDAP_DN="dc=example,dc=com" LDAP_SECURE_URL="ldaps://ldap.example.com:636" LDAP_Password="ldappass" StackName="TestStack"
+    local overall_pass=true case_name version oauth group expected actual
+    for case_name in "with-oauth:$tak_version:yes:ServerAdmin:ServerAdmin" "no-group:$tak_version:yes::" "no-oauth:$tak_version:no:ServerAdmin:" "older-server:5.8-RELEASE-1:yes:ServerAdmin:"; do
+        IFS=: read -r case_name version oauth group expected <<< "$case_name"
+        TEST_DIR=$(mktemp -d); cd "$TEST_DIR"; mkdir -p tmp/test-tak/certs/files
+        (
+            export TAK_VERSION="takserver-docker-$version"
+            [[ -n "$group" ]] && export TAKSERVER_CoreConfig_Auth_LDAP_AdminGroup="$group"
+            if [[ "$oauth" == yes ]]; then export TAKSERVER_CoreConfig_OAuthServer_Name="SSO" TAKSERVER_CoreConfig_OAuthServer_ClientId="id"; fi
+            bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1
+        ) || { echo "❌ FAIL: $test_name - script execution failed ($case_name)"; cat test_output.log; overall_pass=false; }
+        actual="$(grep -o '<oauth [^>]*>' "$TEST_DIR/CoreConfig.xml" 2>/dev/null | grep -o 'adminGroup="[^"]*"' | cut -d'"' -f2)"
+        if [[ "$actual" != "$expected" ]]; then
+            echo "❌ FAIL: $test_name - $case_name: oauth adminGroup is '$actual', expected '$expected'"; overall_pass=false
+        elif [[ "$case_name" != older-server ]] && ! (cd "$SCRIPT_DIR" && ./validateConfig.sh "$TEST_DIR/CoreConfig.xml" > "$TEST_DIR/validation.log" 2>&1); then
+            echo "❌ FAIL: $test_name - XML validation failed ($case_name)"; cat "$TEST_DIR/validation.log"; overall_pass=false
+        fi
+        cd "$SCRIPT_DIR"; rm -rf "$TEST_DIR"
+    done
+    if [[ "$overall_pass" == "true" ]]; then
+        echo "✅ PASS: $test_name"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+    echo ""
+}
+test_oauth_admin_group
+
 echo "========================================"
 echo "Test Results:"
 echo "Total Tests: $TEST_COUNT"
