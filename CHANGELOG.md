@@ -13,6 +13,7 @@
 Release numbers follow the TAK Server release that a version deploys: v5.8.103 deploys TAK Server 5.8-RELEASE-103, and `package.json` carries the same number. Each section lists what changed while that TAK Server release was the one in `cdk.json`, so a capability appears under the release it first shipped with. Changes that are not yet in a release go under Unreleased. The versions up to v2.2.0 are from before TAK.NZ numbered its releases after TAK Server.
 
 ### Unreleased
+- :arrow_up: **CI and the type definitions use Node.js 26, the runtime of the Lambda functions.** The test and deploy workflows move from Node.js 22, and `@types/node` from 22.20.0 to 26.6.12.
 - :arrow_up: **`docutils` 0.23.2 in the TAK Server image (from 0.19), for GHSA-c3cf-rq9c-2hg9 and GHSA-v94f-35v7-v735.** It comes with the AWS CLI, which still asks for `docutils<=0.19`, so the image installs the pinned packages with `pip --no-deps`.
 - :arrow_up: **The WebTAK OIDC and ATAK update content sync Lambda functions run on Node.js 26** (from 22 and 24). Every Lambda function of the stack is now on `nodejs26.x`, including the one the CDK generates.
 - :bug: **Demo Deployment failed with `exec format error` once its deploy job moved to an ARM runner.** `esbuild` was not a dependency, so CDK bundled the WebTAK OIDC Lambda in an x86 container. `esbuild` is now a development dependency and the function is bundled directly, without Docker.
