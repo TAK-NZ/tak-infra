@@ -47,13 +47,13 @@ export class WebTakOidcSetup extends Construct {
 
     // Create Lambda function for Authentik OIDC setup
     const setupLambda = new nodejs.NodejsFunction(this, 'SetupLambda', {
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_26_X,
       entry: path.join(__dirname, '../../src/webtak-oidc-setup/index.js'),
       handler: 'handler',
       bundling: {
         minify: true,
         sourceMap: true,
-        target: 'node22',
+        target: 'node26',
         externalModules: ['@aws-sdk/*'],
         nodeModules: ['axios', 'form-data'],
         forceDockerBundling: false,
