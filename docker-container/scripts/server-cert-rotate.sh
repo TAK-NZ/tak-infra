@@ -4,6 +4,9 @@
 #   server-cert-rotate.sh check    rotate when the server certificate has PKI_SERVER_CERT_RENEW_DAYS (60) or
 #                                  fewer days left; this is what the daily loop in start-tak.sh runs
 #   server-cert-rotate.sh rotate   rotate now, whatever the expiry (manual run, test)
+#   server-cert-rotate.sh rotate --key-compromised
+#                                  the current key leaked: do not keep it for mission tokens. Tokens signed with it stop
+#                                  working, and keys kept by earlier rotations stay in mission-keys/
 #
 # Applies to stacks with the first-boot PKI of pki-bootstrap.sh (a state file exists). Anything else exits
 # 0 without doing anything: a stack with the PKI of the TAK Server scripts keeps its behaviour.
@@ -14,6 +17,7 @@
 #  2. Everything is built and checked in tmpfs first: the chain against R and S, the key against the
 #     certificate, CN and SAN, the days left, and that the new takserver.jks and takserver.p12 open and
 #     hold the new certificate. Nothing on the EFS changes if a check fails.
+#     The current key is then kept in mission-keys/ (retain_mission_key in pki-rotate-common.sh).
 #  3. The four files (takserver.pem, .key, .p12, .jks) are swapped in: a marker file first, then a
 #     `.prev` copy of each, then one atomic rename per file, then the same checks on the installed files.
 #     A failure restores the `.prev` copies. A marker that is still there at the next run means the swap
@@ -168,6 +172,15 @@ rotate_locked() { # [force]
     emit TakServerCertRotationFailed
     return 1
   fi
+  # Before the swap: without the old key the tokens of every mission subscription would stop working (retain_mission_key).
+  # A key that leaked must not be kept: anyone who holds it could sign tokens.
+  if [[ "${KEY_COMPROMISED:-0}" == "1" ]]; then
+    log "the current key is reported as compromised: not kept, mission tokens signed with it stop working"
+  elif ! KS_PASS_NEW="${KS_PASS}" retain_mission_key "${FILES_DIR}/takserver.jks"; then
+    log "ERROR: the current server key could not be kept for mission tokens; nothing was installed"
+    emit TakServerCertRotationFailed
+    return 1
+  fi
   if ! install_new; then
     log "ERROR: installing the new certificate failed; restoring the previous files"
     if restore_previous && check_set "${FILES_DIR}"; then
@@ -193,7 +206,9 @@ rotate_locked() { # [force]
 
 main() {
   local cmd="${1:-}"
-  [[ "${cmd}" == "check" || "${cmd}" == "rotate" ]] || { echo "usage: ${0##*/} check|rotate" >&2; exit 64; }
+  KEY_COMPROMISED=0
+  if [[ "${cmd}" == "rotate" && "${2:-}" == "--key-compromised" && $# -eq 2 ]]; then KEY_COMPROMISED=1; set -- rotate; fi
+  [[ ( "${cmd}" == "check" || "${cmd}" == "rotate" ) && $# -le 1 ]] || { echo "usage: ${0##*/} check | rotate [--key-compromised]" >&2; exit 64; }
   if [[ -z "${PKI_KMS_CA_KEYS:-}" || ! -f "${STATE_FILE}" ]]; then
     log "server certificate rotation: not applicable (no first-boot PKI on this stack)"
     exit 0

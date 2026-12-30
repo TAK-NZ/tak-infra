@@ -108,6 +108,29 @@ describe('TakInfraStack', () => {
       });
     });
   });
+  describe('TAK process supervision', () => {
+    const build = (envConfig: any) => Template.fromStack(new TakInfraStack(new App(), 'TAK-Try-TakInfra', {
+      environment: 'dev-test', envConfig, env: { account: '123456789012', region: 'ap-southeast-2' }
+    }));
+    const alarm = (t: Template) => (Object.values(t.findResources('AWS::CloudWatch::Alarm')) as any[])
+      .find(a => String(a.Properties.AlarmName).endsWith('-TakProcessFailed'));
+
+    test('an alarm on the log line of start-jvms.sh, silent without a topic', () => {
+      const t = build(MOCK_CONFIGS.DEV_TEST);
+      t.hasResourceProperties('AWS::Logs::MetricFilter', { FilterPattern: '"TAK-PROCESS-FAILED"' });
+      expect(alarm(t).Properties).toMatchObject({ Threshold: 1, TreatMissingData: 'notBreaching', Namespace: 'TAK/Server' });
+      expect(alarm(t).Properties.AlarmActions).toBeUndefined();
+      // the line the filter looks for is the one the script writes
+      const script = fs.readFileSync(path.join(__dirname, '..', '..', 'docker-container', 'scripts', 'start-jvms.sh'), 'utf8');
+      expect(script).toContain('TAK-PROCESS-FAILED');
+    });
+
+    test('notifies alerting.topicArn', () => {
+      const t = build({ ...MOCK_CONFIGS.DEV_TEST, alerting: { topicArn: 'arn:aws:sns:ap-southeast-2:123456789012:alerts' } });
+      expect(alarm(t).Properties.AlarmActions).toEqual(['arn:aws:sns:ap-southeast-2:123456789012:alerts']);
+    });
+  });
+
   describe('CPU architecture', () => {
     // The task definitions and the images built in CI have to agree, or the tasks do not start
     test('every task definition runs on ARM64, the cluster tiers included', () => {
@@ -621,7 +644,8 @@ describe('TakInfraStack', () => {
     });
     test('creates the certificate alarms and sends the Root CA signing alert to their alert topic', () => {
       const template = build({ kmsCa: { enabled: true, environmentLabel: 'Try' } });
-      template.resourceCountIs('AWS::CloudWatch::Alarm', 20);
+      // the 20 certificate alarms and the TAK process alarm
+      template.resourceCountIs('AWS::CloudWatch::Alarm', 21);
       template.resourceCountIs('AWS::SNS::Topic', 3);
       template.hasResourceProperties('AWS::CloudWatch::Alarm', { Namespace: 'TAK/Certificates', MetricName: 'RootCAExpiryWarning',
         Dimensions: [{ Name: 'Stack', Value: 'TAK-Try-TakInfra' }] });
@@ -630,9 +654,10 @@ describe('TakInfraStack', () => {
       expect(target).toContain('AlertTopic');
     });
 
-    test('creates no alarms when the PKI keys are off', () => {
+    test('creates no certificate alarms when the PKI keys are off', () => {
       const template = build();
-      template.resourceCountIs('AWS::CloudWatch::Alarm', 0);
+      expect(Object.keys(template.findResources('AWS::CloudWatch::Alarm', { Properties: { Namespace: 'TAK/Certificates' } }))).toEqual([]);
+      template.resourceCountIs('AWS::CloudWatch::Alarm', 1);
     });
 
     test('passes the first-boot PKI settings to the container', () => {

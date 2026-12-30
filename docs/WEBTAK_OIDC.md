@@ -166,6 +166,10 @@ TAK Server creates authenticated session for WebTAK access
 - **Group Prefix**: Configurable group prefix for organization
 - **Role Mapping**: LDAP roles mapped to TAK Server permissions
 
+### Administrators
+
+A user in the group named by `TAKSERVER_CoreConfig_Auth_LDAP_AdminGroup` (in Authentik: the group with the `takserver.ldapGroupPrefix` prefix, for example `tak_ServerAdmin`) is a TAK Server administrator after signing in through Authentik, as with an LDAP sign-in. `createCoreConfig.sh` sets the group on `<oauth adminGroup>`; TAK Server compares it with the group names in the token after the prefix has been removed. This needs TAK Server 5.9 or later.
+
 ## Deployment
 
 ### Prerequisites

@@ -124,6 +124,11 @@ reset_locked() {
     ( umask 077; mkdir -p "${dir}" ) || { log "ERROR: cannot create ${dir}"; return 1; }
     basename "${dir}" > "${MARKER}.new" && mv -f "${MARKER}.new" "${MARKER}" || { log "ERROR: cannot write ${MARKER}"; return 1; }
   fi
+  # The next start makes a new server key. Keep the old one for the mission tokens signed with it (pki-rotate-common.sh).
+  # Gone already when an interrupted run is continued.
+  if present takserver.jks && ! retain_mission_key "${FILES_DIR}/takserver.jks"; then
+    log "WARNING: the old server key is not kept: mission tokens signed with it stop working after the reset"
+  fi
   while IFS= read -r f; do
     present "${f}" || continue
     mv "${FILES_DIR}/${f}" "${dir}/${f}" || { log "ERROR: cannot move ${f}; run it again (it continues with ${dir})"; return 1; }
