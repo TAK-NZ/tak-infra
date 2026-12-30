@@ -12,6 +12,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldfl
 # AWS CLI 1.x with hash-checked dependencies, in a venv. Ubuntu 24.04 has no awscli package. Version 1 keeps what the
 # scripts have always had (output format, timestamps, blob arguments); version 2 changes some of that. To update:
 # regenerate docker/tak-server/requirements-awscli.txt (pip-compile --generate-hashes, see the header of that file).
+# --no-deps: the file sets a newer docutils than awscli asks for.
 FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f AS aws-cli
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3-venv \
@@ -19,7 +20,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY ./docker/tak-server/requirements-awscli.txt /tmp/
 RUN python3 -m venv /opt/aws-cli \
-    && /opt/aws-cli/bin/pip install --no-cache-dir --require-hashes -r /tmp/requirements-awscli.txt \
+    && /opt/aws-cli/bin/pip install --no-cache-dir --require-hashes --no-deps -r /tmp/requirements-awscli.txt \
     && /opt/aws-cli/bin/aws --version
 # The TAK Server distribution, unpacked and prepared (checked against its pinned SHA-256, the TAK.NZ scripts and the
 # enrollment signer added, branding and JVM flags patched). It is a separate stage so that the zip, and every other zip
