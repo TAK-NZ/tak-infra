@@ -147,6 +147,12 @@ describe('TakInfraStack', () => {
       }
     });
 
+    // Without esbuild, CDK bundles a NodejsFunction in an x86 container, which fails on the ARM runners of the deploy workflows
+    test('esbuild is a dependency, so that Lambda bundling needs no container', () => {
+      const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8'));
+      expect(Object.keys(pkg.devDependencies)).toContain('esbuild');
+    });
+
     test.each(['demo-build.yml', 'production-build.yml'])('%s builds an ARM64 image under an ARM64 tag on an ARM runner', (file) => {
       const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', file), 'utf8');
       expect(workflow).toContain('--platform linux/arm64');

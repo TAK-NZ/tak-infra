@@ -224,7 +224,7 @@ export class TakServer extends Construct {
     const updateContentAccessPointId = props.contextConfig.takserver.updateServerContent?.enabled
       ? props.storage.efs.updateContentAccessPointId
       : undefined;
-    executionRole.addToPolicy(new iam.PolicyStatement({
+    executionRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'secretsmanager:DescribeSecret',
@@ -251,7 +251,7 @@ export class TakServer extends Construct {
     });
 
     // Add ECS Exec and logging permissions to task role
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'ssmmessages:CreateControlChannel',
@@ -262,7 +262,7 @@ export class TakServer extends Construct {
       resources: ['*']
     }));
 
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'logs:CreateLogStream',
@@ -273,7 +273,7 @@ export class TakServer extends Construct {
       resources: ['*']
     }));
 
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'cloudwatch:PutMetricData'
@@ -282,7 +282,7 @@ export class TakServer extends Construct {
     }));
 
     // Add EFS permissions for task role
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'elasticfilesystem:ClientMount',
@@ -303,7 +303,7 @@ export class TakServer extends Construct {
     }));
     // Add TAK-specific permissions for admin certificate management (from CloudFormation)
     if (props.secrets.takserver.adminCertificate) {
-      taskRole.addToPolicy(new iam.PolicyStatement({
+      taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
         actions: [
           'secretsmanager:PutSecretValue'
@@ -316,7 +316,7 @@ export class TakServer extends Construct {
     
     // Add permissions for federate CA certificate management
     if (props.secrets.takserver.federateCACertificate) {
-      taskRole.addToPolicy(new iam.PolicyStatement({
+      taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
         actions: [
           'secretsmanager:PutSecretValue'
@@ -331,7 +331,7 @@ export class TakServer extends Construct {
     props.infrastructure.kmsKey.grantEncryptDecrypt(taskRole);
 
     // Add ECS service update permissions (for self-service restarts)
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'ecs:UpdateService',
@@ -346,7 +346,7 @@ export class TakServer extends Construct {
     }));
 
     // Add ECS ListTasks permission (requires cluster and container instance access)
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: ['ecs:ListTasks'],
       resources: [
@@ -363,7 +363,7 @@ export class TakServer extends Construct {
     // the change ARN.
     // Route 53 normalizes record names to lower case
     const acmeChallengeName = `_acme-challenge.${props.contextConfig.takserver.servicename.toLowerCase()}.${Fn.importValue(props.network.hostedZoneName)}`;
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: ['route53:ChangeResourceRecordSets'],
       resources: [`arn:${Stack.of(this).partition}:route53:::hostedzone/${Fn.importValue(props.network.hostedZoneId)}`],
@@ -375,12 +375,12 @@ export class TakServer extends Construct {
         }
       }
     }));
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: ['route53:ListHostedZones'],
       resources: ['*']
     }));
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: ['route53:GetChange'],
       resources: [`arn:${Stack.of(this).partition}:route53:::change/*`]

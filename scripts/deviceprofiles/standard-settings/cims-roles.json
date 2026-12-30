@@ -1,0 +1,17 @@
+{
+  "name": "CIMS",
+  "roles": [
+    { "name": "Controller", "abbreviation": "IC", "fallback": "HQ" },
+    { "name": "Response Manager", "abbreviation": "RM", "fallback": "HQ" },
+    { "name": "Safety", "abbreviation": "SO", "fallback": "HQ" },
+    { "name": "Intelligence", "abbreviation": "IN", "fallback": "HQ" },
+    { "name": "Planning", "abbreviation": "PL", "fallback": "HQ" },
+    { "name": "Operations", "abbreviation": "OP", "fallback": "HQ" },
+    { "name": "Logistics", "abbreviation": "LG", "fallback": "HQ" },
+    { "name": "Public Information Management", "abbreviation": "PI", "fallback": "HQ" },
+    { "name": "Welfare", "abbreviation": "WF", "fallback": "HQ" },
+    { "name": "Recovery", "abbreviation": "RC", "fallback": "HQ" },
+    { "name": "Liaison Officer", "abbreviation": "LO", "fallback": "HQ" },
+    { "name": "Iwi/Māori Representative", "abbreviation": "IW", "fallback": "HQ" }
+  ]
+}
