@@ -172,9 +172,13 @@ assert_contains "connection_config.pref goes to Connection with the address" "$(
 assert_contains "the Enrollment profile gets the defaults" "$(cat "${STUB_UPLOADS}/TAK-NZ-Enrollment.enrollment_config.pref")" 'key="coord_display_pref"'
 assert_not_contains "the Connection profile does not: they would come back with every change of the profile" "$(cat "${STUB_UPLOADS}/TAK-NZ-Connection.connection_config.pref")" 'key="coord_display_pref"'
 assert_not_contains "no placeholder is left in the Connection file" "$(cat "${STUB_UPLOADS}/TAK-NZ-Connection.connection_config.pref")" "@UPDATE_SERVER_URL@"
-assert_eq "each profile gets its own file and nothing else" "$(grep -o 'profile/TAK-NZ-[A-Za-z]*/file?filename=[^ ]*' "${STUB_LOG}/curl.log" | sort -u | tr '\n' ' ')" "profile/TAK-NZ-Connection/file?filename=connection_config.pref profile/TAK-NZ-Enrollment/file?filename=enrollment_config.pref "
+assert_eq "each profile gets its own settings file and the role file, and nothing else" "$(grep -o 'profile/TAK-NZ-[A-Za-z]*/file?filename=[^ ]*' "${STUB_LOG}/curl.log" | sort -u | tr '\n' ' ')" "profile/TAK-NZ-Connection/file?filename=cims-roles.json profile/TAK-NZ-Connection/file?filename=connection_config.pref profile/TAK-NZ-Enrollment/file?filename=cims-roles.json profile/TAK-NZ-Enrollment/file?filename=enrollment_config.pref "
+for p in Enrollment Connection; do
+  assert_eq "the role file goes to ${p} unchanged" "$(cat "${STUB_UPLOADS}/TAK-NZ-${p}.cims-roles.json")" "$(cat "${DP}/standard-settings/cims-roles.json")"
+done
 assert_not_contains "the unenrollment file never goes to a profile" "$(cat "${STUB_LOG}/curl.log")" "unenrollment"
 assert_contains "it names both files" "${out}" "Enrollment file: enrollment_config.pref"
+assert_contains "and the role file" "${out}" "cims-roles.json (both profiles)"
 assert_contains "it says when enrolled devices get the Connection profile" "${out}" "Connection profile the next time ATAK is started, if \"Apply TAK Server profile updates\" is on."
 assert_eq "no key material is left in the temp directory" "$(find "${WORK}/tmp" -mindepth 1 | wc -l | tr -d ' ')" "0"
 
@@ -192,7 +196,7 @@ out="$(run "${PUSH}" --env test --yes --enrollment-profile E1 --connection-profi
 assert_eq "exit 0" "${rc}" "0"
 assert_eq "the chosen names are used" "$(count 'POST .*/profile/E1$' "${STUB_LOG}/curl.log")$(count 'POST .*/profile/C1$' "${STUB_LOG}/curl.log")" "11"
 assert_eq "an extra file goes to both profiles" "$(cat "${STUB_UPLOADS}/E1.extra.pref")$(cat "${STUB_UPLOADS}/C1.extra.pref")" "<preferences/><preferences/>"
-assert_eq "besides the standard file of each" "$(ls "${STUB_UPLOADS}" | tr '\n' ' ')" "C1.connection_config.pref C1.extra.pref E1.enrollment_config.pref E1.extra.pref "
+assert_eq "besides the standard file of each and the role file" "$(ls "${STUB_UPLOADS}" | tr '\n' ' ')" "C1.cims-roles.json C1.connection_config.pref C1.extra.pref E1.cims-roles.json E1.enrollment_config.pref E1.extra.pref "
 
 echo "== push: things that do not fit"
 reset_logs

@@ -39,7 +39,7 @@
   "devDependencies": {
     "@types/jest": "^30.0.0",
     "@types/node": "22.20.0",
-    "aws-cdk": "^2.1152.0",
+    "aws-cdk": "^2.1153.0",
     "jest": "^30.5.2",
     "ts-jest": "^29.2.5",
     "ts-node": "^10.9.2",
@@ -56,7 +56,7 @@
       "follow-redirects": ">=1.16.2"
     },
     "glob": "^14.0.7",
-    "minimatch": ">=11.0.10"
+    "minimatch": ">=11.0.25"
   },
   "dependencies": {
     "aws-cdk-lib": "^2.280.0",

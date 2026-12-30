@@ -7,7 +7,9 @@
 DEVICEPROFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC2034  # used by the scripts that source this file
 UPDATE_SERVER_PLACEHOLDER='@UPDATE_SERVER_URL@'
-# The standard settings: one file per profile (docs/DEVICE_PROFILES.md)
+# The standard settings: one file per profile, and the ATAK role file that goes to both (docs/DEVICE_PROFILES.md)
+# shellcheck disable=SC2034
+ROLES_FILE="${DEVICEPROFILES_DIR}/standard-settings/cims-roles.json"
 # shellcheck disable=SC2034
 ENROLLMENT_FILE="${DEVICEPROFILES_DIR}/standard-settings/enrollment_config.pref"
 # shellcheck disable=SC2034
