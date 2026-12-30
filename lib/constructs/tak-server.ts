@@ -27,6 +27,7 @@ import { CertificateAlarms } from './certificate-alarms';
 import { resolvePkiRotation, resolvePkiValidity, validateP12Profile } from '../utils/pki-settings';
 import { createAuthImportValue, AUTH_EXPORT_NAMES } from '../cloudformation-imports';
 import { Fn } from 'aws-cdk-lib';
+import { IMAGE_PLATFORM, RUNTIME_PLATFORM } from '../utils/platform';
 
 /**
  * Properties for the TAK Server construct
@@ -391,6 +392,7 @@ export class TakServer extends Construct {
     this.taskDefinition = new ecs.FargateTaskDefinition(this, 'TaskDef', {
       cpu: props.contextConfig.ecs.taskCpu,
       memoryLimitMiB: props.contextConfig.ecs.taskMemory,
+      runtimePlatform: RUNTIME_PLATFORM,
       executionRole,
       taskRole
     });
@@ -438,7 +440,7 @@ export class TakServer extends Construct {
           TAK_VERSION: `takserver-docker-${props.contextConfig.takserver.version}`,
           ENVIRONMENT: props.contextConfig.stackName
         },
-        platform: ecrAssets.Platform.LINUX_AMD64,
+        platform: IMAGE_PLATFORM,
         // Exclude files that change frequently but don't affect the Docker build
         exclude: [
           'node_modules/**',
@@ -735,6 +737,7 @@ export class TakServer extends Construct {
       const controlTaskDefinition = new ecs.FargateTaskDefinition(this, 'ControlTaskDef', {
         cpu: props.contextConfig.ecs.taskCpu,
         memoryLimitMiB: props.contextConfig.ecs.taskMemory,
+        runtimePlatform: RUNTIME_PLATFORM,
         executionRole,
         taskRole
       });

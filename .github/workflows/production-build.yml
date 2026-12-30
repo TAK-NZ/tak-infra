@@ -28,7 +28,8 @@ permissions:
 
 jobs:
   build-images:
-    runs-on: ubuntu-latest
+    # The image is linux/arm64 (lib/utils/platform.ts): build it on an ARM runner, not under emulation
+    runs-on: ubuntu-24.04-arm
     environment: production
     outputs:
       tak-tag: ${{ steps.tags.outputs.tak-tag }}
@@ -74,9 +75,9 @@ jobs:
           
           if [[ "${{ github.event.inputs.force_rebuild }}" == "true" ]]; then
             TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-            TAK_TAG="tak-${VERSION}-${BRANDING}-c${CONTENT_HASH}-${TIMESTAMP}"
+            TAK_TAG="tak-${VERSION}-${BRANDING}-arm64-c${CONTENT_HASH}-${TIMESTAMP}"
           else
-            TAK_TAG="tak-${VERSION}-${BRANDING}-c${CONTENT_HASH}"
+            TAK_TAG="tak-${VERSION}-${BRANDING}-arm64-c${CONTENT_HASH}"
           fi
           
           echo "ecr-repo-uri=$ECR_REPO_URI" >> $GITHUB_OUTPUT
@@ -140,6 +141,7 @@ jobs:
             
             docker build \
               -f docker/tak-server/Dockerfile.${BRANDING} \
+              --platform linux/arm64 \
               --build-arg TAK_VERSION=takserver-docker-${VERSION} \
               --build-arg ENVIRONMENT=${{ vars.PROD_STACK_NAME }} \
               --no-cache \

@@ -38,11 +38,11 @@
 # that is the window in which a rollback is possible and in which the services pick up the new secret
 # (TAKTeamManager refreshes it every 24 hours).
 #
-# What this does NOT do: revoke the old certificate. TAK Server finds the admin user by the CN `admin` of any
-# certificate that its truststore accepts, so the old certificate keeps working until its own notAfter, and
-# TAK Server has no CRL configured here. The certadmin revoke API only knows certificates that TAK Server
-# issued itself, which the admin certificate is not. The old certificate stops working when its issuer is
-# removed from the truststore (an Enrollment CA rotation, #135) or when it expires.
+# Revoking the old certificate. `certmod -A` does not do it: TAK Server finds the admin user by the CN `admin` of any
+# certificate that its truststore accepts. After the grace period this script puts the previous admin certificates
+# into the CRL of their Enrollment CA (revoke_previous below, #204) and, when a CRL changed, starts a rolling
+# deployment, because TAK Server reads CRL files only at start. The certadmin revoke API cannot do it: it only knows
+# certificates that TAK Server issued itself.
 #
 # Environment: the settings of pki-bootstrap.sh, plus PKI_ADMIN_CERT_RENEW_DAYS (60, smaller than
 # PKI_ADMIN_CERT_DAYS), PKI_ADMIN_CERT_GRACE_DAYS (7), StackName (for the secret), JAVA_BIN (java),

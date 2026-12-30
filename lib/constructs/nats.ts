@@ -23,6 +23,7 @@ import * as path from 'path';
 import type { ContextEnvironmentConfig } from '../stack-config';
 import type { InfrastructureConfig } from '../construct-configs';
 import { NATS_DEFAULTS, NATS_PORTS } from '../utils/constants';
+import { IMAGE_PLATFORM, RUNTIME_PLATFORM } from '../utils/platform';
 
 export interface NatsProps {
   /** Environment configuration from context; `cluster.nats` holds the settings */
@@ -90,10 +91,10 @@ export class Nats extends Construct {
 
     const image = new ecrAssets.DockerImageAsset(this, 'NatsImage', {
       directory: path.join(__dirname, '..', '..', 'docker', 'nats'),
-      platform: ecrAssets.Platform.LINUX_AMD64
+      platform: IMAGE_PLATFORM
     });
 
-    const taskDefinition = new ecs.FargateTaskDefinition(this, 'TaskDef', { cpu, memoryLimitMiB: memoryMiB });
+    const taskDefinition = new ecs.FargateTaskDefinition(this, 'TaskDef', { cpu, memoryLimitMiB: memoryMiB, runtimePlatform: RUNTIME_PLATFORM });
     taskDefinition.addContainer('Nats', {
       image: ecs.ContainerImage.fromDockerImageAsset(image),
       environment: { NATS_ROUTE_HOST: host },

@@ -30,6 +30,7 @@ import {
 import * as path from 'path';
 import type { ContextEnvironmentConfig } from '../stack-config';
 import type { InfrastructureConfig } from '../construct-configs';
+import { IMAGE_PLATFORM, RUNTIME_PLATFORM } from '../utils/platform';
 
 export interface K8sApiEmulatorProps {
   contextConfig: ContextEnvironmentConfig;
@@ -97,9 +98,9 @@ export class K8sApiEmulator extends Construct {
     });
     const image = new ecrAssets.DockerImageAsset(this, 'Image', {
       directory: path.join(__dirname, '..', '..', 'docker', 'k8s-api-emulator'),
-      platform: ecrAssets.Platform.LINUX_AMD64
+      platform: IMAGE_PLATFORM
     });
-    const taskDefinition = new ecs.FargateTaskDefinition(this, 'TaskDef', { cpu: 256, memoryLimitMiB: 512 });
+    const taskDefinition = new ecs.FargateTaskDefinition(this, 'TaskDef', { cpu: 256, memoryLimitMiB: 512, runtimePlatform: RUNTIME_PLATFORM });
     // The only thing the task may do with Secrets Manager: read and write its own two secrets (the token comes in as an ECS secret)
     pkiSecret.grantRead(taskDefinition.taskRole);
     pkiSecret.grantWrite(taskDefinition.taskRole);
