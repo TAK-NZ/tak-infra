@@ -105,7 +105,7 @@ describe('WebTakOidcSetup', () => {
     
     // Should have a Lambda function
     template.hasResourceProperties('AWS::Lambda::Function', {
-      Runtime: 'nodejs22.x',
+      Runtime: 'nodejs26.x',
       Handler: 'handler',
     });
 
@@ -164,7 +164,7 @@ describe('WebTakOidcSetup', () => {
     
     // Should have Lambda function and IAM policies (covers the KMS fallback logic)
     template.hasResourceProperties('AWS::Lambda::Function', {
-      Runtime: 'nodejs22.x'
+      Runtime: 'nodejs26.x'
     });
     
     template.resourceCountIs('AWS::IAM::Policy', 2);

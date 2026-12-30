@@ -109,10 +109,10 @@ describe('ATAK Update Server content', () => {
       expect(JSON.stringify(allStatements(t))).not.toContain('atak-updates');
     });
 
-    test('one sync function on Node 24 and Graviton, mounting the same access point', () => {
+    test('one sync function on Node 26 and Graviton, mounting the same access point', () => {
       const [fn] = syncFunctions(t);
       expect(syncFunctions(t)).toHaveLength(1);
-      expect(fn.Properties.Runtime).toBe('nodejs24.x');
+      expect(fn.Properties.Runtime).toBe('nodejs26.x');
       expect(fn.Properties.Architectures).toEqual(['arm64']);
       expect(fn.Properties.Timeout).toBe(300);
       expect(fn.Properties.FileSystemConfigs).toHaveLength(1);
