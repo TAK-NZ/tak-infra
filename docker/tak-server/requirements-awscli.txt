@@ -5,6 +5,9 @@
 #   pip-compile --generate-hashes --allow-unsafe --strip-extras -o requirements-awscli.txt in.txt
 # To update, repeat that and read the diff: a new awscli release brings new dependency versions with their hashes.
 # The wheels of x86_64 and aarch64 are both in the hash lists.
+# docutils is set to 0.23.2 by hand (GHSA-c3cf-rq9c-2hg9 and GHSA-v94f-35v7-v735 are fixed from 0.23.1), although awscli asks
+# for docutils<=0.19. The Dockerfiles therefore install with --no-deps, which also means that every dependency has to be listed
+# here. Put this version back after regenerating the file, until an awscli release accepts it.
 awscli==1.46.3 \
     --hash=sha256:94c561c1b1b2cf0978ec8d87d956c26c807555438593eec29ea90602b9518cfb \
     --hash=sha256:9b1146f4159bdf98688d900e2ffd0ac05c18f7fb28641c6b0817e64574e3ce1f
@@ -13,9 +16,9 @@ colorama==0.4.6 \
     --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
     --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
     # via awscli
-docutils==0.19 \
-    --hash=sha256:33995a6753c30b7f577febfc2c50411fec6aac7f7ffeb7c4cfe5991072dcf9e6 \
-    --hash=sha256:5e1de4d849fee02c63b040a4a3fd567f4ab104defd8a5511fbbc24a8a017efbc
+docutils==0.23.2 \
+    --hash=sha256:6a1fd7a2f948c0f79c004e7667a1e33a7bd201c3eacdcdede797bf5d5ac23d57 \
+    --hash=sha256:fec9e0c783ddf63dd47727924e28382f5ba2ceae089eb68f150781cd8c4a8bee
     # via awscli
 jmespath==1.1.0 \
     --hash=sha256:472c87d80f36026ae83c6ddd0f1d05d4e510134ed462851fd5f754c8c3cbb88d \
