@@ -83,6 +83,11 @@ assert_eq "takserver.p12 holds the new certificate" "$(openssl pkcs12 -in "${FIL
 assert_eq "the chain in the keystore is S and R" "$(keytool -list -v -keystore "${FILES}/takserver.jks" -storepass "${TEST_KS_PASS}" 2> /dev/null | grep 'Certificate chain length' | awk '{print $4}')" "3"
 assert_eq "the .prev copies are the old files" "$(for f in ${CERT_SET}; do sum "${FILES}/${f}.prev"; done | tr '\n' ' ')" "${old_sums}"
 assert_eq "the old certificate is in takserver.pem.prev" "$(fp "${FILES}/takserver.pem.prev")" "${old_pem_fp}"
+# the old key stays listed for mission tokens (mission-keys/, createCoreConfig.sh)
+mission_fps() { local f; for f in "${FILES}"/mission-keys/*.jks; do [[ -f "$f" ]] && keytool -exportcert -alias takserver -keystore "$f" -storepass "${TEST_KS_PASS}" -rfc 2> /dev/null | openssl x509 -noout -fingerprint -sha256; done; }
+assert_eq "the old server key is kept for mission tokens, under the same passphrase" "$(mission_fps)" "${old_pem_fp}"
+assert_eq "...with its private key" "$(keytool -list -keystore "${FILES}"/mission-keys/*.jks -storepass "${TEST_KS_PASS}" 2> /dev/null | grep -c PrivateKeyEntry)" "1"
+assert_eq "...mode 600 in a directory of mode 700" "$(stat -c %a "${FILES}"/mission-keys/*.jks)/$(stat -c %a "${FILES}/mission-keys")" "600/700"
 assert_eq "key mode 600" "$(stat -c %a "${FILES}/takserver.key")" "600"
 assert_eq "p12 mode 600" "$(stat -c %a "${FILES}/takserver.p12")" "600"
 assert_eq "pem mode 644" "$(stat -c %a "${FILES}/takserver.pem")" "644"
@@ -110,6 +115,13 @@ assert_eq "check again: no metric and no deployment" "$(( $(wc -l < "${STUB_LOG}
 assert_eq "rotate (forced) although not due: exit 0" "$(rotate rotate)" "0"
 [[ "$(sums takserver.pem)" != "$(echo "${sum_after}" | cut -d' ' -f1) " ]] && pass "rotate replaces the certificate" || fail "rotate replaces the certificate"
 assert_eq "...and the .prev copy is the one that was there before" "$(fp "${FILES}/takserver.pem.prev")" "${new_fp}"
+assert_eq "both earlier keys are kept" "$(mission_fps | sort)" "$(printf '%s\n%s\n' "${old_pem_fp}" "${new_fp}" | sort)"
+reset_log
+kept="$(ls "${FILES}/mission-keys")"
+assert_eq "rotate --key-compromised: exit 0" "$(env PKI_SERVER_CERT_DAYS=100 "${ROTATE}" rotate --key-compromised > "${WORK}/run.log" 2>&1; echo $?)" "0"
+assert_eq "...the compromised key is not kept" "$(ls "${FILES}/mission-keys")" "${kept}"
+assert_contains "...and it says what that does" "$(cat "${WORK}/run.log")" "mission tokens signed with it stop working"
+"${ROTATE}" check --key-compromised > /dev/null 2>&1; assert_eq "--key-compromised is for rotate only" "$?" "64"
 
 echo "the new certificate is rejected: nothing changes on the EFS"
 new_stack bad 50

@@ -362,6 +362,27 @@ generate_crl_elements() {
     printf '%s' "$out"
 }
 CRL_ELEMENTS="$(generate_crl_elements)"
+
+# Mission tokens (retain_mission_key in pki-rotate-common.sh): one <missionTls> for every earlier server key, so that TAK
+# Server accepts the tokens signed with it. A keystore that opens with none of the passphrases is left out: TAK Server
+# stops reading the list at the first one it cannot load. TAK_MISSION_KEYS_DIR is for the tests.
+generate_mission_tls_elements() {
+    local dir="${TAK_MISSION_KEYS_DIR:-/opt/tak/certs/files/mission-keys}" f pass found out=""
+    for f in "$dir"/*.jks; do
+        [[ -f "$f" ]] || continue
+        found=""
+        for pass in "$KS_PASS" "$KS_PASS_LEGACY"; do
+            if MK_PASS="$pass" keytool -list -keystore "$f" -storepass:env MK_PASS > /dev/null 2>&1; then found="$pass"; break; fi
+        done
+        if [[ -z "$found" ]]; then
+            echo "Warning: $f does not open with the keystore passphrase: mission tokens signed with its key are refused" >&2
+            continue
+        fi
+        out+="<missionTls keystore=\"JKS\" keystoreFile=\"$f\" keystorePass=\"$found\"/>"
+    done
+    printf '%s' "$out"
+}
+MISSION_TLS_ELEMENTS="$(generate_mission_tls_elements)"
 # Who signs client certificates (enrollment, /Marti/api/tls/signClient). Normally TAK Server, in its own process, from
 # the Enrollment CA keystore (CA="TAKServer"). When the current Enrollment CA has its key in KMS (pki-state.json
 # `.kmsEnrollment`, enrollment-signer.sh), TAK Server runs in its Microsoft CA mode and sends each CSR to the
@@ -397,6 +418,7 @@ substitute_template() {
     sed -e "s|{{KEYSTORE_PASS}}|$KS_PASS|g" \
         -e "s|{{SERVER_ID}}|$SERVER_ID|g" \
         -e "s|{{CRL_ELEMENTS}}|${CRL_ELEMENTS//&/\\&}|g" \
+        -e "s|{{MISSION_TLS_ELEMENTS}}|${MISSION_TLS_ELEMENTS//&/\\&}|g" \
         -e "s|{{TLS_OCSP_ATTR}}|${TLS_OCSP_ATTR//&/\\&}|g" \
         -e "s|{{CERTIFICATE_SIGNING_CA}}|$CERTIFICATE_SIGNING_CA|g" \
         -e "s|{{CERTIFICATE_SIGNING_CONFIG}}|${CERTIFICATE_SIGNING_CONFIG//&/\\&}|g" \

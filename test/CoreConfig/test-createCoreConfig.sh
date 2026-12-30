@@ -1041,6 +1041,51 @@ test_ocsp_attribute() {
 }
 test_ocsp_attribute
 
+# Test: mission tokens. Every keystore in mission-keys/ that opens becomes a <missionTls>, after <tls>; without any there is
+# no element, and a keystore that does not open is left out (TAK Server stops at the first it cannot load).
+test_mission_tls() {
+    local test_name="security: one missionTls per earlier server key that opens"
+    TEST_COUNT=$((TEST_COUNT + 1))
+    echo "=== Test $TEST_COUNT: $test_name ==="
+    export PostgresUsername="testuser" PostgresPassword="testpass" PostgresURL="postgresql://localhost:5432/testdb"
+    local tak_version=$(grep -o '"version": "[^"]*"' "$SCRIPT_DIR/../../cdk.json" | head -1 | cut -d'"' -f4)
+    export TAK_VERSION="takserver-docker-${tak_version:-5.4-RELEASE-19}"
+    export LDAP_DN="dc=example,dc=com" LDAP_SECURE_URL="ldaps://ldap.example.com:636" LDAP_Password="ldappass" StackName="TestStack"
+    local overall_pass=true name pass
+    # a stack with the first-boot PKI: the passphrase is the random one of the stack, and an old keystore may still have the default
+    export PKI_KMS_CA_KEYS="root-ca-01=arn:aws:kms:ap-southeast-2:123456789012:key/test"
+    TEST_DIR=$(mktemp -d); cd "$TEST_DIR"; mkdir -p tmp/test-tak/certs/files keys empty
+    for name in takserver-aaaa takserver-bbbb; do
+        pass="$TEST_KS_PASS"; if [[ "$name" == takserver-bbbb ]]; then pass="atakatak"; fi
+        keytool -genkeypair -alias takserver -keyalg RSA -keysize 2048 -validity 1 -dname "CN=$name" -keystore "keys/$name.jks" -storetype JKS -storepass "$pass" -keypass "$pass" > /dev/null 2>&1
+    done
+    printf 'not a keystore' > keys/takserver-cccc.jks
+    if ! TAK_MISSION_KEYS_DIR="$TEST_DIR/empty" bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1; then
+        echo "❌ FAIL: $test_name - script execution failed"; cat test_output.log; overall_pass=false
+    elif grep -q 'missionTls' "$TEST_DIR/CoreConfig.xml"; then
+        echo "❌ FAIL: $test_name - missionTls without any earlier key"; overall_pass=false
+    elif ! TAK_MISSION_KEYS_DIR="$TEST_DIR/keys" bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1; then
+        echo "❌ FAIL: $test_name - script execution failed with keys"; cat test_output.log; overall_pass=false
+    elif [[ "$(grep -o '<missionTls ' "$TEST_DIR/CoreConfig.xml" | wc -l)" != "2" ]]; then
+        echo "❌ FAIL: $test_name - expected 2 missionTls elements"; grep -o '<missionTls[^>]*>' "$TEST_DIR/CoreConfig.xml" | sed 's/keystorePass="[^"]*"/keystorePass="*"/'; overall_pass=false
+    elif ! grep -q 'takserver-bbbb.jks" keystorePass="atakatak"' "$TEST_DIR/CoreConfig.xml"; then
+        echo "❌ FAIL: $test_name - a keystore keeps the passphrase that opens it"; overall_pass=false
+    elif ! grep -q 'takserver-cccc.jks does not open' test_output.log; then
+        echo "❌ FAIL: $test_name - no warning for the unreadable keystore"; overall_pass=false
+    elif ! (cd "$SCRIPT_DIR" && ./validateConfig.sh "$TEST_DIR/CoreConfig.xml" > "$TEST_DIR/validation.log" 2>&1); then
+        echo "❌ FAIL: $test_name - XML validation failed"; cat "$TEST_DIR/validation.log"; overall_pass=false
+    fi
+    cd "$SCRIPT_DIR"; rm -rf "$TEST_DIR"; unset PKI_KMS_CA_KEYS
+    if [[ "$overall_pass" == "true" ]]; then
+        echo "✅ PASS: $test_name"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+    echo ""
+}
+test_mission_tls
+
 echo "========================================"
 echo "Test Results:"
 echo "Total Tests: $TEST_COUNT"
