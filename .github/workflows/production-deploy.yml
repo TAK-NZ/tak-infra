@@ -18,7 +18,8 @@ jobs:
     secrets: inherit
 
   deploy-production:
-    runs-on: ubuntu-latest
+    # cdk deploy builds the NATS and Kubernetes API images (linux/arm64) on a stack with the cluster on
+    runs-on: ubuntu-24.04-arm
     environment: production
     needs: [test, build-images]
     steps:

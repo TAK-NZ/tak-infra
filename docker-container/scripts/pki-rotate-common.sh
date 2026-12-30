@@ -41,3 +41,35 @@ trigger_deployment() {
   if [[ -n "${control}" && "${TAK_ROLE:-}" == "control" ]]; then ecs_redeploy "${control}" || return 1; fi
   return 0
 }
+
+# Mission tokens. TAK Server signs the token of a mission subscription with the private key of <security><tls>
+# (takserver.jks). A token signed with a replaced key stops working: a password protected mission answers 403, and in an
+# open mission the holder drops to the default role. createCoreConfig.sh therefore lists every keystore kept here as
+# <missionTls>, which TAK Server uses to verify tokens and never to sign them. Call this before takserver.jks is replaced.
+# The copy is protected with KS_PASS_NEW, else TAK_KEYSTORE_PASS, else the TAK default. Returns 1 if nothing was kept.
+retain_mission_key() { # takserver.jks
+  local src="$1" dir="${FILES_DIR}/mission-keys" pass old="" fp dest
+  local new="${KS_PASS_NEW:-${TAK_KEYSTORE_PASS:-${KS_PASS_LEGACY}}}"
+  [[ -s "${src}" ]] || { log "mission tokens: there is no ${src} to keep"; return 1; }
+  for pass in "${KS_PASS:-}" "${TAK_KEYSTORE_PASS:-}" "${KS_PASS_LEGACY}"; do
+    [[ -n "${pass}" ]] || continue
+    if MK_OLD="${pass}" keytool -list -keystore "${src}" -storepass:env MK_OLD > /dev/null 2>&1; then old="${pass}"; break; fi
+  done
+  [[ -n "${old}" ]] || { log "mission tokens: cannot open ${src}"; return 1; }
+  fp="$(MK_OLD="${old}" keytool -exportcert -rfc -alias takserver -keystore "${src}" -storepass:env MK_OLD 2> /dev/null \
+    | openssl x509 -noout -fingerprint -sha256 2> /dev/null | cut -d= -f2 | tr -d ':' | cut -c1-16)"
+  [[ -n "${fp}" ]] || { log "mission tokens: ${src} has no certificate takserver"; return 1; }
+  dest="${dir}/takserver-${fp}.jks"
+  [[ -s "${dest}" ]] && return 0
+  ( umask 077; mkdir -p "${dir}" ) || { log "mission tokens: cannot create ${dir}"; return 1; }
+  rm -f "${dest}.new"
+  if ! MK_OLD="${old}" MK_NEW="${new}" keytool -importkeystore -noprompt \
+      -srckeystore "${src}" -srcalias takserver -srcstorepass:env MK_OLD -srckeypass:env MK_OLD \
+      -destkeystore "${dest}.new" -destalias takserver -deststoretype JKS -deststorepass:env MK_NEW -destkeypass:env MK_NEW > /dev/null 2>&1; then
+    rm -f "${dest}.new"
+    log "mission tokens: could not copy the key of ${src}"
+    return 1
+  fi
+  chmod 600 "${dest}.new" && mv -f "${dest}.new" "${dest}" || { log "mission tokens: cannot write ${dest}"; return 1; }
+  log "mission tokens: kept the current server key as ${dest}, so that tokens signed with it stay valid"
+}

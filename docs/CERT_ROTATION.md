@@ -119,6 +119,7 @@ A CloudTAK without the fixes needs a new deployment of `TAK-<n>-CloudTAK` and `T
 | Event | Do |
 |---|---|
 | An admin or user key leaked | `revoke-cert.sh <cert.pem> --reason keyCompromise` (a CRL entry, in force after a rolling deployment of a few minutes). The admin certificate is also replaced by `admin-cert-rotate.sh rotate` |
+| The server key leaked | `server-cert-rotate.sh rotate --key-compromised`, which does not keep the old key for mission tokens ([KMS_CA_KEYS.md](KMS_CA_KEYS.md#server-certificate-rotation-server-cert-rotatesh)). Users with a password protected mission subscribe again |
 | Enrollment CA or Intermediate CA key compromised | `pki-rotate.sh start enrollment` or `start intermediate`; approve each step as soon as the list of users on the old side is acceptable; then run `pki-rotate.sh run` by hand instead of waiting for the daily run, with `PKI_CLIENT_CERT_DAYS=1 PKI_ROTATION_BUFFER_DAYS=1` in the environment to shorten the waits. Revoke what was issued with `revoke-cert.sh` |
 | Root CA key compromised | A flag day: runbook in [KMS_CA_KEYS.md](KMS_CA_KEYS.md#root-ca-rotation-rotationrootsh) |
 

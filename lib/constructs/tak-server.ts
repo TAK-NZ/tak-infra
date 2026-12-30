@@ -11,6 +11,9 @@ import {
   aws_secretsmanager as secretsmanager,
   aws_s3 as s3,
   aws_iam as iam,
+  aws_cloudwatch as cloudwatch,
+  aws_cloudwatch_actions as cwActions,
+  aws_sns as sns,
   Duration,
   Stack,
   RemovalPolicy
@@ -27,6 +30,7 @@ import { CertificateAlarms } from './certificate-alarms';
 import { resolvePkiRotation, resolvePkiValidity, validateP12Profile } from '../utils/pki-settings';
 import { createAuthImportValue, AUTH_EXPORT_NAMES } from '../cloudformation-imports';
 import { Fn } from 'aws-cdk-lib';
+import { IMAGE_PLATFORM, RUNTIME_PLATFORM } from '../utils/platform';
 
 /**
  * Properties for the TAK Server construct
@@ -94,6 +98,9 @@ export interface TakServerProps {
    */
   containerImageUri?: string;
 
+  /** Where alarms notify (`alerting.topicArn`). Unset: the alarms exist and notify nobody. */
+  alarmTopic?: sns.ITopic;
+
   /**
    * Cloud Map name of the Ignite servers (#8). Set in cluster mode: the TAK JVMs then run as Ignite clients of them
    * (`TAKIgniteConfig.xml` with `clusterEnabled`, written by start-tak.sh). Unset: the single-node stack, the messaging JVM is
@@ -158,6 +165,29 @@ export class TakServer extends Construct {
       removalPolicy: RemovalPolicy.DESTROY
     });
 
+    // start-jvms.sh writes TAK-PROCESS-FAILED when a critical TAK JVM ends (the task is then replaced) or when the retention or
+    // plugin manager JVM stays down after its restarts. The node and control tasks of a cluster share this log group.
+    const processFailures = new logs.MetricFilter(this, 'ProcessFailedFilter', {
+      logGroup,
+      filterPattern: logs.FilterPattern.literal('"TAK-PROCESS-FAILED"'),
+      metricNamespace: 'TAK/Server',
+      metricName: `${Stack.of(this).stackName}-ProcessFailed`,
+      metricValue: '1'
+    });
+    const processAlarm = new cloudwatch.Alarm(this, 'ProcessFailedAlarm', {
+      alarmName: `${Stack.of(this).stackName}-TakProcessFailed`,
+      alarmDescription: `A TAK Server process ended on its own: the task was replaced, or retention or the plugin manager stays down until the task is restarted. Search the log group ${id}-takserver for TAK-PROCESS-FAILED.`,
+      metric: processFailures.metric({ period: Duration.minutes(5), statistic: 'Sum' }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING
+    });
+    if (props.alarmTopic) {
+      // No OK action: the alarm clears by itself after five quiet minutes, with a process that may still be down
+      processAlarm.addAlarmAction(new cwActions.SnsAction(props.alarmTopic));
+    }
+
     // Create task execution role
     const executionRole = new iam.Role(this, 'TaskExecutionRole', {
       assumedBy: new iam.ServicePrincipal('ecs-tasks.amazonaws.com'),
@@ -194,7 +224,7 @@ export class TakServer extends Construct {
     const updateContentAccessPointId = props.contextConfig.takserver.updateServerContent?.enabled
       ? props.storage.efs.updateContentAccessPointId
       : undefined;
-    executionRole.addToPolicy(new iam.PolicyStatement({
+    executionRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'secretsmanager:DescribeSecret',
@@ -221,7 +251,7 @@ export class TakServer extends Construct {
     });
 
     // Add ECS Exec and logging permissions to task role
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'ssmmessages:CreateControlChannel',
@@ -232,7 +262,7 @@ export class TakServer extends Construct {
       resources: ['*']
     }));
 
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'logs:CreateLogStream',
@@ -243,7 +273,7 @@ export class TakServer extends Construct {
       resources: ['*']
     }));
 
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'cloudwatch:PutMetricData'
@@ -252,7 +282,7 @@ export class TakServer extends Construct {
     }));
 
     // Add EFS permissions for task role
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'elasticfilesystem:ClientMount',
@@ -273,7 +303,7 @@ export class TakServer extends Construct {
     }));
     // Add TAK-specific permissions for admin certificate management (from CloudFormation)
     if (props.secrets.takserver.adminCertificate) {
-      taskRole.addToPolicy(new iam.PolicyStatement({
+      taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
         actions: [
           'secretsmanager:PutSecretValue'
@@ -286,7 +316,7 @@ export class TakServer extends Construct {
     
     // Add permissions for federate CA certificate management
     if (props.secrets.takserver.federateCACertificate) {
-      taskRole.addToPolicy(new iam.PolicyStatement({
+      taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
         actions: [
           'secretsmanager:PutSecretValue'
@@ -301,7 +331,7 @@ export class TakServer extends Construct {
     props.infrastructure.kmsKey.grantEncryptDecrypt(taskRole);
 
     // Add ECS service update permissions (for self-service restarts)
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: [
         'ecs:UpdateService',
@@ -316,7 +346,7 @@ export class TakServer extends Construct {
     }));
 
     // Add ECS ListTasks permission (requires cluster and container instance access)
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: ['ecs:ListTasks'],
       resources: [
@@ -333,7 +363,7 @@ export class TakServer extends Construct {
     // the change ARN.
     // Route 53 normalizes record names to lower case
     const acmeChallengeName = `_acme-challenge.${props.contextConfig.takserver.servicename.toLowerCase()}.${Fn.importValue(props.network.hostedZoneName)}`;
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: ['route53:ChangeResourceRecordSets'],
       resources: [`arn:${Stack.of(this).partition}:route53:::hostedzone/${Fn.importValue(props.network.hostedZoneId)}`],
@@ -345,12 +375,12 @@ export class TakServer extends Construct {
         }
       }
     }));
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: ['route53:ListHostedZones'],
       resources: ['*']
     }));
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: ['route53:GetChange'],
       resources: [`arn:${Stack.of(this).partition}:route53:::change/*`]
@@ -391,6 +421,7 @@ export class TakServer extends Construct {
     this.taskDefinition = new ecs.FargateTaskDefinition(this, 'TaskDef', {
       cpu: props.contextConfig.ecs.taskCpu,
       memoryLimitMiB: props.contextConfig.ecs.taskMemory,
+      runtimePlatform: RUNTIME_PLATFORM,
       executionRole,
       taskRole
     });
@@ -438,7 +469,7 @@ export class TakServer extends Construct {
           TAK_VERSION: `takserver-docker-${props.contextConfig.takserver.version}`,
           ENVIRONMENT: props.contextConfig.stackName
         },
-        platform: ecrAssets.Platform.LINUX_AMD64,
+        platform: IMAGE_PLATFORM,
         // Exclude files that change frequently but don't affect the Docker build
         exclude: [
           'node_modules/**',
@@ -735,6 +766,7 @@ export class TakServer extends Construct {
       const controlTaskDefinition = new ecs.FargateTaskDefinition(this, 'ControlTaskDef', {
         cpu: props.contextConfig.ecs.taskCpu,
         memoryLimitMiB: props.contextConfig.ecs.taskMemory,
+        runtimePlatform: RUNTIME_PLATFORM,
         executionRole,
         taskRole
       });

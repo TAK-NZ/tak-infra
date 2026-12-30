@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # Pushes the standard ATAK settings to the Enrollment AND the Connection device profile of an environment: enrollment_config.pref
-# to the first, connection_config.pref to the second.
+# to the first, connection_config.pref to the second. The ATAK role file cims-roles.json goes to both.
 # Point it at an environment; it finds the rest itself:
 #   - the TAK Server address, the update server address and the admin certificate come from the stack and its secrets
 #     (read with the aws CLI, so log in to the AWS account of the environment first),
@@ -14,7 +14,7 @@
 # next time ATAK is started. A device enrolled before that setting was on never asks (docs/DEVICE_PROFILES.md).
 # Why two files: ATAK writes every setting of an imported file again each time the profile changes, which sets back what a user
 # changed. enrollment_config.pref has the defaults a user may change and the enforced settings, and is applied once. The Connection
-# profile gets connection_config.pref, which has only the enforced settings (the lock, the update server, EUD Link).
+# profile gets connection_config.pref, which has only the enforced settings (the locks, the update server, EUD Link).
 # New devices get both files, which is harmless: the enforced settings are the same.
 #
 # Usage:
@@ -70,7 +70,7 @@ done
 [ -n "$ENV_NAME$STACK_NAME" ] || { echo "Error: give --env or --stack" >&2; usage; }
 [ "$ENROLLMENT_PROFILE" != "$CONNECTION_PROFILE" ] || die "the two profiles need different names"
 for p in ${INPUTS[@]+"${INPUTS[@]}"}; do [ -e "$p" ] || die "no such file or directory: $p"; done
-[ -f "$ENROLLMENT_FILE" ] && [ -f "$CONNECTION_FILE" ] || die "standard settings not found in ${DEVICEPROFILES_DIR}/standard-settings"
+[ -f "$ENROLLMENT_FILE" ] && [ -f "$CONNECTION_FILE" ] && [ -f "$ROLES_FILE" ] || die "standard settings not found in ${DEVICEPROFILES_DIR}/standard-settings"
 command -v curl > /dev/null || die "curl is required"
 command -v openssl > /dev/null || die "openssl is required"
 
@@ -147,6 +147,7 @@ echo "Enrollment:     ${ENROLLMENT_PROFILE} ($([ "$ENROLL_STATE" = new ] && echo
 echo "Connection:     ${CONNECTION_PROFILE} ($([ "$CONN_STATE" = new ] && echo 'will be created, all groups' || echo 'exists, groups are kept'))"
 echo "Enrollment file: $(basename "$ENROLLMENT_FILE")"
 echo "Connection file: $(basename "$CONNECTION_FILE")"
+echo "Role file:      $(basename "$ROLES_FILE") (both profiles)"
 [ ${#INPUTS[@]} -eq 0 ] || echo "More files:     ${INPUTS[*]}"
 echo
 if [ "$DRY_RUN" = true ]; then echo "Dry run: nothing was changed."; exit 0; fi
@@ -162,7 +163,7 @@ push() { # name type state file
     echo "=== $1 ($2)"
     "${DEVICEPROFILES_DIR}/upload-device-profile.sh" --server "$CALL_SERVER" --cacert "${WORK}/ca.pem" ${CONNECT[@]+"${CONNECT[@]}"} \
         --cert "${WORK}/admin.pem" --key "${WORK}/admin.key" --update-server-url "$UPDATE_SERVER_URL" \
-        --profile "$1" --type "$2" ${groups[@]+"${groups[@]}"} "$4" ${INPUTS[@]+"${INPUTS[@]}"}
+        --profile "$1" --type "$2" ${groups[@]+"${groups[@]}"} "$4" "$ROLES_FILE" ${INPUTS[@]+"${INPUTS[@]}"}
 }
 FAILED=0
 push "$ENROLLMENT_PROFILE" Enrollment "$ENROLL_STATE" "$ENROLLMENT_FILE" || FAILED=1

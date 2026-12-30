@@ -167,7 +167,7 @@ Unset keeps the template value (both `true`). Only `true` and `false` are accept
 |---|---|---|
 | `TAKSERVER_CoreConfig_Auth_LDAP_Groupprefix` | `cn=tak_` | LDAP group name prefix filter. **Overridden by CDK** if `ldapGroupPrefix` context is set — see [precedence table](#precedence-s3-file-vs-cdk-context) |
 | `TAKSERVER_CoreConfig_Auth_LDAP_GroupNameExtractorRegex` | `cn=tak_(.*?)(?:,\|$)` | Regex used to extract the group name from the LDAP group DN. Must literally start with `cn=` + `Groupprefix`'s text (a case-sensitive `String.startsWith()` on the raw config, not on what the regex matches) for TAK Server's `searchGroups()` to re-prepend the prefix before its exact-match group-description lookup — otherwise ATAK/CloudTAK clients never receive a description for that group. **Overridden by CDK** if `ldapGroupPrefix` context is set |
-| `TAKSERVER_CoreConfig_Auth_LDAP_AdminGroup` | unset | LDAP group granted TAK Server admin rights |
+| `TAKSERVER_CoreConfig_Auth_LDAP_AdminGroup` | unset | LDAP group granted TAK Server admin rights, also for a WebTAK sign-in through OAuth (TAK Server 5.9+) |
 | `TAKSERVER_CoreConfig_Auth_LDAP_EnableConnectionPool` | `false` | Enables LDAP connection pooling. **No-op with our `ldaps://` URL** unless the JVM system property `com.sun.jndi.ldap.connect.pool.protocol=plain ssl` is also set (the JDK's JNDI provider only pools non-SSL connections by default, and that system property can't be set via CoreConfig -- it requires a JVM `-D` flag). Left disabled to avoid implying pooling is active when it isn't; enabling it without the system property change accomplishes nothing |
 | `TAKSERVER_CoreConfig_Auth_LDAP_ConnectionPoolTimeout` | `30000` | LDAP connection pool timeout, in milliseconds |
 | `TAKSERVER_CoreConfig_Auth_LDAP_UserObjectClass` | `inetOrgPerson` | LDAP object class used to identify user entries during search |
@@ -209,6 +209,14 @@ or derived directly from the CDK-provided `LDAP_DN`/`LDAP_SECURE_URL`/
 `LDAP_Password` values. **There is no environment variable that overrides
 any of these** — changing them requires editing the templates in
 `docker-container/scripts/templates/`.
+
+**`roleAttribute` is `takRoleNotPushed`, an attribute that no user has, on
+purpose.** TAK Server sends the LDAP role to ATAK in the device profile, at
+enrollment and at each start of ATAK, which would overwrite the role a user
+picked ([DEVICE_PROFILES.md](DEVICE_PROFILES.md#the-role)). Leaving the
+attribute out does not turn that off: the schema of TAK Server 5.9 gives
+`roleAttribute` the default `takRole`. The callsign and team color are still
+sent from `takCallsign` and `takColor`.
 
 **`dnAttributeName` and `nameAttr` must be lowercase (`dn`, `cn`), not
 uppercase (`DN`, `CN`).** LDAP attribute names are case-insensitive per
