@@ -16,6 +16,12 @@ Settings are read when the control task starts. A forced deployment of the node 
 ## What each role does
 `start-tak.sh` runs the same steps in both roles (certificates, CoreConfig, schema, Ignite configuration), then calls `start-jvms.sh`. For `all` that is `configureInDocker.sh` of the release, unchanged. For `node` and `control` it takes the `java` lines of the role from that script, so the GC, heap dump and OCSP flags that the image build patches in (`patch-jvm-flags.py`) are kept. The control task does not run the certificate expiry check and the rotation orchestrator (the node tasks do). `health-check.sh` of a control task has no web port to ask: it is healthy while the config JVM runs and has logged `Started TAK Server config Microservice`.
 The control service is replaced stop-first (`minHealthyPercent` 0, `maxHealthyPercent` 100), so there are never two config JVMs. The node service waits for it at deployment time, and the control service waits for the Ignite and NATS services.
+
+## Process supervision
+
+This applies to every stack, with or without a cluster. `start-jvms.sh` checks the JVMs of its task every 5 seconds. If config, messaging or api ends on its own, it stops the others and exits, so ECS replaces the task. If retention or the plugin manager ends, it starts that JVM again, at most three times; the count starts over after an hour of running. Both cases that need a person write `TAK-PROCESS-FAILED` to the log, which raises the alarm `<stack>-TakProcessFailed` (notified through `alerting.topicArn`). Before this, the container health check stayed healthy with the messaging JVM killed (the load balancer replaced the task after about 4.5 minutes), and nothing noticed a dead retention or plugin manager JVM (tested on Dev).
+
+A JVM killed by hand on a running task (`pkill`) is now restarted or ends the task.
 ## Checked on Dev (AKL, TAK Server 5.9-RELEASE-24, 2 node tasks, 1 control task)
 - The node tasks run messaging and api, the control task runs config, retention and the plugin manager, all healthy.
 - Outgoing federations added through the admin API on either node (6 entries, 3 of them through each node): all listed on both nodes.

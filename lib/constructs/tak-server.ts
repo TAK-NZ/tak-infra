@@ -11,6 +11,9 @@ import {
   aws_secretsmanager as secretsmanager,
   aws_s3 as s3,
   aws_iam as iam,
+  aws_cloudwatch as cloudwatch,
+  aws_cloudwatch_actions as cwActions,
+  aws_sns as sns,
   Duration,
   Stack,
   RemovalPolicy
@@ -95,6 +98,9 @@ export interface TakServerProps {
    */
   containerImageUri?: string;
 
+  /** Where alarms notify (`alerting.topicArn`). Unset: the alarms exist and notify nobody. */
+  alarmTopic?: sns.ITopic;
+
   /**
    * Cloud Map name of the Ignite servers (#8). Set in cluster mode: the TAK JVMs then run as Ignite clients of them
    * (`TAKIgniteConfig.xml` with `clusterEnabled`, written by start-tak.sh). Unset: the single-node stack, the messaging JVM is
@@ -158,6 +164,29 @@ export class TakServer extends Construct {
       retention: logRetentionDays,
       removalPolicy: RemovalPolicy.DESTROY
     });
+
+    // start-jvms.sh writes TAK-PROCESS-FAILED when a critical TAK JVM ends (the task is then replaced) or when the retention or
+    // plugin manager JVM stays down after its restarts. The node and control tasks of a cluster share this log group.
+    const processFailures = new logs.MetricFilter(this, 'ProcessFailedFilter', {
+      logGroup,
+      filterPattern: logs.FilterPattern.literal('"TAK-PROCESS-FAILED"'),
+      metricNamespace: 'TAK/Server',
+      metricName: `${Stack.of(this).stackName}-ProcessFailed`,
+      metricValue: '1'
+    });
+    const processAlarm = new cloudwatch.Alarm(this, 'ProcessFailedAlarm', {
+      alarmName: `${Stack.of(this).stackName}-TakProcessFailed`,
+      alarmDescription: `A TAK Server process ended on its own: the task was replaced, or retention or the plugin manager stays down until the task is restarted. Search the log group ${id}-takserver for TAK-PROCESS-FAILED.`,
+      metric: processFailures.metric({ period: Duration.minutes(5), statistic: 'Sum' }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING
+    });
+    if (props.alarmTopic) {
+      // No OK action: the alarm clears by itself after five quiet minutes, with a process that may still be down
+      processAlarm.addAlarmAction(new cwActions.SnsAction(props.alarmTopic));
+    }
 
     // Create task execution role
     const executionRole = new iam.Role(this, 'TaskExecutionRole', {

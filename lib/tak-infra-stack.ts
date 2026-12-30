@@ -172,7 +172,7 @@ export class TakInfraStack extends cdk.Stack {
       alarmTopic = sns.Topic.fromTopicArn(this, 'AlarmTopic', alertTopicArn);
     } else if (props.environment === 'prod') {
       cdk.Annotations.of(this).addWarning(
-        'alerting.topicArn is not set: the alarms of this stack (for example the ATAK update content sync) exist but notify nobody. ' +
+        'alerting.topicArn is not set: the alarms of this stack (TAK process failures, the ATAK update content sync) exist but notify nobody. ' +
         'Set alerting.topicArn in cdk.json, or -c alertingTopicArn=<ARN of the SNS topic of the landing zone> (docs/PARAMETERS.md).'
       );
     }
@@ -390,6 +390,7 @@ export class TakInfraStack extends cdk.Stack {
       takFqdn: route53.takFqdn,
       database: database.cluster,
       containerImageUri,
+      alarmTopic,
       igniteHost: clusterNamespace ? igniteHostName(clusterNamespace.namespaceName) : undefined,
       natsUrl: clusterNamespace ? natsUrl(clusterNamespace.namespaceName) : undefined,
       k8sApi: k8sApi ? { host: K8S_API_HOST, port: K8S_API_PORT, caCertificate: k8sApi.caCertificate, token: k8sApi.token } : undefined
