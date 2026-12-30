@@ -11,7 +11,7 @@ aws logs create-log-group --log-group-name /tak-loadtest 2> /dev/null || true
 aws logs put-retention-policy --log-group-name /tak-loadtest --retention-in-days 7
 OUT=$(mktemp)
 cat > "$OUT" <<JSON
-{"family":"tak-loadtest","networkMode":"awsvpc","requiresCompatibilities":["FARGATE"],"cpu":"1024","memory":"4096","executionRoleArn":"$EXE",
+{"family":"tak-loadtest","networkMode":"awsvpc","requiresCompatibilities":["FARGATE"],"cpu":"1024","memory":"4096","runtimePlatform":{"cpuArchitecture":"ARM64","operatingSystemFamily":"LINUX"},"executionRoleArn":"$EXE",
 "containerDefinitions":[{"name":"loadgen","image":"$IMG","essential":true,"entryPoint":["bash","-c"],
 "command":["echo \"\$LOADGEN_B64\" | base64 -d | gunzip > /tmp/lg.py && exec python3 -u /tmp/lg.py"],
 "ulimits":[{"name":"nofile","softLimit":65535,"hardLimit":65535}],

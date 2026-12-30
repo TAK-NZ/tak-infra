@@ -24,6 +24,7 @@ import {
 import type { ContextEnvironmentConfig } from '../stack-config';
 import type { InfrastructureConfig } from '../construct-configs';
 import { IGNITE_DEFAULTS, IGNITE_PORTS } from '../utils/constants';
+import { RUNTIME_PLATFORM } from '../utils/platform';
 
 export interface IgniteProps {
   /** Environment type ('prod' | 'dev-test') */
@@ -114,7 +115,7 @@ export class Ignite extends Construct {
       removalPolicy: RemovalPolicy.DESTROY
     });
 
-    const taskDefinition = new ecs.FargateTaskDefinition(this, 'TaskDef', { cpu, memoryLimitMiB: memoryMiB });
+    const taskDefinition = new ecs.FargateTaskDefinition(this, 'TaskDef', { cpu, memoryLimitMiB: memoryMiB, runtimePlatform: RUNTIME_PLATFORM });
     taskDefinition.addContainer('Ignite', {
       image: props.containerImage,
       // The image's entrypoint is tini; the command replaces start-tak.sh

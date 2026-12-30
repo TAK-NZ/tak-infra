@@ -155,6 +155,10 @@ export CDK_DEFAULT_REGION=$(aws configure get region --profile your-profile)
 npm run deploy:dev -- --context stackName=YourStackName
 ```
 
+### **CPU architecture (ARM64)**
+
+All Fargate tasks run on AWS Graviton, so the images are `linux/arm64` (`lib/utils/platform.ts`). CI builds them on ARM runners. A `cdk deploy` that builds the image on an x86 machine needs QEMU emulation: Docker Desktop includes it, and on Linux it is installed with `docker run --privileged --rm tonistiigi/binfmt --install arm64`. The first such build of the TAK Server image takes about 20 minutes; later ones reuse the cached package layers.
+
 ### **Verifying the TAK Server distribution**
 
 TAK Product Center publishes no signature for the Docker bundle. The GPG key `takserver-public-gpg.key` signs the RPM and DEB packages only, so it cannot verify the zip. Instead, each zip this repository may build is pinned by SHA-256 in `docker/tak-server/takserver-zip.sha256`.
