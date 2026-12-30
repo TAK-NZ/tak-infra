@@ -57,7 +57,15 @@ assert_eq "...and changes nothing" "$(ls -A "${FILES}" | md5sum)" "${before}"
 echo "reset"
 make_legacy main
 CA_OLD="$(sha256sum "${FILES}/ca.pem" | cut -c1-16)"
+# a real keystore as the old server key: written by the TAK scripts with the default passphrase
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=old-takserver" -keyout "${WORK}/old.key" -out "${WORK}/old.pem" 2> /dev/null
+openssl pkcs12 -export -in "${WORK}/old.pem" -inkey "${WORK}/old.key" -name takserver -out "${WORK}/old.p12" -passout pass:atakatak 2> /dev/null
+rm -f "${FILES}/takserver.jks"
+keytool -importkeystore -noprompt -srckeystore "${WORK}/old.p12" -srcstoretype pkcs12 -srcstorepass atakatak -destkeystore "${FILES}/takserver.jks" -deststoretype JKS -deststorepass atakatak > /dev/null 2>&1
 assert_eq "reset: exit 0" "$(reset)" "0"
+assert_eq "the old server key is kept for mission tokens, under the passphrase of the new PKI" \
+  "$(keytool -exportcert -alias takserver -keystore "${FILES}"/mission-keys/*.jks -storepass "${TEST_KS_PASS}" -rfc 2> /dev/null | openssl x509 -noout -fingerprint -sha256)" \
+  "$(openssl x509 -in "${WORK}/old.pem" -noout -fingerprint -sha256)"
 D="$(legacy_dir)"
 assert_file "the old files are in legacy-pki-<time>" "${D}/root-ca-do-not-share.key"
 assert_eq "...all of them" "$(for f in ${LEGACY}; do [[ -e "${D}/${f}" ]] && echo x; done | wc -l)" "$(echo ${LEGACY} | wc -w)"

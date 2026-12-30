@@ -34,9 +34,19 @@ java -jar -XX:+ExitOnOutOfMemoryError -Dio.netty.handler.ssl.noOpenSsl=true -Xmx
 java -jar -Xmx\${RETENTION_MAX_HEAP}m takserver-retention.jar &
 java -jar -Xmx\${PLUGIN_MANAGER_MAX_HEAP}m -Dloader.path=WEB-INF/lib-provided,WEB-INF/lib,WEB-INF/classes,file:lib/ takserver-pm.jar &
 SH
-printf '#!/bin/sh\necho "java $*" >> "%s/calls.log"\n' "${WORK}" > "${WORK}/bin/java"
-chmod +x "${WORK}/home/configureInDocker.sh" "${WORK}/bin/java"
-run_role() { : > "${WORK}/calls.log"; PATH="${WORK}/bin:${PATH}" TAK_HOME="${WORK}/home" TAK_START_TAIL=1 "${START}" "$@" > /dev/null 2>&1; echo $?; }
+# (it records them and stays up, as a JVM does)
+fake_java() { printf '#!/bin/sh\necho "java $*" >> "%s/calls.log"\nwhile true; do sleep 0.2; done\n' "${WORK}" > "${WORK}/bin/java"; chmod +x "${WORK}/bin/java"; }
+fake_java
+chmod +x "${WORK}/home/configureInDocker.sh"
+# Runs the script, gives it a second to start the JVMs, stops it as ECS does, and prints its exit status
+start_and_stop() { # args of start-jvms.sh
+  TAK_HOME="${WORK}/home" TAK_STOP_WAIT=2 "${START}" "$@" > "${WORK}/start.out" 2>&1 &
+  local pid=$!
+  sleep 1
+  kill -TERM "${pid}" 2> /dev/null
+  wait "${pid}"; echo $?
+}
+run_role() { : > "${WORK}/calls.log"; PATH="${WORK}/bin:${PATH}" start_and_stop "$@"; }
 calls() { cat "${WORK}/calls.log"; }
 has() { if [[ "$1" == "--" ]]; then shift; fi; calls | grep -c -F -- "$1" || true; }
 echo "== all (default, the single-node stack): the five JVMs, in the order of the release"
@@ -48,8 +58,8 @@ assert_eq "messaging with its heap and the flags of the image build" "$(has -- '
 assert_eq "api with its heap and the flags of the image build" "$(has -- 'noOpenSsl=true -Xmx333m -Dspring.profiles.active=api -Dkeystore.pkcs12.legacy')" "1"
 assert_eq "retention with its heap" "$(has '-Xmx444m takserver-retention.jar')" "1"
 assert_eq "plugin manager with its heap" "$(has '-Xmx555m -Dloader.path=WEB-INF/lib-provided,WEB-INF/lib,WEB-INF/classes,file:lib/ takserver-pm.jar')" "1"
-assert_eq "no argument and no TAK_ROLE is all" "$(: > "${WORK}/calls.log"; env -u TAK_ROLE PATH="${WORK}/bin:${PATH}" TAK_HOME="${WORK}/home" "${START}" > /dev/null 2>&1; calls | wc -l)" "5"
-assert_eq "TAK_ROLE is read when there is no argument" "$(: > "${WORK}/calls.log"; PATH="${WORK}/bin:${PATH}" TAK_ROLE=node TAK_HOME="${WORK}/home" "${START}" > /dev/null 2>&1; has 'profiles.active=messaging')" "1"
+assert_eq "no argument and no TAK_ROLE is all" "$(unset TAK_ROLE; run_role > /dev/null; calls | wc -l)" "5"
+assert_eq "TAK_ROLE is read when there is no argument" "$(TAK_ROLE=node run_role > /dev/null; has 'profiles.active=messaging')" "1"
 echo "== node: messaging and api"
 assert_eq "exit 0" "$(run_role node)" "0"
 assert_eq "two JVMs" "$(calls | wc -l)" "2"
@@ -137,11 +147,53 @@ sleep 1.5; kill -TERM "${SPID}"; wait "${SPID}"; RC=$?
 assert_eq "the script ends with 0" "${RC}" "0"
 assert_eq "the reverse of the start, with messaging (the embedded Ignite server) after its clients" "$(paste -sd, "${WORK}/term.log")" "pm TERM,retention TERM,api TERM,messaging TERM,config TERM"
 assert_eq "no JVM is left running" "$(pgrep -f "${WORK}/bin/java" | wc -l)" "0"
-echo "== a JVM that has already ended is skipped"
-printf '#!/bin/sh\nexit 0\n' > "${WORK}/bin/java"; chmod +x "${WORK}/bin/java"
-PATH="${WORK}/bin:${PATH}" TAK_HOME="${WORK}/home" "${START}" node > /dev/null 2>&1; assert_eq "node ends by itself when every JVM has ended" "$?" "0"
-# the fake java of the other tests again
-printf '#!/bin/sh\necho "java $*" >> "%s/calls.log"\n' "${WORK}" > "${WORK}/bin/java"; chmod +x "${WORK}/bin/java"
+echo "== supervision: a JVM that ends on its own"
+# A fake java whose <profile or jar> ends after a moment with status 3, every time it is started; the others stay up
+dying_java() { # pattern
+  cat > "${WORK}/bin/java" <<SH
+#!/bin/sh
+echo "java \$*" >> "${WORK}/calls.log"
+case "\$*" in *$1*) sleep 0.3; exit 3 ;; esac
+while true; do sleep 0.2; done
+SH
+  chmod +x "${WORK}/bin/java"
+  : > "${WORK}/calls.log"
+}
+# runs a role for some seconds; prints the exit status if the script ended by itself, else "running" (and stops it)
+supervise() { # role seconds [env assignments...]
+  local role="$1" secs="$2" pid rc
+  shift 2
+  env PATH="${WORK}/bin:${PATH}" TAK_HOME="${WORK}/home" TAK_STOP_WAIT=2 TAK_CHECK_INTERVAL=0.2 "$@" "${START}" "${role}" > "${WORK}/sup.out" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 $((secs * 10))); do
+    if ! kill -0 "${pid}" 2> /dev/null; then wait "${pid}"; echo $?; return; fi
+    sleep 0.1
+  done
+  kill -TERM "${pid}"; wait "${pid}"; echo running
+}
+for spec in "node profiles.active=messaging messaging" "node profiles.active=api api" "all profiles.active=config config" "control profiles.active=config config"; do
+  read -r role pattern name <<< "${spec}"
+  dying_java "${pattern}"
+  assert_eq "${role}: the ${name} JVM ends: the script ends with 1" "$(supervise "${role}" 8)" "1"
+  assert_eq "...with the line that raises the alarm" "$(grep -c "TAK-PROCESS-FAILED ${name} ended with status 3" "${WORK}/sup.out")" "1"
+  assert_eq "...and it was not started again" "$(has -- "${pattern}")" "1"
+  assert_eq "...and no JVM is left running" "$(pgrep -f "${WORK}/bin/java" | wc -l)" "0"
+done
+for spec in "takserver-retention.jar retention" "takserver-pm.jar pm"; do
+  read -r pattern name <<< "${spec}"
+  dying_java "${pattern}"
+  assert_eq "control: the ${name} JVM keeps ending: the task stays up" "$(supervise control 4)" "running"
+  assert_eq "...it is started again three times, then left down" "$(has "${pattern}")" "4"
+  assert_eq "...each restart is logged" "$(grep -c "${name} ended with status 3, starting it again" "${WORK}/sup.out")" "3"
+  assert_eq "...one line raises the alarm" "$(grep -c "TAK-PROCESS-FAILED ${name}" "${WORK}/sup.out")" "1"
+  assert_eq "...the other JVMs were started once" "$(has 'profiles.active=config')" "1"
+done
+dying_java takserver-pm.jar
+assert_eq "a JVM that ran for TAK_STABLE_SECONDS starts its count over: restarts go on" "$(supervise control 3 TAK_MAX_RESTARTS=1 TAK_STABLE_SECONDS=0)" "running"
+assert_eq "...more often than the limit" "$(( $(has takserver-pm.jar) > 3 ))" "1"
+assert_eq "...without the alarm line" "$(grep -c TAK-PROCESS-FAILED "${WORK}/sup.out")" "0"
+fake_java
+
 echo "== configureInDocker.sh without the line of a JVM"
 grep -v 'takserver-retention.jar' "${WORK}/home/configureInDocker.sh" > "${WORK}/home/c2.sh"; cp "${WORK}/home/configureInDocker.sh" "${WORK}/home/c.orig"; cp "${WORK}/home/c2.sh" "${WORK}/home/configureInDocker.sh"; chmod +x "${WORK}/home/configureInDocker.sh"
 assert_eq "control is refused" "$(run_role control)" "1"

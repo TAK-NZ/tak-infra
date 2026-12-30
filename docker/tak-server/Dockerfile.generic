@@ -1,9 +1,13 @@
 # The enrollment signer (docker/enrollment-signer): signs client certificates with an Enrollment CA key in AWS KMS when
 # TAK Server runs in its Microsoft CA mode. Static Go binary, built from the source in this repository.
-FROM golang:1.27.5-bookworm AS enrollment-signer
+# The image is linux/arm64 (lib/utils/platform.ts). This stage runs on the platform of the builder and cross-compiles, so that a
+# build on an x86 machine does not run the Go compiler under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS enrollment-signer
+ARG TARGETOS
+ARG TARGETARCH
 WORKDIR /src
 COPY ./docker/enrollment-signer/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /enrollment-signer ./cmd/enrollment-signer
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /enrollment-signer ./cmd/enrollment-signer
 
 # AWS CLI 1.x with hash-checked dependencies, in a venv. Ubuntu 24.04 has no awscli package. Version 1 keeps what the
 # scripts have always had (output format, timestamps, blob arguments); version 2 changes some of that. To update:
@@ -19,8 +23,9 @@ RUN python3 -m venv /opt/aws-cli \
     && /opt/aws-cli/bin/aws --version
 # The TAK Server distribution, unpacked and prepared (checked against its pinned SHA-256, the TAK.NZ scripts and the
 # enrollment signer added, branding and JVM flags patched). It is a separate stage so that the zip, and every other zip
-# in the build context, never ends up in a layer of the image: the final stage copies only /opt/tak.
-FROM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f AS tak-dist
+# in the build context, never ends up in a layer of the image: the final stage copies only /opt/tak. It only moves and patches
+# files, so it runs on the platform of the builder.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f AS tak-dist
 ARG TAK_VERSION=takserver-docker-5.9-RELEASE-43
 RUN apt-get update \
     && apt-get install -y --no-install-recommends unzip zip python3 \
