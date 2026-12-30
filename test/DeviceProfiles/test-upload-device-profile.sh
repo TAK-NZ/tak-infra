@@ -87,10 +87,12 @@ lock_keys="locationCallsign locationTeam atakRoleTypeAction deviceProfileEnableO
 for f in "${ENROLL_PREF}" "${CONNECT_PREF}"; do
   fname="$(basename "${f}")"
   for k in ${lock_keys}; do
-    assert_contains "${fname} locks ${k} (disabled, not hidden)" "$(cat "${f}")" "<entry key=\"disablePreferenceItem_${k}\" class=\"class java.lang.Boolean\">true</entry>"
+    # the role is the user's to set: false, not left out, because ATAK keeps the flag of an earlier profile
+    want=true; [[ "${k}" == atakRoleTypeAction ]] && want=false
+    assert_contains "${fname} sets the lock of ${k} to ${want}" "$(cat "${f}")" "<entry key=\"disablePreferenceItem_${k}\" class=\"class java.lang.Boolean\">${want}</entry>"
     assert_eq "${fname} has no hide flag for ${k}" "$(grep -c "hidePreferenceItem_${k}" "${f}")" "0"
   done
-  assert_eq "the four locks of ${fname} are in com.atakmap.app_preferences, the store ATAK reads them from" "$(awk '/<preference /{blk=$0} /disablePreferenceItem_/{print blk}' "${f}" | grep -c 'name="com.atakmap.app_preferences"')" "4"
+  assert_eq "the four lock flags of ${fname} are in com.atakmap.app_preferences, the store ATAK reads them from" "$(awk '/<preference /{blk=$0} /disablePreferenceItem_/{print blk}' "${f}" | grep -c 'name="com.atakmap.app_preferences"')" "4"
 done
 xml_ok="$(is_xml "${UNENROLL_PREF}")"
 [[ "${xml_ok}" == valid || "${xml_ok}" == skipped ]] && pass "unenrollment_config.pref is well-formed XML (${xml_ok})" || fail "unenrollment_config.pref is well-formed XML" "${xml_ok}"
@@ -104,9 +106,9 @@ done
 locks_in_enroll="$(grep -o 'key="disablePreferenceItem_[A-Za-z]*"' "${ENROLL_PREF}" | sort | tr '\n' ' ')"
 locks_in_connect="$(grep -o 'key="disablePreferenceItem_[A-Za-z]*"' "${CONNECT_PREF}" | sort | tr '\n' ' ')"
 keys_in_unenroll="$(grep -o '<entry key="[^"]*"' "${UNENROLL_PREF}" | sed 's/<entry //' | sort | tr '\n' ' ')"
-assert_eq "both settings files lock the same things" "${locks_in_connect}" "${locks_in_enroll}"
-assert_eq "the unenrollment file unlocks exactly what the settings files lock" "${keys_in_unenroll}" "${locks_in_enroll}"
-assert_eq "standard-settings holds the two settings files and nothing else, never the unenrollment file (it would unlock everyone)" "$(ls "$(dirname "${ENROLL_PREF}")" | tr '\n' ' ')" "connection_config.pref enrollment_config.pref "
+assert_eq "both settings files set the same lock flags" "${locks_in_connect}" "${locks_in_enroll}"
+assert_eq "the unenrollment file unlocks every flag that the settings files set" "${keys_in_unenroll}" "${locks_in_enroll}"
+assert_eq "standard-settings holds the role file, the two settings files and nothing else, never the unenrollment file (it would unlock everyone)" "$(ls "$(dirname "${ENROLL_PREF}")" | tr '\n' ' ')" "cims-roles.json connection_config.pref enrollment_config.pref "
 assert_not_contains "the unenrollment file has no placeholder to fill in" "${unenroll}" "@"
 find "${STUB_UPLOADS}" -type f -delete
 upload --update-server-url "https://ops.demo.tak.nz:8443/update" "${ENROLL_PREF}" > /dev/null 2>&1
