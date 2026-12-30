@@ -121,7 +121,7 @@ export class UpdateContentSync extends Construct {
 
     this.fn = new lambda.Function(this, 'Function', {
       description: 'Pulls ATAK plugin updates from tak.gov into the web content that TAK Server serves at /update',
-      runtime: lambda.Runtime.NODEJS_24_X,
+      runtime: lambda.Runtime.NODEJS_26_X,
       architecture: lambda.Architecture.ARM_64,
       handler: 'handler.handler',
       // Only the files that make up the function count towards the asset hash. Compiled files beside the sources (npm run
@@ -131,7 +131,7 @@ export class UpdateContentSync extends Construct {
         exclude: ['**/*.js', '**/*.d.ts'],
         bundling: {
           // Unused: the local step below does the work. CDK requires an image.
-          image: DockerImage.fromRegistry('public.ecr.aws/docker/library/node:24'),
+          image: DockerImage.fromRegistry('public.ecr.aws/docker/library/node:26'),
           outputType: BundlingOutput.NOT_ARCHIVED,
           local: {
             tryBundle(outputDir: string): boolean {
