@@ -210,6 +210,14 @@ or derived directly from the CDK-provided `LDAP_DN`/`LDAP_SECURE_URL`/
 any of these** — changing them requires editing the templates in
 `docker-container/scripts/templates/`.
 
+**`roleAttribute` is `takRoleNotPushed`, an attribute that no user has, on
+purpose.** TAK Server sends the LDAP role to ATAK in the device profile, at
+enrollment and at each start of ATAK, which would overwrite the role a user
+picked ([DEVICE_PROFILES.md](DEVICE_PROFILES.md#the-role)). Leaving the
+attribute out does not turn that off: the schema of TAK Server 5.9 gives
+`roleAttribute` the default `takRole`. The callsign and team color are still
+sent from `takCallsign` and `takColor`.
+
 **`dnAttributeName` and `nameAttr` must be lowercase (`dn`, `cn`), not
 uppercase (`DN`, `CN`).** LDAP attribute names are case-insensitive per
 protocol and JNDI's `Attributes.get()` is documented as case-insensitive,

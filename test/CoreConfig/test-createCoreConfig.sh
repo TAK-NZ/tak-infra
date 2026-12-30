@@ -1041,6 +1041,47 @@ test_ocsp_attribute() {
 }
 test_ocsp_attribute
 
+# Test: TAK Server must not send the LDAP role to ATAK (#308). The attribute has to be set: left out, it defaults to takRole.
+test_role_not_pushed() {
+    local test_name="LDAP roleAttribute names an attribute no user has, so the role is not sent to ATAK"
+    TEST_COUNT=$((TEST_COUNT + 1))
+    echo "=== Test $TEST_COUNT: $test_name ==="
+
+    export PostgresUsername="testuser"
+    export PostgresPassword="testpass"
+    export PostgresURL="postgresql://localhost:5432/testdb"
+    export LDAP_DN="dc=example,dc=com"
+    export LDAP_SECURE_URL="ldaps://ldap.example.com:636"
+    export LDAP_Password="ldappass"
+    export StackName="TestStack"
+
+    local overall_pass=true version
+    for version in 5.4-RELEASE-19 5.5-RELEASE-58 5.9-RELEASE-43; do
+        export TAK_VERSION="takserver-docker-${version}"
+        TEST_DIR=$(mktemp -d)
+        cd "$TEST_DIR"
+        mkdir -p tmp/test-tak/certs/files
+        if ! bash "$SCRIPT_DIR/$CREATE_SCRIPT" "$TEST_DIR/CoreConfig.xml" > test_output.log 2>&1; then
+            echo "❌ FAIL: $test_name - script execution failed ($version)"; cat test_output.log; overall_pass=false
+        elif ! grep -q 'roleAttribute="takRoleNotPushed"' "$TEST_DIR/CoreConfig.xml"; then
+            echo "❌ FAIL: $test_name - roleAttribute is missing or not takRoleNotPushed ($version)"; overall_pass=false
+        elif ! grep -q 'colorAttribute="takColor"' "$TEST_DIR/CoreConfig.xml" || ! grep -q 'callsignAttribute="takCallsign"' "$TEST_DIR/CoreConfig.xml"; then
+            echo "❌ FAIL: $test_name - callsign or team color is no longer sent ($version)"; overall_pass=false
+        fi
+        cd "$SCRIPT_DIR"; rm -rf "$TEST_DIR"
+    done
+
+    if [[ "$overall_pass" == "true" ]]; then
+        echo "✅ PASS: $test_name"
+        PASS_COUNT=$((PASS_COUNT + 1))
+    else
+        FAIL_COUNT=$((FAIL_COUNT + 1))
+    fi
+    echo ""
+}
+
+test_role_not_pushed
+
 echo "========================================"
 echo "Test Results:"
 echo "Total Tests: $TEST_COUNT"
