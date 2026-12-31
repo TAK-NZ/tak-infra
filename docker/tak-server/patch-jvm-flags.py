@@ -1,3 +1,5 @@
+import re
+
 gc = (
     '-XX:G1HeapRegionSize=16m'
     ' -XX:+HeapDumpOnOutOfMemoryError'
@@ -57,3 +59,17 @@ content = content.replace(
 )
 with open('/opt/tak/setenv.sh', 'w') as f:
     f.write(content)
+
+# Let TAK Server connect out with TLS 1.3. The distribution's start scripts limit every Java TLS client that takes the
+# default protocols to TLS 1.2, so the single sign-on token request fails against an endpoint that accepts TLS 1.3 only.
+# TLS 1.2 stays for servers without 1.3. LDAPS takes its versions from <security><tls context> in CoreConfig.xml
+# instead (see the coreconfig templates). The build stops if a new release no longer has the line.
+for path in ('/opt/tak/setenv.sh', '/opt/tak/setenv-cluster.sh', '/opt/tak/takserver-plugins.sh'):
+    with open(path, 'r') as f:
+        content = f.read()
+    patched, count = re.subn(r'-Djdk\.tls\.client\.protocols=TLSv1\.2(?=["\s])',
+                             '-Djdk.tls.client.protocols=TLSv1.2,TLSv1.3', content)
+    if count != 1:
+        raise SystemExit(f'{path}: expected one jdk.tls.client.protocols=TLSv1.2, found {count}')
+    with open(path, 'w') as f:
+        f.write(patched)

@@ -64,7 +64,7 @@
         {{CERTIFICATE_SIGNING_CONFIG}}
     </certificateSigning>
     <security>
-        <tls keystore="JKS" keystoreFile="/opt/tak/certs/files/takserver.jks" keystorePass="{{KEYSTORE_PASS}}" truststore="JKS" truststoreFile="/opt/tak/certs/files/truststore-intermediate-ca.jks" truststorePass="{{KEYSTORE_PASS}}" keymanager="SunX509"{{TLS_OCSP_ATTR}}>{{CRL_ELEMENTS}}</tls>{{MISSION_TLS_ELEMENTS}}
+        <tls context="TLSv1.3" keystore="JKS" keystoreFile="/opt/tak/certs/files/takserver.jks" keystorePass="{{KEYSTORE_PASS}}" truststore="JKS" truststoreFile="/opt/tak/certs/files/truststore-intermediate-ca.jks" truststorePass="{{KEYSTORE_PASS}}" keymanager="SunX509"{{TLS_OCSP_ATTR}}>{{CRL_ELEMENTS}}</tls>{{MISSION_TLS_ELEMENTS}}
     </security>
     <federation allowFederatedDelete="false" allowMissionFederation="true" allowDataFeedFederation="true" enableMissionFederationDisruptionTolerance="true" missionFederationDisruptionToleranceRecencySeconds="43200" enableFederation="{{FEDERATION_ENABLED}}">
         {{FEDERATION_SERVER_SECTION}}
