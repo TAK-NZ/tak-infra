@@ -85,7 +85,8 @@ A **flag day**: the new hierarchy has other CAs, so every phone enrols again (QR
 2. In the container: `pki-legacy-reset.sh reset --dry-run` (checks everything, lists the files), then `pki-legacy-reset.sh reset --restart`. It moves the old PKI, with its CA keys, to `legacy-pki-<time>/` on the EFS and starts a rolling deployment (6 to 10 minutes). The new node builds the PKI at its start and uploads the new `Admin-Cert` and `FederateCA`.
 3. Check `pki-rotate.sh plan` and enrol a phone. Tell the users and the federation peers.
 4. If CloudTAK runs in the account: regenerate the certificates of its ETL connections ([CloudTAK and TAKTeamManager](#cloudtak-and-takteammanager)).
-5. When it works: `pki-legacy-reset.sh purge legacy-pki-<time>` deletes the old CA keys. If the new node did not start the new PKI and nothing was built, `pki-legacy-reset.sh restore legacy-pki-<time>` puts the old files back.
+5. If AI Infra runs in the account: make its chat bots enrol again ([AI Infra chat bots](#ai-infra-chat-bots)).
+6. When it works: `pki-legacy-reset.sh purge legacy-pki-<time>` deletes the old CA keys. If the new node did not start the new PKI and nothing was built, `pki-legacy-reset.sh restore legacy-pki-<time>` puts the old files back.
 
 A stack that has the first-boot PKI already (Test, Dev) and must build it again, for example to get an Enrollment CA 01 with its key in KMS: the same flag day, with `pki-legacy-reset.sh reset --rebuild --dry-run`, then `reset --rebuild --restart`. It moves the first-boot PKI (state file, CRLs, certificates and truststores) into `legacy-pki-<time>/` and the next start builds a new one with generation 01 of every CA. KMS keys stay. The secrets `<stack>/TAK-Server/Enrollment-CA-NN` of generation 02 and later belong to the old PKI: delete them by hand (30-day recovery window) before a rotation makes a generation with that number. `restore <dir>` puts everything back as long as no new PKI was built; `purge <dir>` deletes the old files when the new PKI works.
 
@@ -113,6 +114,17 @@ Both read the admin certificate from the secret `<stack>/TAK-Server/Admin-Cert`.
 After a reset, or when an Enrollment CA is retired, every ETL connection whose certificate TAK Server no longer accepts is dead (`secure:false` in the log of `TAK-<n>-CloudTAK-stateful`; its data is dropped without an error). For each one: *Connections*, *Edit*, *Certificate*, *Regenerate Certificate*, *Save* (or `POST /api/connection/<id>/cert/renew?force=true`). Restarting does not help. Users need nothing but a new login.
 
 A CloudTAK without the fixes needs a new deployment of `TAK-<n>-CloudTAK` and `TAK-<n>-CloudTAK-stateful` after the secret has changed, and, after a reset, the stored user certificates blanked and the sessions ended in its database (`UPDATE profile SET auth = '{"ca":[],"key":"","cert":""}'::jsonb; DELETE FROM profile_sessions;`).
+
+### AI Infra chat bots
+
+A chat bot of [ai-infra](https://github.com/TAK-NZ/ai-infra) keeps its certificate, key and CA chain in the secret `TAK-<n>-AiInfra/bots/cert/<account>`, and uses them until the certificate is close to its expiry. It trusts only that chain, so after a reset it cannot connect: its log says `self-signed certificate in certificate chain` and the alarm `TAK-<n>-AiInfra-BotsNotReady` is raised. For each bot, empty the secret (the old value stays as its previous version), then restart the service, and the bot enrols with its account password:
+
+```bash
+aws secretsmanager put-secret-value --secret-id TAK-<n>-AiInfra/bots/cert/<account> --secret-string '{}'
+aws ecs update-service --cluster TAK-<n>-BaseInfra --service TAK-<n>-AiInfra-Bot --force-new-deployment
+```
+
+The alarm returns to OK a few minutes later.
 
 ### Emergencies
 
