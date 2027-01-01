@@ -91,9 +91,9 @@ TAK Server restarts once per deploy and not twice. The prod profile is covered b
 Production Deployment on a version tag. To try the prod profile on a live stack, deploy it by hand to Test.
 
 Every CDK command in this workflow uses the same flags, defined once as `CDK_CONTEXT` at the top of the file
-(`envType=dev-test`, `stackName`, `pkiKmsCaEnabled=false`, `letsEncryptMode=production`,
-`useS3TAKServerConfigFile=true`), plus `usePreBuiltImages` and the built image tag. A unit test checks that
-`pkiKmsCaEnabled=false` is in that set.
+(`envType=dev-test`, `stackName`, `letsEncryptMode=production`, `useS3TAKServerConfigFile=true`), plus
+`usePreBuiltImages`, the built image tag and the certificate notification addresses of the variables
+`DEMO_PKI_ALERT_EMAIL` and `DEMO_PKI_INFO_EMAIL`. A unit test checks the flags.
 
 ### 6.3 Production Deployment Workflow (`production-deploy.yml`)
 
@@ -135,7 +135,7 @@ This layer adds two optional variables for the production deploy (`production-de
 | `PROD_PKI_ALERT_EMAIL` | `--context pkiAlertEmail`: receives the certificate alert and critical messages (every Root CA signature, expiry warnings, failed rotations) |
 | `PROD_PKI_INFO_EMAIL` | `--context pkiInfoEmail`: receives the informational messages (a rotation step happened) |
 
-Without them the alarms still exist, but nobody gets the mail. The Demo stack is not set up for the first-boot PKI yet (`demo-deploy.yml`), so it has no equivalent.
+Without them the alarms still exist, but nobody gets the mail. `demo-deploy.yml` reads `DEMO_PKI_ALERT_EMAIL` and `DEMO_PKI_INFO_EMAIL` the same way.
 
 ## 7. Composite Actions
 

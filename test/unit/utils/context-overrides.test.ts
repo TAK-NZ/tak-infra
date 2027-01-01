@@ -201,7 +201,7 @@ describe('Context Overrides', () => {
       const result = applyContextOverrides(appWith({ stackName: 'Demo' }), cdkContext[profile]);
       expect(result.pki?.kmsCa).toMatchObject({ enabled: true, environmentLabel: 'Demo' });
     });
-    test.each(['dev-test', 'prod'])('%s: Demo CI stays on the old PKI with pkiKmsCaEnabled=false', (profile) => {
+    test.each(['dev-test', 'prod'])('%s: pkiKmsCaEnabled=false keeps a stack on the old PKI', (profile) => {
       const result = applyContextOverrides(appWith({ stackName: 'Demo', pkiKmsCaEnabled: 'false' }), cdkContext[profile]);
       expect(result.pki?.kmsCa?.enabled).toBe(false);
     });
@@ -221,21 +221,23 @@ describe('Context Overrides', () => {
       expect(deploy).toHaveLength(1);
       expect(deploy[0]).toContain('steps.pki-config.outputs.context');
     });
-    test('the Demo workflow switches it off in every CDK command', () => {
+    test('the Demo workflow keeps the PKI on and passes the email variables in every CDK command', () => {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const workflow: string = require('fs').readFileSync(require('path').join(__dirname, '../../../.github/workflows/demo-deploy.yml'), 'utf8');
       // Every CDK command takes its flags from CDK_CONTEXT, which is defined once at the top of the workflow.
       const context = workflow.match(/CDK_CONTEXT: >-\n((?:    .*\n)+)/);
       expect(context).not.toBeNull();
-      expect(context![1]).toContain('--context pkiKmsCaEnabled=false');
+      expect(workflow).not.toContain('pkiKmsCaEnabled');
+      expect(workflow).toContain('vars.DEMO_PKI_ALERT_EMAIL');
+      expect(workflow).toContain('vars.DEMO_PKI_INFO_EMAIL');
+      // synth writes the template that the change set check reads, so it needs the same flags as the deploy
       const commands = workflow.split('\n').filter(l => /npm run cdk (synth|deploy)/.test(l));
-      expect(commands.length).toBeGreaterThanOrEqual(2);
-      for (const c of commands) expect(c).toContain('$CDK_CONTEXT');
-      // the change set check reads the template that the synth step wrote, so it needs no flags of its own
-      const validations = workflow.split('\n').filter(l => /validate-changeset\.sh/.test(l));
-      expect(validations.length).toBeGreaterThanOrEqual(1);
+      expect(commands).toHaveLength(2);
+      for (const c of commands) {
+        expect(c).toContain('$CDK_CONTEXT');
+        expect(c).toContain('steps.pki-config.outputs.context');
+      }
     });
-
   });
 });
 
