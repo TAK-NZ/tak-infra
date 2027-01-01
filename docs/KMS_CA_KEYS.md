@@ -8,7 +8,7 @@ This page is the reference for the scripts behind [CERT_ROTATION.md](CERT_ROTATI
 
 ## Turning it on
 
-On by default in the `dev-test` and `prod` profiles of `cdk.json`; the environment label is the stack name. `--context pkiKmsCaEnabled=false` keeps a stack on the old PKI (Demo does this in `demo-deploy.yml` until it is moved). To set the label and the alert address:
+On by default in the `dev-test` and `prod` profiles of `cdk.json`; the environment label is the stack name. `--context pkiKmsCaEnabled=false` keeps a stack on the old PKI. To set the label and the alert address:
 
 ```json
 "pki": {

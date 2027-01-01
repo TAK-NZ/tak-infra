@@ -9,9 +9,10 @@ name: Demo Deployment
 # Every CDK command uses the same flags, defined once in CDK_CONTEXT below, plus the image flags:
 #   envType=dev-test                the profile Demo runs
 #   stackName=<DEMO_STACK_NAME>     deploy as TAK-<name>-*, not the "Dev" name baked into cdk.json
-#   pkiKmsCaEnabled=false           Demo keeps the old PKI until its flag day
 #   letsEncryptMode=production      real certificates on Demo
 #   useS3TAKServerConfigFile=true   load the TAK Server config file from S3
+# The synth and deploy steps also pass the certificate notification addresses, when the variables DEMO_PKI_ALERT_EMAIL and
+# DEMO_PKI_INFO_EMAIL are set.
 on:
   push:
     branches: [main]
@@ -30,7 +31,6 @@ env:
   CDK_CONTEXT: >-
     --context envType=dev-test
     --context stackName=${{ vars.DEMO_STACK_NAME }}
-    --context pkiKmsCaEnabled=false
     --context letsEncryptMode=production
     --context useS3TAKServerConfigFile=true
 jobs:
@@ -58,11 +58,26 @@ jobs:
           aws-role-arn: ${{ secrets.DEMO_AWS_ROLE_ARN }}
           aws-region: ${{ secrets.DEMO_AWS_REGION }}
           role-session-name: GitHubActions-Demo
+      - name: Configure PKI notifications
+        id: pki-config
+        env:
+          PKI_ALERT_EMAIL: ${{ vars.DEMO_PKI_ALERT_EMAIL }}
+          PKI_INFO_EMAIL: ${{ vars.DEMO_PKI_INFO_EMAIL }}
+        run: |
+          # Optional repository or organization variables; each one that is set becomes a CDK context value
+          flags=""
+          for pair in "pkiAlertEmail=${PKI_ALERT_EMAIL}" "pkiInfoEmail=${PKI_INFO_EMAIL}"; do
+            value="${pair#*=}"
+            [[ -n "${value}" ]] || continue
+            [[ "${value}" =~ ^[^[:space:]@]+@[^[:space:]@]+$ ]] || { echo "::error::${pair%%=*}: not an email address"; exit 1; }
+            flags="${flags} --context ${pair%%=*}=${value}"
+          done
+          echo "context=${flags}" >> "$GITHUB_OUTPUT"
       - name: Validate CDK Synthesis
-        run: npm run cdk synth -- $CDK_CONTEXT --context usePreBuiltImages=true --context takImageTag=${{ needs.build-images.outputs.tak-tag }}
+        run: npm run cdk synth -- $CDK_CONTEXT ${{ steps.pki-config.outputs.context }} --context usePreBuiltImages=true --context takImageTag=${{ needs.build-images.outputs.tak-tag }}
       - name: Validate Change Set
         # Blocks the deploy when a resource would be deleted, unless its logical ID is listed
         # in .github/accepted-deletes.txt (changed through a reviewed pull request).
         run: ./scripts/github/validate-changeset.sh TAK-${{ vars.DEMO_STACK_NAME }}-TakInfra
       - name: Deploy Demo
-        run: npm run cdk deploy -- $CDK_CONTEXT --context usePreBuiltImages=true --context takImageTag=${{ needs.build-images.outputs.tak-tag }} --require-approval never
+        run: npm run cdk deploy -- $CDK_CONTEXT ${{ steps.pki-config.outputs.context }} --context usePreBuiltImages=true --context takImageTag=${{ needs.build-images.outputs.tak-tag }} --require-approval never
