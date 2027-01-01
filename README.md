@@ -222,5 +222,5 @@ npm run deploy:dev -- --context branding=generic
 ## License
 
 TAK.NZ is distributed under [AGPL-3.0-only](LICENSE)\
-Copyright (C) 2026 - Christian Elsen, Team Awareness Kit New Zealand (TAK.NZ)\
-Copyright (c) 2025 DFPC - Center of Excellence 
+Copyright (C) 2025-2027 - Christian Elsen, Team Awareness Kit New Zealand (TAK.NZ)\
+Copyright (c) 2025 DFPC - Center of Excellence
