@@ -133,8 +133,11 @@ assert_eq "state version" "$(jq -r .version "${FILES}/pki-state.json")" "1"
 assert_eq "state records the names" "$(jq -r '.names.enrollment' "${FILES}/pki-state.json")" "TAK.NZ Try Enrollment CA 01"
 assert_eq "state records the SAN" "$(jq -r '.names.serverSan' "${FILES}/pki-state.json")" "DNS:takserver,DNS:ops.try.tak.nz,DNS:tak.try.tak.nz"
 assert_contains "state records expiry dates for the orchestrator" "$(jq -r '.notAfter.root' "${FILES}/pki-state.json")" "GMT"
-ROOT_END_YEAR="$(openssl x509 -in "${FILES}/root-ca.pem" -noout -enddate | awk '{print $4}')"
-assert_eq "root is valid for about 20 years" "$(( ROOT_END_YEAR - $(date +%Y) ))" "20"
+# Measured between the two dates of the certificate: 7300 days are a few days short of 20 calendar years, so a check
+# against the current year fails in the first days of January.
+ROOT_START="$(date -d "$(openssl x509 -in "${FILES}/root-ca.pem" -noout -startdate | cut -d= -f2)" +%s)"
+ROOT_END="$(date -d "$(openssl x509 -in "${FILES}/root-ca.pem" -noout -enddate | cut -d= -f2)" +%s)"
+assert_eq "root is valid for 7300 days (about 20 years)" "$(( (ROOT_END - ROOT_START) / 86400 ))" "7300"
 
 # --- later start: restore -------------------------------------------------------------------
 echo "restore on a later start"
