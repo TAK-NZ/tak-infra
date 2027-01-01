@@ -389,6 +389,15 @@ certificate generation (first boot only, when no `ca.pem` exists yet):
 | `TAKSERVER_CACert_Org` | `TAK.NZ` |
 | `TAKSERVER_CACert_OrgUnit` | `TAK.NZ Operations` |
 
+### TLS versions of TAK Server's own connections
+
+Where TAK Server is the client, it offers TLS 1.3 as well as TLS 1.2. No setting changes this:
+
+- LDAPS takes its versions from `context="TLSv1.3"` on `<security><tls>` in the CoreConfig templates. With that context Java offers TLS 1.3 and 1.2. The CoreConfig default, `TLSv1.2`, offers TLS 1.2 only.
+- Other Java connections, such as the single sign-on token request, follow `-Djdk.tls.client.protocols`. The image build sets it to `TLSv1.2,TLSv1.3` in the start scripts of the distribution, which ship with `TLSv1.2` (`docker/tak-server/patch-jvm-flags.py`).
+
+Ports that TAK Server listens on have their own settings: `TAKSERVER_CoreConfig_Network_Input_8089_CoreVersion2TlsVersions` and `TAKSERVER_CoreConfig_Network_WebCiphers`.
+
 ## Configuration Methods
 
 ### S3 Configuration File

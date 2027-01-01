@@ -611,6 +611,10 @@ test_tls_settings() {
             echo "❌ FAIL: $test_name - web cipher suites are not the expected list ($case_name case)"
             grep '<network' "$TEST_DIR/CoreConfig.xml" || true
             overall_pass=false
+        elif ! grep -q '<tls context="TLSv1.3" keystore="JKS"' "$TEST_DIR/CoreConfig.xml"; then
+            echo "❌ FAIL: $test_name - <security><tls> does not set context TLSv1.3, so LDAPS would offer TLS 1.2 only ($case_name case)"
+            grep '<tls ' "$TEST_DIR/CoreConfig.xml" || true
+            overall_pass=false
         elif ! (cd "$SCRIPT_DIR" && ./validateConfig.sh "$TEST_DIR/CoreConfig.xml" > "$TEST_DIR/validation.log" 2>&1); then
             echo "❌ FAIL: $test_name - XML validation failed ($case_name case)"
             cat "$TEST_DIR/validation.log"
